@@ -12,6 +12,8 @@ local issecretvalue = issecretvalue or function() return false end
 ---@class Prorata.GroupMember: Prorata.Presence
 ---@field name string "First Surname"
 ---@field class string?
+---@field unit string its unit token, for this group only
+---@field tank boolean its group role is tank
 
 ---Seconds, from the realm's clock, so that every player's entries share one clock.
 ---@return number
@@ -89,7 +91,9 @@ function Current.GroupMembers()
         local guid, name = UnitGUID(unit), Current.UnitName(unit)
         if guid and name and not issecretvalue(guid) then
             local _, class = UnitClass(unit)
-            members[#members + 1] = { guid = guid, name = name, class = class, online = online, inZone = inZone }
+            local role = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit)
+            members[#members + 1] = { guid = guid, name = name, class = class, online = online, inZone = inZone,
+                unit = unit, tank = role == "TANK" and not issecretvalue(role) }
         end
     end
     if IsInRaid() then
@@ -154,6 +158,86 @@ function Current.FindPlayer(guild, text)
     end
     for guid, character in pairs(guild.characters) do
         if matches(character.name) then return guid end
+    end
+end
+
+---An item's level, quality and slot for its price, or nil while its data isn't loaded or for an item without a slot.
+---@param link string?
+---@return { ilvl: number, quality: number, slot: string }?
+function Current.Item(link)
+    if not link or issecretvalue(link) then return nil end
+    local _, _, quality, _, _, _, _, _, equipLoc, _, _, classID, subclassID = C_Item.GetItemInfo(link)
+    if not quality then return nil end
+    local slot = ns.Prices.Slot(equipLoc, classID, subclassID)
+    local ilvl = C_Item.GetDetailedItemLevelInfo(link)
+    if not slot or not ilvl then return nil end
+    return { ilvl = ilvl, quality = quality, slot = slot }
+end
+
+---The item's ID, from its link.
+---@param link string?
+---@return number?
+function Current.ItemID(link)
+    if not link or issecretvalue(link) then return nil end
+    return (C_Item.GetItemInfoInstant(link))
+end
+
+---An item's price: the one set by hand, else the formula's for this use; nil without either, or while its data isn't
+---loaded.
+---@param guild Prorata.Guild
+---@param link string?
+---@param use Prorata.Use?
+---@return number? gp
+---@return boolean? set the price set by hand
+function Current.Price(guild, link, use)
+    local set = ns.Prices.ItemPrice(guild, Current.ItemID(link) or 0)
+    if set then return set, true end
+    local item = Current.Item(link)
+    if not item then return nil end
+    return ns.Prices.Price(ns.Prices.Settings(guild), item.ilvl, item.quality, item.slot, use and { [use] = true }), false
+end
+
+-- The formula's price with, in brackets, the price for the uses that change it.
+local USE_TEXTS = {
+    twoHand = ns.L["%s GP (hunter: %s)"],
+    oneHand = ns.L["%s GP (hunter, tank or off-hand: %s)"],
+    mainHand = ns.L["%s GP (hunter or tank: %s)"],
+    shield = ns.L["%s GP (tank: %s)"],
+    ranged = ns.L["%s GP (hunter: %s)"],
+}
+
+---The formula's price as text, "94 GP (hunter or tank: 31)", or nil without one.
+---@param guild Prorata.Guild
+---@param link string?
+---@return string?
+function Current.FormulaPriceText(guild, link)
+    local item = Current.Item(link)
+    if not item then return nil end
+    local settings = ns.Prices.Settings(guild)
+    local price = ns.Prices.Price(settings, item.ilvl, item.quality, item.slot)
+    if not price then return nil end
+    local uses = ns.Prices.Uses(item.slot)
+    if not uses[1] then return ns.L["%s GP"]:format(price) end
+    local use = {}
+    for _, key in ipairs(uses) do use[key] = true end
+    return USE_TEXTS[item.slot]:format(price, ns.Prices.Price(settings, item.ilvl, item.quality, item.slot, use))
+end
+
+---How the player would use an item of this slot, when it changes its price: as a hunter by their class, as a tank by
+---their group role. Off-hand is never guessed.
+---@param guild Prorata.Guild
+---@param guid string
+---@param slot string
+---@return Prorata.Use?
+function Current.Use(guild, guid, slot)
+    local uses = {}
+    for _, use in ipairs(ns.Prices.Uses(slot)) do uses[use] = true end
+    local character = guild.characters[guid]
+    if uses.hunter and character and character.class == "HUNTER" then return "hunter" end
+    if uses.tank then
+        for _, member in ipairs(Current.GroupMembers()) do
+            if member.guid == guid and member.tank then return "tank" end
+        end
     end
 end
 

@@ -38,6 +38,30 @@ local REASONS = {
     correction = L["correction"],
 }
 
+-- An award's outcome, as the log and the commands say it.
+local OUTCOMES = {
+    need = L["need"],
+    offSpec = L["off-spec"],
+    greed = L["greed"],
+    disenchant = L["disenchant"],
+    bank = L["bank"],
+}
+
+local USES = {
+    hunter = L["hunter"],
+    tank = L["tank"],
+    offHand = L["off-hand"],
+}
+
+---An award's outcome and use: "need, tank".
+---@param entry Prorata.Entry
+---@return string
+local function outcomeText(entry)
+    local text = OUTCOMES[entry.outcome] or ""
+    if entry.use then text = ("%s, %s"):format(text, USES[entry.use] or entry.use) end
+    return text
+end
+
 ---Up to three names, then how many more.
 ---@param guild Prorata.Guild
 ---@param players string[]
@@ -65,8 +89,11 @@ local function describe(guild, entry)
     if entry.kind == "ep" then
         return L["%s EP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), REASONS[entry.reason] or "")
     elseif entry.kind == "gp" then
-        local text = L["%s GP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), REASONS[entry.reason] or "")
+        local why = entry.outcome and outcomeText(entry) or REASONS[entry.reason] or ""
+        local text = L["%s GP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), why)
         return entry.item and (text .. " " .. entry.item) or text
+    elseif entry.kind == "loot" then
+        return L["%s to %s (%s)"]:format(entry.item, names(guild, entry.players), outcomeText(entry))
     elseif entry.kind == "decay" then
         local format = DECAY_FORMATS[entry.only or "both"]
         return format:format(entry.percent, entry.players and names(guild, entry.players) or L["everyone"])
@@ -394,26 +421,112 @@ local function giveEP(rest)
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
----/prorata gp <amount> [item link] [name]: GP to a player or the target; with an item link, for that loot.
+---/prorata gp <amount> [name]: a GP correction for a player or the target, negative to take some away. Items are
+---awarded with /prorata award.
 local function chargeGP(rest)
     local guild, roster = activeRoster()
     if not roster then return end
-    local amount, after = rest:match("^(%-?%d+)%s*(.-)%s*$")
-    amount = tonumber(amount)
-    if not amount or amount == 0 then
-        ns.Print(L["Usage: /prorata gp <amount> [item link] [name; the target without one]"])
+    if rest:find("|H", 1, true) then
+        ns.Print(L["An item is awarded with /prorata award <item link> [outcome] [name]."])
         return
     end
-    local item = after:match("|c.-|h|r") or after:match("|H.-|h.-|h")
-    local who = item and after:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$") or after
+    local amount, who = rest:match("^(%-?%d+)%s*(.-)%s*$")
+    amount = tonumber(amount)
+    if not amount or amount == 0 then
+        ns.Print(L["Usage: /prorata gp <amount> [name; the target without one]"])
+        return
+    end
     local guid = Current.FindPlayer(guild, who)
     if not guid then
         ns.Print(L["No player found: give a name, or target the player."])
         return
     end
-    local open = ns.Sessions.Open(guild, roster)
-    local id = ns.Ledger.ChargeGP(guild, roster, guid, amount, item and "loot" or "correction", Current.Now(),
-        Current.Player(), { item = item, session = open[#open] })
+    local id = ns.Ledger.ChargeGP(guild, roster, guid, amount, "correction", Current.Now(), Current.Player())
+    if id then ns.Print(describe(guild, guild.entries[id])) end
+end
+
+---/prorata item <item link> [GP|reset]: the item's price; with a whole number, sets it in place of the formula's;
+---reset puts the formula's back.
+local function itemPrice(rest)
+    local guild = Current.Guild()
+    local item = rest:match("|c.-|h|r") or rest:match("|H.-|h.-|h")
+    local id = Current.ItemID(item)
+    local after = item and rest:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$")
+    local value = after and tonumber(after:match("^%d+$"))
+    if not id or (after ~= "" and after:lower() ~= "reset" and not value) then
+        ns.Print(L["Usage: /prorata item <item link> [GP, or reset for the formula's]"])
+        return
+    end
+    if value then
+        ns.Prices.SetItemPrice(guild, id, value, Current.Now(), Current.Player())
+        ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item, value))
+        return
+    end
+    if after ~= "" then
+        ns.Prices.SetItemPrice(guild, id, nil, Current.Now(), Current.Player())
+        ns.Print(L["%s: back to the formula."]:format(item))
+    end
+    local price = Current.Price(guild, item)
+    local _, record = ns.Prices.ItemPrice(guild, id)
+    if record then
+        ns.Print(L["%s: %s GP, set by %s on %s."]:format(item, price, ns.Characters.Name(guild, record.by),
+            when(record.at)))
+    elseif price then
+        ns.Print(L["%s: %s, set by the formula."]:format(item, Current.FormulaPriceText(guild, item)))
+    else
+        ns.Print(L["No price for %s: /prorata item %s <GP> sets one."]:format(item, item))
+    end
+end
+
+-- The words /prorata award takes for each outcome.
+local OUTCOME_WORDS = { need = "need", offspec = "offSpec", greed = "greed", disenchant = "disenchant", de = "disenchant",
+    bank = "bank" }
+
+---/prorata award <item link> [need|offspec|greed|disenchant|bank] [name]: the item to a player or the target, need by
+---default, at its price for that outcome and the winner's use (hunter by class, tank by group role); in your open
+---session's roster, else the chosen one.
+local function award(rest)
+    local guild = Current.Guild()
+    local session = ns.Sessions.OpenBy(guild, Current.Player())
+    local roster
+    if session then
+        roster = guild.sessions[session].roster
+    else
+        guild, roster = activeRoster()
+        if not roster then return end
+    end
+    local item = rest:match("|c.-|h|r") or rest:match("|H.-|h.-|h")
+    if not item then
+        ns.Print(L["Usage: /prorata award <item link> [need|offspec|greed|disenchant|bank] [name; the target without one]"])
+        return
+    end
+    local after = rest:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$")
+    local word, who = after:match("^(%S*)%s*(.-)$")
+    local outcome = OUTCOME_WORDS[word:lower()]
+    if not outcome then outcome, who = "need", after end
+    local guid = Current.FindPlayer(guild, who)
+    if not guid then
+        ns.Print(L["No player found: give a name, or target the player."])
+        return
+    end
+
+    local amount, use
+    if outcome ~= "disenchant" and outcome ~= "bank" then
+        local info = Current.Item(item)
+        use = info and Current.Use(guild, guid, info.slot)
+        local price, set = Current.Price(guild, item, use)
+        if not price then
+            ns.Print(L["No price for %s: /prorata item %s <GP> sets one."]:format(item, item))
+            return
+        end
+        -- A price set by hand is the same whatever the use.
+        if set then use = nil end
+        amount = ns.Prices.ForOutcome(ns.Prices.Settings(guild), price, outcome)
+    end
+    local opens = ns.Sessions.Open(guild, roster)
+    local open = session or opens[#opens]
+    local id = ns.Ledger.Award(guild, roster, guid, item, outcome, amount, Current.Now(), Current.Player(),
+        { use = use, session = open })
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
@@ -503,7 +616,9 @@ local function help()
         "/prorata start [nolimit] | end — " .. L["start a session with the group, or end yours; nolimit gives the session EP to players already rewarded today"],
         "/prorata reward [name] — " .. L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"],
         "/prorata ep <amount> [name|raid] — " .. L["give EP, or take it with a negative amount"],
-        "/prorata gp <amount> [item] [name] — " .. L["charge GP, for an item when you link one"],
+        "/prorata gp <amount> [name] — " .. L["correct GP, or take some away with a negative amount; items go through award"],
+        "/prorata item <item> [GP|reset] — " .. L["an item's price; with a number, set it in place of the formula's; reset puts the formula's back"],
+        "/prorata award <item> [need|offspec|greed|disenchant|bank] [name] — " .. L["award an item at its price for that outcome; disenchant and bank cost nothing"],
         "/prorata decay — " .. L["the last decay, and how to run one"],
         "/prorata undo — " .. L["undo your last entry in the chosen roster"],
         "/prorata standings [all] — " .. L["the standings; all shows the players who aren't members too"],
@@ -527,6 +642,8 @@ local commands = {
     ["end"] = endSession,
     ep = giveEP,
     gp = chargeGP,
+    award = award,
+    item = itemPrice,
     decay = decay,
     undo = undo,
     standings = standings,

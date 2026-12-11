@@ -153,6 +153,39 @@ function Prices.Price(settings, ilvl, quality, slot, use)
     return math.floor(gp + 1e-9)
 end
 
+---A price set by hand for an item, in place of the formula's, whatever its use. Without gp, set back to the formula:
+---when and by whom are kept, so that the change can be shared.
+---@class Prorata.ItemPrice
+---@field gp number?
+---@field at number
+---@field by string GUID
+
+---The price set for the item, if any.
+---@param guild Prorata.Guild
+---@param itemID number
+---@return number? gp
+---@return Prorata.ItemPrice? set when and by whom
+function Prices.ItemPrice(guild, itemID)
+    local set = guild.itemPrices and guild.itemPrices[itemID]
+    if set and set.gp then return set.gp, set end
+end
+
+---Sets an item's price, or puts it back to the formula without one.
+---@param guild Prorata.Guild
+---@param itemID number
+---@param gp number? at least 0
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "item"|"amount"? error
+function Prices.SetItemPrice(guild, itemID, gp, now, author)
+    if type(itemID) ~= "number" then return false, "item" end
+    if gp ~= nil and (type(gp) ~= "number" or gp ~= gp or gp < 0 or gp == math.huge) then return false, "amount" end
+    guild.itemPrices = guild.itemPrices or {}
+    guild.itemPrices[itemID] = { gp = gp, at = now, by = author }
+    return true
+end
+
 ---The share of a price an outcome costs: all of it for need, the settings' percentage for off-spec and greed.
 ---@param settings Prorata.PriceSettings
 ---@param price number

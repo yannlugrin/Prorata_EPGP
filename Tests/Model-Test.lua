@@ -591,6 +591,63 @@ do
     check(settings.mods.minor == 0.55 and settings.mods.major == 1, "a set modifier is used, the others keep theirs")
 end
 
+-- Awards ---------------------------------------------------------------------------------------------
+
+do
+    local guild, main = fresh()
+    local ITEM = "|cffa335ee|Hitem:1:::::::::::::::|h[Sword]|h|r"
+    check(select(2, ns.Ledger.Award(guild, main, P1, "", "need", 100, T0 + 1, OFFICER)) == "item", "an award needs an item")
+    check(select(2, ns.Ledger.Award(guild, main, P1, ITEM, "win", 100, T0 + 1, OFFICER)) == "outcome",
+        "an award needs a known outcome")
+    check(select(2, ns.Ledger.Award(guild, main, P1, ITEM, "need", -5, T0 + 1, OFFICER)) == "amount",
+        "an award can't take GP away")
+    check(select(2, ns.Ledger.Award(guild, main, P1, ITEM, "need", nil, T0 + 1, OFFICER)) == "amount",
+        "need needs an amount")
+
+    local need = ns.Ledger.Award(guild, main, P1, ITEM, "need", 273, T0 + 1, OFFICER, { use = "tank" })
+    check(guild.entries[need].kind == "gp" and guild.entries[need].outcome == "need" and guild.entries[need].use == "tank",
+        "need is a GP entry with its outcome and use")
+    check(near(ns.Standings.Balances(guild, main)[P1].gp, 273), "need charges the GP")
+
+    local free = ns.Ledger.Award(guild, main, P2, ITEM, "offSpec", 0, T0 + 2, OFFICER)
+    check(free and near(ns.Standings.Balances(guild, main)[P2].gp, 0), "a free off-spec win is written, at 0 GP")
+
+    local de = ns.Ledger.Award(guild, main, P3, ITEM, "disenchant", nil, T0 + 3, OFFICER)
+    check(guild.entries[de].kind == "loot" and guild.entries[de].amount == nil, "disenchant is a loot entry, no GP")
+    check(ns.Standings.Balances(guild, main)[P3] == nil, "disenchant changes no standing")
+    check(ns.Ledger.LastAward(guild, main) == de, "the last award is the disenchant")
+
+    ns.Ledger.ChargeGP(guild, main, P4, 50, "correction", T0 + 4, OTHER)
+    check(ns.Ledger.LastAward(guild, main) == de, "a GP charge that isn't an award isn't the last award")
+    check(ns.Ledger.LastAward(guild, main, OTHER) == nil, "no award by that author")
+
+    ns.Ledger.Revert(guild, de, T0 + 5, OFFICER)
+    check(ns.Ledger.LastAward(guild, main) == free, "after its undo, the last award is the one before")
+    ns.Ledger.Revert(guild, need, T0 + 6, OFFICER)
+    check(ns.Standings.Balances(guild, main)[P1] == nil, "undoing a need win takes its GP back")
+
+    guild.rosters[main].archived = true
+    check(select(2, ns.Ledger.Award(guild, main, P1, ITEM, "bank", nil, T0 + 7, OFFICER)) == "archived",
+        "no award in an archived roster")
+end
+
+-- Item prices set by hand --------------------------------------------------------------------------
+
+do
+    local guild = ns.Store.NewGuild()
+    check(ns.Prices.ItemPrice(guild, 1234) == nil, "no item has a set price at first")
+    check(select(2, ns.Prices.SetItemPrice(guild, 1234, -1, T0, OFFICER)) == "amount", "a price can't be negative")
+    check(select(2, ns.Prices.SetItemPrice(guild, "1234", 10, T0, OFFICER)) == "item", "an item is its ID")
+    check(ns.Prices.SetItemPrice(guild, 1234, 300, T0, OFFICER), "a price is set")
+    local gp, set = ns.Prices.ItemPrice(guild, 1234)
+    check(gp == 300 and set.by == OFFICER and set.at == T0, "the set price, by whom and when")
+    check(ns.Prices.SetItemPrice(guild, 1234, 0, T0 + 1, OFFICER) and ns.Prices.ItemPrice(guild, 1234) == 0,
+        "an item can be set free")
+    ns.Prices.SetItemPrice(guild, 1234, nil, T0 + 2, OTHER)
+    check(ns.Prices.ItemPrice(guild, 1234) == nil and guild.itemPrices[1234].by == OTHER,
+        "set back to the formula, who did it is kept")
+end
+
 print(("%d checks, %d failed"):format(checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL MODEL CHECKS PASSED")

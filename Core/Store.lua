@@ -18,6 +18,7 @@ ns.Store = Store
 ---@field sessions table<string, Prorata.Session> by session ID
 ---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom, so a deletion can be shared
 ---@field priceSettings table? the GP price settings changed from Prices.DEFAULTS, shared by the rosters
+---@field itemPrices table<number, Prorata.ItemPrice>? the prices set by hand, by item ID, in place of the formula's
 
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings

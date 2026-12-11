@@ -8,7 +8,9 @@ local _, ns = ...
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"roster"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"roster"|"loot"
+---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
+---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"add"|"remove"|"archive"|"unarchive"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
@@ -24,6 +26,8 @@ ns.Ledger = Ledger
 ---@field only "ep"|"gp"? a decay of EP only or GP only; of both without it
 ---@field session string? the session it was written in
 ---@field item string? the item link, for loot
+---@field outcome Prorata.Outcome? an award's outcome: need, off-spec or greed (a GP entry), disenchant or bank (a loot entry)
+---@field use Prorata.Use? how the winner uses the item, when it changes its price
 ---@field roll integer? the tie-break roll, 1 to 100, for loot
 ---@field target string? a revert: the ID of the entry it reverts
 ---@field change Prorata.RosterChange? a roster change: what changed
@@ -98,6 +102,40 @@ function Ledger.ChargeGP(guild, roster, player, amount, reason, now, author, fie
     if guild.rosters[roster].archived then return nil, "archived" end
     if not isNumber(amount) or amount == 0 then return nil, "amount" end
     local entry = { roster = roster, kind = "gp", reason = reason, players = { player }, amount = amount }
+    copyFields(fields, entry)
+    return add(guild, entry, now, author)
+end
+
+-- The outcomes of an award; disenchant and bank charge no GP.
+local OUTCOMES = { need = true, offSpec = true, greed = true, disenchant = true, bank = true }
+local NO_GP = { disenchant = true, bank = true }
+
+---Awards an item. Need, off-spec or greed charges the player the GP given, 0 when free: a GP entry. Disenchant and
+---bank charge nothing: a loot entry, for the record, which changes no standing.
+---@param guild Prorata.Guild
+---@param roster string
+---@param player string who got the item
+---@param item string the item link
+---@param outcome Prorata.Outcome
+---@param amount number? the GP charged; none for disenchant and bank
+---@param now number
+---@param author string
+---@param fields table? use, session, roll
+---@return string? id
+---@return "roster"|"archived"|"item"|"outcome"|"amount"? error
+function Ledger.Award(guild, roster, player, item, outcome, amount, now, author, fields)
+    if not guild.rosters[roster] then return nil, "roster" end
+    if guild.rosters[roster].archived then return nil, "archived" end
+    if type(item) ~= "string" or item == "" then return nil, "item" end
+    if not OUTCOMES[outcome] then return nil, "outcome" end
+    local entry
+    if NO_GP[outcome] then
+        entry = { roster = roster, kind = "loot", reason = "loot", players = { player }, item = item, outcome = outcome }
+    else
+        if not isNumber(amount) or amount < 0 then return nil, "amount" end
+        entry = { roster = roster, kind = "gp", reason = "loot", players = { player }, amount = amount, item = item,
+            outcome = outcome }
+    end
     copyFields(fields, entry)
     return add(guild, entry, now, author)
 end
@@ -223,6 +261,20 @@ function Ledger.LastByAuthor(guild, roster, author)
         if entry.author == author and entry.kind ~= "revert" and entry.kind ~= "roster" and not reverted[ids[i]] then
             return ids[i]
         end
+    end
+end
+
+---The roster's last award, not reverted: by the author given, or by anyone.
+---@param guild Prorata.Guild
+---@param roster string
+---@param author string?
+---@return string? id
+function Ledger.LastAward(guild, roster, author)
+    local reverted = Ledger.RevertedSet(guild, roster)
+    local ids = Ledger.Entries(guild, roster)
+    for i = #ids, 1, -1 do
+        local entry = guild.entries[ids[i]]
+        if entry.outcome and not reverted[ids[i]] and (not author or entry.author == author) then return ids[i] end
     end
 end
 
