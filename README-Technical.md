@@ -2,7 +2,7 @@
 
 Architecture notes and contribution guidance for developers working on Prorata. For end-user documentation, see [README.md](README.md).
 
-> **Status: in development.** Update this file as the add-on changes.
+> **Status: beta.** Update this file as the add-on changes.
 
 ## File Map
 

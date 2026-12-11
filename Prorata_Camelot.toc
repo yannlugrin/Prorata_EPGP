@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: Prorata
-## Notes: EPGP for WoW: Forever guilds.
-## Notes-frFR: EPGP pour les guildes de WoW: Forever.
+## Notes: An EPGP system using a dynamic formula, made to handle multiple rosters and raids.
+## Notes-frFR: Un système EPGP à formule dynamique, conçu pour gérer plusieurs rosters et raids.
 ## Category: Raid
 ## Category-frFR: Raid
 ## Author: Mr Caillou

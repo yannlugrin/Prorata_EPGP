@@ -4,6 +4,8 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-11
+
 ### Added
 
 - Rosters, each with its own members, settings and ledger: create, rename, archive (frozen, and hidden from the lists), delete once archived, add and remove players.
@@ -14,4 +16,5 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/commits/main
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.1
