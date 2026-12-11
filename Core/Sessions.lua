@@ -20,6 +20,7 @@ ns.Sessions = Sessions
 ---@field withheld table<string, true>? by GUID: the players the leader held back at the start, never rewarded on their own
 ---@field sessionEP number? this session's EP; the roster's setting in sessions of earlier test builds
 ---@field startBonusEP number? this session's start bonus; the roster's setting in sessions of earlier test builds
+---@field recipients { disenchant: string?, bank: string? }? the GUIDs of the players who get the items disenchanted and banked, chosen in the loot window
 
 ---The amounts a session gives, chosen at its start.
 ---@class Prorata.SessionAmounts

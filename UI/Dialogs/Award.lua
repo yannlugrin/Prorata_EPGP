@@ -32,16 +32,6 @@ local OUTCOMES = {
     { key = "bank", label = L["Bank"] },
 }
 
--- An outcome and a use as the chat lines say them.
-local OUTCOME_TEXTS = {
-    need = L["need"],
-    offSpec = L["off-spec"],
-    greed = L["greed"],
-    disenchant = L["disenchant"],
-    bank = L["bank"],
-}
-local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-hand"] }
-
 ---@class Prorata.AwardState
 ---@field roster string?
 ---@field link string?
@@ -61,18 +51,6 @@ local state = { outcome = "need", tank = false, offHand = false, edited = false 
 ---@field name string
 ---@field class string?
 ---@field member Prorata.GroupMember? in the group
-
----The roster's open session: yours, else its latest.
----@param guild Prorata.Guild
----@param roster string?
----@return string?
-local function sessionOf(guild, roster)
-    if not roster then return nil end
-    local mine = ns.Sessions.OpenBy(guild, Current.Player())
-    if mine and guild.sessions[mine].roster == roster then return mine end
-    local opens = ns.Sessions.Open(guild, roster)
-    return opens[#opens]
-end
 
 ---The players a winner is chosen among: the group's first, then the roster's (its members and its ledger's).
 ---@param guild Prorata.Guild
@@ -131,9 +109,16 @@ dialog.LinkInput = CreateFrame("EditBox", nil, dialog, "InputBoxInstructionsTemp
 dialog.LinkInput:SetHeight(Dialogs.ROW_HEIGHT)
 Dialogs.PlaceInput(dialog.LinkInput, dialog, ITEM_Y, true)
 dialog.LinkInput:SetAutoFocus(false)
-dialog.LinkInput.Instructions:SetText(L["Shift-click or drop an item here"])
+dialog.LinkInput.Instructions:SetText(L["Shift-click or drop an item, or type its ID and Enter"])
 dialog.LinkInput:SetScript("OnEscapePressed", dialog.LinkInput.ClearFocus)
-dialog.LinkInput:SetScript("OnEnterPressed", dialog.LinkInput.ClearFocus)
+-- An item ID typed: the item, once loaded.
+dialog.LinkInput:SetScript("OnEnterPressed", function(self)
+    self:ClearFocus()
+    Dialogs.LoadItemByID(self:GetText(), function(link)
+        self:SetText(link)
+        setItem(link)
+    end)
+end)
 -- Hooked: the template's own handler hides its instructions.
 dialog.LinkInput:HookScript("OnTextChanged", function(self, userInput)
     if not userInput then return end
@@ -361,13 +346,9 @@ dialog.Preview:SetWordWrap(false)
 
 -- Last award -------------------------------------------------------------------------------------
 
-dialog.UndoButton = Dialogs.CreateButton(dialog, L["Undo last award"])
-dialog.UndoButton:SetPoint("RIGHT", dialog, "TOPRIGHT", -Dialogs.SIDE, LAST_Y)
-dialog.LastAward = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+dialog.LastAward = Dialogs.CreateLastAward(dialog)
+dialog.LastAward.UndoButton:SetPoint("RIGHT", dialog, "TOPRIGHT", -Dialogs.SIDE, LAST_Y)
 dialog.LastAward:SetPoint("LEFT", dialog, "TOPLEFT", Dialogs.SIDE, LAST_Y)
-dialog.LastAward:SetPoint("RIGHT", dialog.UndoButton, "LEFT", -10, 0)
-dialog.LastAward:SetJustifyH("LEFT")
-dialog.LastAward:SetWordWrap(false)
 
 -- Buttons ----------------------------------------------------------------------------------------
 
@@ -417,27 +398,9 @@ local function chosenUse(guild, slot)
     if uses.offHand and state.offHand then return "offHand" end
 end
 
----@class Prorata.PendingAward
----@field item string
----@field players string[]
----@field outcome Prorata.Outcome
----@field use Prorata.Use?
----@field amount number?
-
----The award as chat says it: "[item] to Name (need, tank, 273 GP)".
----@param guild Prorata.Guild
----@param award Prorata.PendingAward|Prorata.Entry
----@return string
-local function awardText(guild, award)
-    local detail = OUTCOME_TEXTS[award.outcome]
-    if award.use then detail = ("%s, %s"):format(detail, USE_TEXTS[award.use]) end
-    if award.amount then detail = L["%s, %s GP"]:format(detail, math.floor(award.amount + 0.5)) end
-    return L["%s to %s (%s)"]:format(award.item, ns.Characters.Name(guild, award.players[1]), detail)
-end
-
 ---The award the dialog would write, or nil while something is missing.
 ---@param guild Prorata.Guild
----@return Prorata.PendingAward?
+---@return Prorata.AwardLine?
 local function pending(guild)
     if not state.roster or not state.link or not state.winner then return nil end
     if not NO_GP[state.outcome] and not state.gp then return nil end
@@ -450,23 +413,16 @@ local function pending(guild)
         amount = not NO_GP[state.outcome] and state.gp or nil }
 end
 
----Says it in raid or party chat; nothing alone.
----@param text string
-local function announce(text)
-    if not IsInGroup() then return end
-    C_ChatInfo.SendChatMessage("Prorata: " .. text, IsInRaid() and "RAID" or "PARTY")
-end
-
 dialog.AwardButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local award = pending(guild)
     if not award or not state.roster then return end
     local id = ns.Ledger.Award(guild, state.roster, award.players[1], award.item, award.outcome, award.amount,
-        Current.Now(), Current.Player(), { use = award.use, session = sessionOf(guild, state.roster) })
+        Current.Now(), Current.Player(), { use = award.use, session = Current.SessionOf(guild, state.roster) })
     if not id then return end
-    local text = awardText(guild, guild.entries[id])
+    local text = Dialogs.AwardText(guild, guild.entries[id])
     ns.Print(text)
-    announce(text)
+    Dialogs.Announce(text)
     -- Ready for the next item.
     state.link, state.winner, state.edited, state.outcome = nil, nil, false, "need"
     state.tank, state.offHand = false, false
@@ -475,15 +431,8 @@ dialog.AwardButton:SetScript("OnClick", function()
     ns.Changed()
 end)
 
-dialog.UndoButton:SetScript("OnClick", function()
-    local guild = Current.Guild()
-    local last = state.roster and ns.Ledger.LastAward(guild, state.roster, Current.Player())
-    if not last then return end
-    ns.Ledger.Revert(guild, last, Current.Now(), Current.Player())
-    local text = L["Award undone: %s"]:format(awardText(guild, guild.entries[last]))
-    ns.Print(text)
-    announce(text)
-    ns.Changed()
+dialog.LastAward.UndoButton:SetScript("OnClick", function()
+    if Dialogs.UndoLastAward(Current.Guild(), state.roster) then ns.Changed() end
 end)
 
 -- Refresh ----------------------------------------------------------------------------------------
@@ -497,7 +446,7 @@ function dialog:Refresh()
     local roster = state.roster and guild.rosters[state.roster]
     self.Roster:GenerateMenu()
     self.FromGroup:GenerateMenu()
-    local session = sessionOf(guild, state.roster)
+    local session = Current.SessionOf(guild, state.roster)
     self.RosterHint:SetText(not session and ""
         or session == ns.Sessions.OpenBy(guild, Current.Player()) and L["your session's roster"]
         or L["in an open session"])
@@ -580,7 +529,7 @@ function dialog:Refresh()
     -- The line the group will read.
     local award = pending(guild)
     if award and IsInGroup() then
-        self.Preview:SetText(L["Group chat: %s"]:format("Prorata: " .. awardText(guild, award)))
+        self.Preview:SetText(L["Group chat: %s"]:format("Prorata: " .. Dialogs.AwardText(guild, award)))
     elseif award then
         self.Preview:SetText(L["Not in a group: no chat line."])
     else
@@ -588,14 +537,7 @@ function dialog:Refresh()
     end
 
     -- The last award, to undo.
-    local last = state.roster and ns.Ledger.LastAward(guild, state.roster, Current.Player())
-    if last then
-        local entry = guild.entries[last]
-        self.LastAward:SetText(L["Your last award, at %s: %s"]:format(date("%H:%M", entry.time), awardText(guild, entry)))
-    else
-        self.LastAward:SetText(L["No award of yours in this roster yet."])
-    end
-    self.UndoButton:SetEnabled(last ~= nil)
+    Dialogs.ShowLastAward(self.LastAward, guild, state.roster)
 
     self.AwardButton:SetEnabled(award ~= nil)
     if not state.roster then

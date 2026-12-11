@@ -1,6 +1,6 @@
 -- luacheck: ignore 211
 ---@diagnostic disable: undefined-global
--- Offline suite: characters, rosters, the ledger, sessions, standings and GP prices on a fresh guild table.
+-- Offline suite: characters, rosters, the ledger, sessions, standings, GP prices and loot ranking on a fresh guild table.
 -- Run from the add-on root: lua Tests/Model-Test.lua [root]
 
 local root = (arg and arg[1]) or "."
@@ -8,7 +8,7 @@ local root = (arg and arg[1]) or "."
 local ns = {}
 for _, file in ipairs({
     "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/Rosters.lua", "Core/Sessions.lua",
-    "Core/Standings.lua", "Core/Prices.lua",
+    "Core/Standings.lua", "Core/Prices.lua", "Core/Loot.lua",
 }) do
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
@@ -646,6 +646,49 @@ do
     ns.Prices.SetItemPrice(guild, 1234, nil, T0 + 2, OTHER)
     check(ns.Prices.ItemPrice(guild, 1234) == nil and guild.itemPrices[1234].by == OTHER,
         "set back to the formula, who did it is kept")
+end
+
+-- Loot ranking ---------------------------------------------------------------------------------------
+
+do
+    -- Base GP 100, min EP 50: P1 1.00; P2 and P3 tied at 0.33; P4 0.40 but below min EP; P5 not a member.
+    local guild, main = fresh({ baseGP = 100, minEP = 50, startingEP = 0 })
+    for _, guid in ipairs({ P1, P2, P3, P4, P6 }) do ns.Rosters.AddMember(guild, main, guid, T0, OFFICER) end
+    ns.Ledger.AwardEP(guild, main, { P1 }, 100, "bonus", T0, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P2, P3 }, 50, "bonus", T0, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P4 }, 40, "bonus", T0, OFFICER)
+    ns.Ledger.ChargeGP(guild, main, P2, 50, "loot", T0, OFFICER)
+    ns.Ledger.ChargeGP(guild, main, P3, 50, "loot", T0, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P5 }, 300, "bonus", T0, OFFICER)
+
+    local ranked = ns.Loot.Rank(guild, main, {
+        { guid = P5, response = "greed", roll = 99 },
+        { guid = P3, response = "need", roll = 80 },
+        { guid = P6, response = "pass", roll = 100 },
+        { guid = P4, response = "need", roll = 10 },
+        { guid = P2, response = "need", roll = 20 },
+        { guid = P1, response = "offSpec", roll = 1 },
+        { guid = OTHER, roll = 50 },
+    })
+    local order = {}
+    for i, c in ipairs(ranked) do order[i] = c.guid end
+    check(table.concat(order, ",") == table.concat({ P3, P2, P4, P1, P5, P6, OTHER }, ","),
+        "ranked by response, min EP, priority, roll; pass and no answer last")
+    check(ranked[1].rank == 1 and ranked[5].rank == 5 and ranked[6].rank == nil and ranked[7].rank == nil,
+        "pass and no answer aren't ranked")
+    check(ranked[1].tie == "won" and ranked[2].tie == "lost", "a tie on priority: the higher roll wins it")
+    check(ranked[3].tie == nil and ranked[3].belowMinEP and ranked[3].priority > ranked[1].priority,
+        "below min EP: after the others of the same response, even with a better priority")
+    check(not ranked[5].member and ranked[5].priority > ranked[4].priority, "a guest's greed comes after off-spec")
+    check(ns.Loot.CanWin("greed") and not ns.Loot.CanWin("pass") and not ns.Loot.CanWin(nil), "who can win")
+    check(ns.Loot.UseOf("oneHand", "HUNTER", true, true) == "hunter", "a hunter's one-hander: hunter, whatever asked")
+    check(ns.Loot.UseOf("oneHand", "WARRIOR", true, true) == "tank", "tank before off-hand")
+    check(ns.Loot.UseOf("oneHand", "ROGUE", false, true) == "offHand", "a one-hander in the off-hand")
+    check(ns.Loot.UseOf("mainHand", "ROGUE", false, true) == nil, "a main-hand weapon is never in the off-hand")
+    check(ns.Loot.UseOf("shield", "HUNTER", false, false) == nil, "a hunter's shield: no use")
+    check(ns.Loot.UseOf("major", "WARRIOR", true, false) == nil, "armour: no use")
+    local roll = ns.Loot.Roll()
+    check(roll >= 1 and roll <= 100 and roll % 1 == 0, "a roll is 1 to 100")
 end
 
 print(("%d checks, %d failed"):format(checks, failures))

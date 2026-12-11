@@ -200,6 +200,124 @@ function Dialogs.Changed(value, change, format)
     return ("%s (%s%s)"):format(show(value), sign, show(math.abs(change)))
 end
 
+-- Items ------------------------------------------------------------------------------------------
+
+---Loads the item whose ID is typed, then gives its link; says so in chat when no item has that ID.
+---@param text string the field's text
+---@param onLoad fun(link: string)
+---@return boolean isID the text is an item ID
+function Dialogs.LoadItemByID(text, onLoad)
+    local id = tonumber(text:match("^%s*(%d+)%s*$"))
+    if not id then return false end
+    if C_Item.DoesItemExistByID and not C_Item.DoesItemExistByID(id) then
+        ns.Print(L["No item with the ID %d."]:format(id))
+        return true
+    end
+    local item = Item:CreateFromItemID(id)
+    item:ContinueOnItemLoad(function()
+        local link = item:GetItemLink()
+        if link then onLoad(link) end
+    end)
+    return true
+end
+
+-- Awards -----------------------------------------------------------------------------------------
+
+-- An outcome and a use as the chat lines say them.
+local OUTCOME_TEXTS = {
+    need = L["need"],
+    offSpec = L["off-spec"],
+    greed = L["greed"],
+    disenchant = L["disenchant"],
+    bank = L["bank"],
+}
+local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-hand"] }
+
+---An award, written or about to be.
+---@class Prorata.AwardLine
+---@field item string
+---@field players string[]
+---@field outcome Prorata.Outcome
+---@field use Prorata.Use?
+---@field amount number?
+
+---The award as chat says it: "[item] to Name (need, tank, 273 GP)".
+---@param guild Prorata.Guild
+---@param award Prorata.AwardLine|Prorata.Entry
+---@return string
+function Dialogs.AwardText(guild, award)
+    local detail = OUTCOME_TEXTS[award.outcome]
+    if award.use then detail = ("%s, %s"):format(detail, USE_TEXTS[award.use]) end
+    if award.amount then detail = L["%s, %s GP"]:format(detail, math.floor(award.amount + 0.5)) end
+    return L["%s to %s (%s)"]:format(award.item, ns.Characters.Name(guild, award.players[1]), detail)
+end
+
+---Undoes your last award in the roster, and says so in chat and to the group.
+---@param guild Prorata.Guild
+---@param roster string?
+---@return string? id the award undone
+function Dialogs.UndoLastAward(guild, roster)
+    local Current = ns.Current
+    local last = roster and ns.Ledger.LastAward(guild, roster, Current.Player())
+    if not last or not ns.Ledger.Revert(guild, last, Current.Now(), Current.Player()) then return nil end
+    local text = L["Award undone: %s"]:format(Dialogs.AwardText(guild, guild.entries[last]))
+    ns.Print(text)
+    Dialogs.Announce(text)
+    return last
+end
+
+---Your last award in a roster, on two lines left of its Undo button; hovered, the item's tooltip.
+---@class Prorata.LastAward: Frame
+---@field Text FontString
+---@field UndoButton Button
+---@field link string? the item of the award shown
+
+---The last award's lines and their Undo button: place the button, then the lines' left; the button's OnClick is yours.
+---@param parent Frame
+---@return Prorata.LastAward
+function Dialogs.CreateLastAward(parent)
+    local last = CreateFrame("Frame", nil, parent) --[[@as Prorata.LastAward]]
+    last.UndoButton = Dialogs.CreateButton(parent, L["Undo last award"])
+    last:SetPoint("RIGHT", last.UndoButton, "LEFT", -10, 0)
+    last:SetHeight(28)
+    last.Text = last:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    last.Text:SetAllPoints()
+    last.Text:SetJustifyH("LEFT")
+    last.Text:SetMaxLines(2)
+    last:SetScript("OnEnter", function(self)
+        if not self.link then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetHyperlink(self.link)
+        GameTooltip:Show()
+    end)
+    last:SetScript("OnLeave", GameTooltip_Hide)
+    return last
+end
+
+---Shows your last award in the roster, or that there is none, and enables its Undo button.
+---@param last Prorata.LastAward
+---@param guild Prorata.Guild
+---@param roster string?
+function Dialogs.ShowLastAward(last, guild, roster)
+    local id = roster and ns.Ledger.LastAward(guild, roster, ns.Current.Player())
+    local entry = id and guild.entries[id]
+    if entry then
+        last.Text:SetText(L["Your last award, at %s:"]:format(date("%H:%M", entry.time)) .. "\n"
+            .. Dialogs.AwardText(guild, entry))
+    else
+        last.Text:SetText(L["No award of yours in this roster yet."])
+    end
+    last.link = entry and entry.item or nil
+    last.UndoButton:SetEnabled(entry ~= nil)
+end
+
+---Says it in raid or party chat, after "Prorata: "; nothing alone.
+---@param text string
+function Dialogs.Announce(text)
+    if not IsInGroup() then return end
+    C_ChatInfo.SendChatMessage("Prorata: " .. text, IsInRaid() and "RAID" or "PARTY")
+end
+
 -- Players ----------------------------------------------------------------------------------------
 
 local NAME_INPUT_WIDTH = 200

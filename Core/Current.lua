@@ -220,6 +220,18 @@ function Current.AwardRoster(guild)
     return roster, opens[#opens]
 end
 
+---The roster's open session: yours, else its latest.
+---@param guild Prorata.Guild
+---@param roster string?
+---@return string?
+function Current.SessionOf(guild, roster)
+    if not roster then return nil end
+    local mine = ns.Sessions.OpenBy(guild, Current.Player())
+    if mine and guild.sessions[mine].roster == roster then return mine end
+    local opens = ns.Sessions.Open(guild, roster)
+    return opens[#opens]
+end
+
 ---The formula's price as text, "94 GP (hunter or tank: 31)", or nil without one.
 ---@param guild Prorata.Guild
 ---@param link string?

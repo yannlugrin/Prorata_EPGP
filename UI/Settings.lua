@@ -29,6 +29,22 @@ Settings.CreateCheckbox(category, Settings.RegisterProxySetting(category, "Prora
     function(value) ns.Launcher.SetCompartmentShown(value) end),
     L["Prorata in the add-on compartment next to the minimap: click to open these settings."])
 
+-- Loot -------------------------------------------------------------------------------------------
+
+addSectionHeader(L["Loot"])
+Settings.CreateDropdown(category, Settings.RegisterProxySetting(category, "Prorata_LootThreshold",
+    Settings.VarType.Number, L["Loot window: items from"], ns.Store.DEFAULTS.profile.loot.threshold,
+    function() return ns.settings.loot.threshold end,
+    function(value) ns.settings.loot.threshold = value end),
+    function()
+        local container = Settings.CreateControlTextContainer()
+        for quality = 2, 4 do
+            container:Add(quality, _G["ITEM_QUALITY" .. quality .. "_DESC"])
+        end
+        return container:GetData()
+    end,
+    L["The lowest quality of the items the loot window takes when you loot as master looter, or with it open."])
+
 Settings.RegisterAddOnCategory(category)
 
 ---Opens the game's options on this page.

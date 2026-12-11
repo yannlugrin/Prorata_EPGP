@@ -28,6 +28,7 @@ Core\Rosters.lua
 Core\Sessions.lua
 Core\Standings.lua
 Core\Prices.lua
+Core\Loot.lua
 Core\Current.lua
 Core\Commands.lua
 
@@ -40,6 +41,7 @@ UI\Dialogs\Dialogs.lua
 UI\Dialogs\Correction.lua
 UI\Dialogs\Decay.lua
 UI\Dialogs\Award.lua
+UI\Loot.lua
 UI\Main\Window.lua
 UI\Main\Standings.lua
 UI\Main\Raid.lua

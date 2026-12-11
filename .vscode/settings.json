@@ -48,7 +48,9 @@
         "AutoCompleteEditBox_OnEnterPressed",
         "TooltipDataProcessor",
         "ChatEdit_InsertLink",
-        "ChatFrameUtil"
+        "ChatFrameUtil",
+        "ITEM_QUALITY_COLORS",
+        "CLOSE"
     ],
     "Lua.type.weakUnionCheck": true
 }

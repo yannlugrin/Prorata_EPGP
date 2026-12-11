@@ -33,6 +33,7 @@ Prorata_EPGP/
 │   ├── Sessions.lua               Raid sessions: who gets the session EP (online, in the zone, once a day), the leader's rewards, end
 │   ├── Standings.lua              Balances replayed from the ledger, priority, the standings list, a player across the active rosters
 │   ├── Prices.lua                 GP prices: epgpweb's formula, slots and their modifiers by use, the guild's price settings with defaults
+│   ├── Loot.lua                   An item's candidates ranked: response, minimum EP, priority, roll; ties; the 1 to 100 roll
 │   ├── Current.lua                What the game says now: the guild, the chosen roster, the group (online, zone), the server time, the daily reset; session checks
 │   └── Commands.lua               The /prorata commands, on the chosen roster
 ├── Locales/
@@ -43,12 +44,13 @@ Prorata_EPGP/
 │   └── Source/prorata_epgp.png    The icon's source image (not packaged)
 ├── Tests/
 │   ├── Locale-Test.lua            Offline suite: every key used is in enUS, every enUS key is used, frFR has exactly the enUS keys
-│   └── Model-Test.lua             Offline suite: characters, rosters, the ledger, decay (EP and GP, EP only, GP only), revert, sessions, standings and GP prices (epgpweb's examples)
+│   └── Model-Test.lua             Offline suite: characters, rosters, the ledger, decay (EP and GP, EP only, GP only), revert, sessions, standings, GP prices (epgpweb's examples) and loot ranking
 ├── UI/
 │   ├── Skin.lua                   Bridge to EllesmereUI's skinning functions, applied once it hands them over
 │   ├── Settings.lua               The settings in the game's Options › AddOns: the game's settings list, bound to ns.settings
 │   ├── Launcher.lua               The minimap button and the add-on compartment entry (LibDBIcon), registered on PLAYER_LOGIN
 │   ├── Tooltip.lua                The GP price on item tooltips (TooltipDataProcessor)
+│   ├── Loot.lua                   The loot window: the items from the game's loot window or shift-clicked, the chosen one's candidates ranked, the award to the first, to the disenchanter, the bank or another player
 │   ├── Dialogs/
 │   │   ├── Dialogs.lua            The dialogs' frame (DefaultPanelFlatTemplate, closes on Escape), labelled lines, inputs, dropdowns, buttons, the player choice (Apply to, from the group, target, name completion)
 │   │   ├── Correction.lua         The EP/GP correction dialog: chosen players or the whole roster, EP or GP added or removed, note, preview

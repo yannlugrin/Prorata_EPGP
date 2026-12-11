@@ -29,6 +29,8 @@ local addonName, ns = ...
 ---@field CorrectionDialog Prorata.CorrectionDialog
 ---@field DecayDialog Prorata.DecayDialog
 ---@field AwardDialog Prorata.AwardDialog
+---@field Loot Prorata.Loot
+---@field LootWindow Prorata.LootWindow
 ---@field Main Prorata.Main
 ---@field StandingsTab Frame
 

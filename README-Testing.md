@@ -70,6 +70,7 @@ Some items in your bags help; a few players in a group, a hunter among them, are
 - `/prorata award` with nothing after opens the window empty; with a link and no name, on that item (and the outcome when given); with a name it awards straight away. The roster is your session's ("your session's roster"), else the one chosen in the Standings tab; the dropdown lists the active rosters. A roster with someone else's open session says "in an open session".
 - The status line says what is missing, in order: the roster, the item, the winner, the GP; *Award* stays disabled until then.
 - Click in the item field, then shift-click an item in your bags: the link goes in, with icon, quality · slot · item level below. Dragging an item from the bags onto the field does the same. Emptying the field clears the item.
+- Type an item ID (19019) and Enter: the item loads and goes in as if shift-clicked, even one never seen this session. A number no item has: "No item with the ID …" in chat.
 - *Winner*: typing a name offers the game's completion, the group first, then the roster's players (members and anyone in its ledger, offline ones too). Picking one, or typing a whole name or a first name only one player has, shows their EP, GP and priority; a player of the group not yet in the roster's ledger: "Not in this roster's ledger yet."; an unknown name says so. *From the group* lists the group.
 - The outcomes table: Need 100%, Off-spec and Greed at the guild's percentages (0% by default), each with its GP; Disenchant and Bank "No GP". Clicking a row lights it; the winner stays.
 - A one-hander: *Tank* and *Off-hand*, both unticked; ticking one changes the GP in the table and the GP field to the bracketed price. A shield or a main-hand weapon: *Tank* only. A hunter winner on a two-hander, a one-hander or a bow: "Hunter, by their class", the hunter price, no checkbox. Armour: no *Use* line.
@@ -77,8 +78,27 @@ Some items in your bags help; a few players in a group, a hunter among them, are
 - Typing a GP: "typed" and a *Reset* button, which puts the computed GP back.
 - The line above *Undo* shows the chat line before awarding ("Group chat: Prorata: [item] to Name (need, tank, 136 GP)"), or "Not in a group: no chat line." alone.
 - *Award*: the chat line, and the same in raid or party chat when in a group. The item and the winner are cleared, outcome back to *Need*; the Standings tab shows the GP; the last award line shows it. *Disenchant* or *Bank*: "[item] to Name (disenchant)", no GP.
-- *Undo last award*: "Award undone: …" in chat (and group chat in a group); the GP is taken back; the line shows the award before it, or "No award of yours in this roster yet." with the button disabled.
+- Left of *Undo last award*, on two lines: "Your last award, at 21:04:" then the award; hovering it shows the item's tooltip.
+- *Undo last award*: "Award undone: …" in chat (and group chat in a group); the GP is taken back; the lines show the award before it, or "No award of yours in this roster yet." with the button disabled.
 - Choosing another roster in the dialog: the winner's standing, the last award and the award itself follow it.
+
+## Loot window
+
+Some items in your bags help; a group of a few players, a hunter among them, is best. Lower *Loot window: items from* (Options › AddOns › Prorata) to Uncommon to try it on green items.
+
+- `/prorata loot` opens and closes it; Escape and × close it. The line at the top right says which quality it takes.
+- With your session open: the roster is the session's, the roster menu is disabled, and "Your session is open on <roster>." beside it; starting or ending the session with the window open switches it at once. Without a session: the chosen roster, which can be changed.
+- Without items: "No item yet: …". Shift-click an item into the field at the bottom left: it goes in the list and is chosen. Dragging one onto the field does the same. Typing an item ID and Enter adds it too, once loaded; a number no item has says so in chat. The field keeps the focus after each item: shift-click several in a row, or type several IDs, each with Enter; Enter on the empty field leaves it.
+- With the window open, loot a body: its items of the setting's quality and better come in the list, once (looting the same body again doesn't add them twice). In a group with master loot set to you, looting such an item opens the window by itself; as another player, or under another loot method, nothing opens.
+- An item's row: icon, link, quality · slot · price. Hovering shows its tooltip; right-click removes it from the list.
+- *Add a player of the group*, above the candidates (level with "Items"): each player not yet a candidate, with Need, Off-spec, Greed or Pass. The candidates are ranked: need, off-spec, greed; a player below the roster's minimum EP after the others of the same response, greyed, "Below min EP"; then priority; then the roll. Two players of the same response and the same priority: "Tie, won the roll" for the higher roll, "Tie, lost the roll" for the other. A player who isn't a member: "Guest". Pass: last, no rank, greyed.
+- Right-click a candidate: change their response, or remove them. Click one who can win: they're chosen, lit, and *Award to <name>* follows; the first one is chosen by default.
+- Each candidate's *Use* column: "Hunter" for a hunter on a two-hander, a one-hander or a bow (by class); "Tank" for a player added with the tank role in the group, on a one-hander, a shield or a main-hand weapon; empty otherwise, and for armour. Right-click a candidate: *As a tank* and *In the off-hand* (a one-hander only) tick and untick it, not shown for a hunter or an item with a set price; the column and the GP follow. The GP is the chosen candidate's: their response's price, for their use; it can be typed.
+- *Award to <name>*: the chat line, in group chat too; the item shows the winner in green, greyed; the next item without a winner is chosen. The Standings tab shows the GP.
+- *Other award* › *Disenchant*: the group's players; picking one awards it to them, no GP. The next item: *Disenchant: <name>, no GP* awards it to them at once; *Disenchant: another player* changes who. The same for *Bank*, with its own player. The players are kept until the session ends (until logout outside a session).
+- *Other award* › *Another player of the group* › a player: each outcome with its GP, as they'd use it by default (hunter by class, tank by their group role), then ", tank" and ", off-hand" where these change the GP (none for off-spec and greed at 0%); picking one awards it to them that way.
+- *Undo last award* (bottom right): your last award on two lines to its left, as in the award window, the item's tooltip when hovered; "No award of yours in this roster yet." and the button disabled without one. "Award undone: …" in chat and group chat; the item is back without a winner, chosen, and can be awarded again. `/prorata undo` and the award window's *Undo last award* do the same to it.
+- An item already awarded: no *Add a player*, *Award* or *Other award*; the status line, below the item list, says to whom (on two lines if long).
 
 ## Rosters, sessions and the ledger (commands)
 
