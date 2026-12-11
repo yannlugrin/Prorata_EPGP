@@ -45,7 +45,8 @@
         "AutoCompleteEditBox_OnKeyUp",
         "AutoCompleteEditBox_OnEditFocusLost",
         "AutoCompleteEditBox_OnEscapePressed",
-        "AutoCompleteEditBox_OnEnterPressed"
+        "AutoCompleteEditBox_OnEnterPressed",
+        "TooltipDataProcessor"
     ],
     "Lua.type.weakUnionCheck": true
 }

@@ -27,12 +27,14 @@ Core\Ledger.lua
 Core\Rosters.lua
 Core\Sessions.lua
 Core\Standings.lua
+Core\Prices.lua
 Core\Current.lua
 Core\Commands.lua
 
 UI\Skin.lua
 UI\Settings.lua
 UI\Launcher.lua
+UI\Tooltip.lua
 UI\Main\Lists.lua
 UI\Dialogs\Dialogs.lua
 UI\Dialogs\Correction.lua

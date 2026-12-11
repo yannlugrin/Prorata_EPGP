@@ -1,6 +1,6 @@
 -- luacheck: ignore 211
 ---@diagnostic disable: undefined-global
--- Offline suite: characters, rosters, the ledger, sessions and standings on a fresh guild table.
+-- Offline suite: characters, rosters, the ledger, sessions, standings and GP prices on a fresh guild table.
 -- Run from the add-on root: lua Tests/Model-Test.lua [root]
 
 local root = (arg and arg[1]) or "."
@@ -8,7 +8,7 @@ local root = (arg and arg[1]) or "."
 local ns = {}
 for _, file in ipairs({
     "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/Rosters.lua", "Core/Sessions.lua",
-    "Core/Standings.lua",
+    "Core/Standings.lua", "Core/Prices.lua",
 }) do
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
@@ -540,6 +540,55 @@ do
     check(rows[2].roster == main and rows[2].member, "and in their own roster")
     check(near(ns.Standings.Balances(guild, main)[P1] and ns.Standings.Balances(guild, main)[P1].ep or 0, 0),
         "each roster has its own ledger")
+end
+
+-- GP prices ------------------------------------------------------------------------------------------
+
+do
+    local guild = ns.Store.NewGuild()
+    local settings = ns.Prices.Settings(guild)
+    local EPIC, RARE, COMMON = 4, 3, 1
+    -- epgpweb's own examples, with its constant 0.483.
+    local web = ns.Prices.Settings({ priceSettings = { base = 0.483 } })
+    check(ns.Prices.Price(web, 200, EPIC, "twoHand") == 199, "epgpweb: an epic two-hander of ilvl 200 is 199 GP")
+    check(ns.Prices.Price(web, 226, EPIC, "twoHand") == 399, "epgpweb: an epic two-hander of ilvl 226 is 399 GP")
+    check(ns.Prices.Price(web, 200, RARE, "twoHand") == 99, "epgpweb: a rare two-hander of ilvl 200 is 99 GP")
+
+    check(ns.Prices.Price(settings, 65, EPIC, "major") == 273, "an epic chest of ilvl 65 is 273 GP")
+    check(ns.Prices.Price(settings, 65, EPIC, "minor") == 136, "an epic neck of ilvl 65 is 136 GP")
+    check(ns.Prices.Price(settings, 65, EPIC, "medium") == 204, "epic shoulders of ilvl 65 are 204 GP")
+    check(ns.Prices.Price(settings, 65, COMMON, "major") == nil, "a common item has no price")
+    check(ns.Prices.Price(settings, 65, EPIC, nil) == nil, "an item without a slot has no price")
+
+    check(ns.Prices.Slot("INVTYPE_RANGEDRIGHT", 2, 19) == "minor", "a wand counts as a minor slot")
+    check(ns.Prices.Slot("INVTYPE_RANGEDRIGHT", 2, 3) == "ranged", "a gun is a ranged weapon")
+    check(ns.Prices.Slot("INVTYPE_ROBE") == "major", "a robe is a chest")
+    check(ns.Prices.Slot("INVTYPE_TABARD") == nil, "a tabard has no slot")
+
+    local mod = ns.Prices.Modifier
+    check(mod(settings, "twoHand") == 2 and mod(settings, "twoHand", { offHand = true }) == 2
+        and mod(settings, "twoHand", { hunter = true }) == 1, "a two-hander: 2, for a hunter 1, never in the off-hand")
+    check(mod(settings, "oneHand") == 1.5 and mod(settings, "oneHand", { tank = true }) == 0.5
+        and mod(settings, "oneHand", { offHand = true }) == 0.5 and mod(settings, "oneHand", { hunter = true }) == 0.5,
+        "a one-hander: 1.5, for a hunter, a tank or as an off-hand 0.5")
+    check(ns.Prices.Slot("INVTYPE_WEAPONMAINHAND") == "mainHand" and ns.Prices.Slot("INVTYPE_WEAPON") == "oneHand",
+        "a main-hand weapon isn't a one-hand one")
+    check(mod(settings, "mainHand") == 1.5 and mod(settings, "mainHand", { offHand = true }) == 1.5
+        and mod(settings, "mainHand", { hunter = true }) == 0.5 and mod(settings, "mainHand", { tank = true }) == 0.5,
+        "a main-hand weapon: 1.5, for a hunter or a tank 0.5, never as an off-hand")
+    check(mod(settings, "offHandWeapon") == 0.5, "an off-hand weapon: 0.5")
+    check(mod(settings, "shield") == 0.5 and mod(settings, "shield", { tank = true }) == 1.5, "a shield: 0.5, for a tank 1.5")
+    check(mod(settings, "ranged") == 0.5 and mod(settings, "ranged", { hunter = true }) == 1.5,
+        "a ranged weapon: 0.5, for a hunter 1.5")
+    check(mod(settings, "major", { tank = true, hunter = true, offHand = true }) == 1, "uses don't change other slots")
+
+    check(ns.Prices.ForOutcome(settings, 200, "need") == 200 and ns.Prices.ForOutcome(settings, 200, "offSpec") == 0
+        and ns.Prices.ForOutcome(settings, 200, "greed") == 0, "off-spec and greed are free by default")
+    guild.priceSettings = { offSpecPercent = 50, mods = { minor = 0.55 } }
+    settings = ns.Prices.Settings(guild)
+    check(ns.Prices.ForOutcome(settings, 200, "offSpec") == 100 and settings.greedPercent == 0,
+        "a set percentage is used, the others keep their default")
+    check(settings.mods.minor == 0.55 and settings.mods.major == 1, "a set modifier is used, the others keep theirs")
 end
 
 print(("%d checks, %d failed"):format(checks, failures))

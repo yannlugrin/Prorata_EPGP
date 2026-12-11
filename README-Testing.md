@@ -14,6 +14,12 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - The add-on compartment entry opens or closes the window.
 - Unchecking *Show minimap button* or *Show in the add-on compartment* hides it, and it stays hidden after `/reload`.
 
+## Item tooltips
+
+- An uncommon to legendary item that can be equipped (in your bags, a chat link, the character sheet, a vendor) shows "Prorata: N GP": at item level 65, an epic chest 273, epic shoulders 204, an epic neck 136; a rare one half of that. A shirt, a tabard, a common item or a non-equippable one shows nothing.
+- Where the use changes the price, it follows in brackets on the same line: a two-hander "Prorata: N GP (hunter: M)" (half), a one-hand weapon "(hunter, tank or off-hand: M)" (a third), a main-hand one "(hunter or tank: M)" (a third), a shield "(tank: M)" and a bow, gun or crossbow "(hunter: M)" (three times); a wand has no brackets.
+- No off-spec or greed line: both cost 0% by default.
+
 ## Main window: Standings
 
 - `/prorata` opens the window, `/prorata` again or Escape closes it; it moves by its title bar and comes in front of the game's windows when clicked.

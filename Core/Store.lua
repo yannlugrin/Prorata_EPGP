@@ -17,6 +17,7 @@ ns.Store = Store
 ---@field entries table<string, Prorata.Entry> the ledger, by entry ID: append-only
 ---@field sessions table<string, Prorata.Session> by session ID
 ---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom, so a deletion can be shared
+---@field priceSettings table? the GP price settings changed from Prices.DEFAULTS, shared by the rosters
 
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings
