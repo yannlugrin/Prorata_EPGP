@@ -21,6 +21,7 @@ ns.Ledger = Ledger
 ---@field players string[]? the GUIDs it applies to; a decay without players applies to everyone in the roster's ledger
 ---@field amount number? EP or GP; negative to take some away
 ---@field percent number? a decay's percentage
+---@field only "ep"|"gp"? a decay of EP only or GP only; of both without it
 ---@field session string? the session it was written in
 ---@field item string? the item link, for loot
 ---@field roll integer? the tie-break roll, 1 to 100, for loot
@@ -101,21 +102,49 @@ function Ledger.ChargeGP(guild, roster, player, amount, reason, now, author, fie
     return add(guild, entry, now, author)
 end
 
----Reduces EP and GP by a percentage: everyone in the roster's ledger, or only the players given.
+---A correction: EP or GP given to the players, or taken away with a negative amount, in one entry with the author's
+---note.
+---@param guild Prorata.Guild
+---@param roster string
+---@param players string[]
+---@param kind "ep"|"gp"
+---@param amount number
+---@param now number
+---@param author string
+---@param note string?
+---@return string? id
+---@return "roster"|"archived"|"players"|"amount"|"kind"? error
+function Ledger.Correct(guild, roster, players, kind, amount, now, author, note)
+    if not guild.rosters[roster] then return nil, "roster" end
+    if guild.rosters[roster].archived then return nil, "archived" end
+    if kind ~= "ep" and kind ~= "gp" then return nil, "kind" end
+    if #players == 0 then return nil, "players" end
+    if not isNumber(amount) or amount == 0 then return nil, "amount" end
+    local entry = { roster = roster, kind = kind, reason = "correction", players = players, amount = amount }
+    if note and note ~= "" then entry.note = note end
+    return add(guild, entry, now, author)
+end
+
+---Reduces EP and GP, or only one of them, by a percentage: everyone in the roster's ledger, or only the players given.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@param percent number
 ---@param now number
 ---@param author string
 ---@param players string[]?
+---@param note string? the author's words, "Weekly decay"
+---@param only "ep"|"gp"? EP only or GP only; both without it
 ---@return string? id
----@return "roster"|"archived"|"percent"|"players"? error
-function Ledger.Decay(guild, roster, percent, now, author, players)
+---@return "roster"|"archived"|"percent"|"players"|"only"? error
+function Ledger.Decay(guild, roster, percent, now, author, players, note, only)
     if not guild.rosters[roster] then return nil, "roster" end
     if guild.rosters[roster].archived then return nil, "archived" end
     if not isNumber(percent) or percent <= 0 or percent > 100 then return nil, "percent" end
     if players and #players == 0 then return nil, "players" end
-    return add(guild, { roster = roster, kind = "decay", reason = "decay", percent = percent, players = players }, now, author)
+    if only ~= nil and only ~= "ep" and only ~= "gp" then return nil, "only" end
+    local entry = { roster = roster, kind = "decay", reason = "decay", percent = percent, players = players, only = only }
+    if note and note ~= "" then entry.note = note end
+    return add(guild, entry, now, author)
 end
 
 ---Records a change to the roster, for the record: who, when, what. Written for an archived roster too, when it is
@@ -214,17 +243,18 @@ function Ledger.HasStartingEP(guild, roster, player)
     return false
 end
 
----When the roster's last decay of everyone ran, not reverted; nil if never.
+---When the roster's whole decay last ran, not reverted, and who ran it; a decay of chosen players doesn't count.
 ---@param guild Prorata.Guild
 ---@param roster string
----@return number?
+---@return number? time
+---@return string? author GUID
 function Ledger.LastDecay(guild, roster)
     local reverted, last = Ledger.RevertedSet(guild, roster), nil
     for id, entry in pairs(guild.entries) do
         if entry.roster == roster and entry.kind == "decay" and not entry.players and not reverted[id]
-            and (not last or entry.time > last) then
-            last = entry.time
+            and (not last or entry.time > last.time) then
+            last = entry
         end
     end
-    return last
+    if last then return last.time, last.author end
 end

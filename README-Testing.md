@@ -24,6 +24,21 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - With the window open, a command (`/prorata ep 10`, `/prorata roster rename …`, `/prorata roster use …`) or a session reward updates it at once.
 - An archived chosen roster shows in the dropdown as "(archived)"; the other archived ones aren't listed.
 
+## Main window: EP/GP correction and decay
+
+- The Standings footer has *EP/GP correction* and *Decay* on the right, the counts left of them; on an archived roster (`/prorata roster archive`, then choose it) neither button shows.
+- *EP/GP correction*: the dialog names the roster. *Apply to* is *Whole roster (N members)*, the list shows every member, *Apply* is disabled until an amount is typed. *Chosen players*: the list is empty with how to add players.
+- Only the roster's players can be added: its members, and anyone in its ledger (a guest, a former member). *From the group* lists *Everyone in the group* and the group's players of the roster ("No player of this roster in the group." when there's none). *Target* adds your target; a player neither a member nor in the ledger: "<name> isn't in <roster>: not a member, nor in its ledger." in red; no target or a mob: "No player of this roster found.".
+- *Name*: typing shows the game's name completion box (as for whispers) with the roster's players whose name or surname starts with the text, those in the group first in the group's colour; Tab or the arrows move in it, Enter or a click adds the one picked. A name typed whole, or a first name only one of them has, then *Add* or Enter adds them; anything else: "No player of this roster found.". Escape closes the box first, then leaves the field. A player is never listed twice. Hovering a row says a click takes them off; clicking does.
+- *Change* *Add EP*, amount 50: every row shows its EP as "new (+50)" and the priority's change; *Remove GP* shows the GP lowered. Only digits, 5 at most; with 0 or empty, *Apply* is disabled.
+- *Apply to* *Whole roster (N members)*: the *Add* and *Name* lines hide, the list is every active member, clicks do nothing.
+- *Apply* with a note: the chat line, the dialog closes, the Standings tab shows the new values; `/prorata log` shows the correction with its note in brackets, `/prorata undo` reverts it. *Cancel* or Escape closes without a change.
+- *Decay*: *Apply to* *Whole roster (N players)*, N counting everyone with EP or GP, the Add and Name lines hidden; the roster's decay percentage, "Weekly decay" as note, the last decay ("Last decay: date by name, today / yesterday / N days ago", or "No decay yet on this roster."), every player with EP or GP and their values after it, the button "Decay 10%" following the typed percentage. Percentage 0 or above 100: the button is disabled. Right of the percentage, a dropdown on *% of EP and GP*; *% of EP only* leaves the GP column unchanged in the preview, *% of GP only* the EP column. Decaying EP only: the chat line and `/prorata log` say "EP decay of 10% …", and only the EP drop in the Standings tab; `/prorata undo` brings them back.
+- *Apply to* *Chosen players*: the Add and Name lines appear and work as in the correction dialog (group, target, name completion, click a row to take it off); the empty list says how to add players. Decaying applies to them alone (chat: their name, or "N players"); the last decay line shows it.
+- The note is required in both: emptied (or only spaces), the status says "A note is required." and the button is disabled; typing one enables it again.
+- Both dialogs open and overlapping: the last opened is whole in front; clicking the other brings it whole in front.
+- With either dialog open, a change elsewhere (`/prorata ep 10`) updates its preview at once; archiving the roster closes it.
+
 ## Main window: Raid
 
 Alone, the group is you; with a friend, try the greyed players too.

@@ -191,6 +191,19 @@ function Rosters.SetSetting(guild, id, key, value, now, author)
     return true
 end
 
+---The roster's active members.
+---@param guild Prorata.Guild
+---@param id string
+---@return string[] GUIDs
+function Rosters.Members(guild, id)
+    local list = {}
+    for guid, membership in pairs(guild.rosters[id].members) do
+        if membership.active then list[#list + 1] = guid end
+    end
+    table.sort(list)
+    return list
+end
+
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param guid string

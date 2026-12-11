@@ -398,6 +398,54 @@ do
     check(ns.Sessions.Earned(guild, id)[P2] == nil, "an undone entry is left out")
 end
 
+-- Corrections and decay notes ------------------------------------------------------------------
+
+do
+    local guild, main = fresh({ baseGP = 100 })
+    ns.Rosters.AddMember(guild, main, P1, T0, OFFICER)
+    ns.Rosters.AddMember(guild, main, P2, T0, OFFICER)
+    ns.Rosters.AddMember(guild, main, P3, T0, OFFICER)
+    ns.Rosters.RemoveMember(guild, main, P3, T0 + 1, OFFICER)
+    local members = ns.Rosters.Members(guild, main)
+    check(#members == 2 and members[1] == P1 and members[2] == P2, "the active members, removed ones left out")
+
+    local before = ledgerCount(guild)
+    local id = ns.Ledger.Correct(guild, main, { P1, P2 }, "gp", 30, T0 + 2, OFFICER, "Missed loot")
+    check(ledgerCount(guild) == before + 1, "a correction of several players is one entry")
+    local b = ns.Standings.Balances(guild, main)
+    check(near(b[P1].gp, 30) and near(b[P2].gp, 30), "a GP correction for several players")
+    check(guild.entries[id].reason == "correction" and guild.entries[id].note == "Missed loot", "a correction keeps its note")
+    ns.Ledger.Correct(guild, main, { P1 }, "ep", -10, T0 + 3, OFFICER)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, -10), "a negative correction takes EP away")
+    check(select(2, ns.Ledger.Correct(guild, main, {}, "ep", 5, T0 + 4, OFFICER)) == "players", "a correction needs players")
+    check(select(2, ns.Ledger.Correct(guild, main, { P1 }, "ep", 0, T0 + 4, OFFICER)) == "amount", "a correction needs an amount")
+    check(select(2, ns.Ledger.Correct(guild, main, { P1 }, "xp", 5, T0 + 4, OFFICER)) == "kind", "a correction is EP or GP")
+    check(ns.Ledger.Correct(guild, main, { P2 }, "ep", 5, T0 + 4, OFFICER, "") and
+        guild.entries[ns.Ledger.LastByAuthor(guild, main, OFFICER)].note == nil, "an empty note isn't kept")
+
+    local decay = ns.Ledger.Decay(guild, main, 10, T0 + 5, P1, nil, "Weekly decay")
+    check(guild.entries[decay].note == "Weekly decay", "a decay keeps its note")
+    local at, by = ns.Ledger.LastDecay(guild, main)
+    check(at == T0 + 5 and by == P1, "the last decay's time and author")
+end
+
+-- Decay of EP only or GP only ---------------------------------------------------------------------
+
+do
+    local guild, main = fresh()
+    ns.Ledger.Correct(guild, main, { P1, P2 }, "ep", 100, T0 + 1, OFFICER)
+    ns.Ledger.Correct(guild, main, { P1, P2 }, "gp", 100, T0 + 1, OFFICER)
+    check(select(2, ns.Ledger.Decay(guild, main, 10, T0 + 2, OFFICER, nil, nil, "xp")) == "only", "a decay is of EP, GP or both")
+    local epOnly = ns.Ledger.Decay(guild, main, 10, T0 + 2, OFFICER, nil, nil, "ep")
+    local b = ns.Standings.Balances(guild, main)[P1]
+    check(near(b.ep, 90) and near(b.gp, 100), "an EP decay leaves GP alone")
+    ns.Ledger.Decay(guild, main, 50, T0 + 3, OFFICER, { P2 }, nil, "gp")
+    local b1, b2 = ns.Standings.Balances(guild, main)[P1], ns.Standings.Balances(guild, main)[P2]
+    check(near(b1.gp, 100) and near(b2.ep, 90) and near(b2.gp, 50), "a GP decay of one player leaves EP and the others alone")
+    ns.Ledger.Revert(guild, epOnly, T0 + 4, OFFICER)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 100), "reverting an EP decay brings the EP back")
+end
+
 -- A session's own amounts -----------------------------------------------------------------------
 
 do

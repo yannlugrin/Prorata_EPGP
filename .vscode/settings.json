@@ -31,7 +31,21 @@
         "CreateScrollBoxListLinearView",
         "GameTooltip_Hide",
         "CreateDataProvider",
-        "ScrollBoxConstants"
+        "ScrollBoxConstants",
+        "CANCEL",
+        "RED_FONT_COLOR",
+        "AutoCompleteEditBox_SetAutoCompleteSource",
+        "AutoCompleteBox",
+        "AutoCompleteEditBox_SetCustomAutoCompleteFunction",
+        "AutoCompleteEditBox_OnTabPressed",
+        "AutoCompleteEditBox_OnArrowPressed",
+        "AutoCompleteEditBox_OnTextChanged",
+        "AutoCompleteEditBox_OnChar",
+        "AutoCompleteEditBox_OnKeyDown",
+        "AutoCompleteEditBox_OnKeyUp",
+        "AutoCompleteEditBox_OnEditFocusLost",
+        "AutoCompleteEditBox_OnEscapePressed",
+        "AutoCompleteEditBox_OnEnterPressed"
     ],
     "Lua.type.weakUnionCheck": true
 }

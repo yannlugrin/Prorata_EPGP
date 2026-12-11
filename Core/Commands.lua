@@ -50,6 +50,13 @@ local function names(guild, players)
     return text
 end
 
+-- A decay's description, by what it reduces.
+local DECAY_FORMATS = {
+    both = L["Decay of %s%% for %s"],
+    ep = L["EP decay of %s%% for %s"],
+    gp = L["GP decay of %s%% for %s"],
+}
+
 ---One line telling what a ledger entry did.
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
@@ -61,7 +68,8 @@ local function describe(guild, entry)
         local text = L["%s GP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), REASONS[entry.reason] or "")
         return entry.item and (text .. " " .. entry.item) or text
     elseif entry.kind == "decay" then
-        return L["Decay of %s%% for %s"]:format(entry.percent, entry.players and names(guild, entry.players) or L["everyone"])
+        local format = DECAY_FORMATS[entry.only or "both"]
+        return format:format(entry.percent, entry.players and names(guild, entry.players) or L["everyone"])
     end
     if entry.kind == "roster" then
         if entry.change == "create" then return L["Roster created: %s"]:format(entry.new) end
@@ -476,6 +484,7 @@ local function log()
     for i = #ids, math.max(1, #ids - 9), -1 do
         local entry = guild.entries[ids[i]]
         local line = ("%s %s: %s"):format(when(entry.time), ns.Characters.Name(guild, entry.author), describe(guild, entry))
+        if entry.note then line = ("%s (%s)"):format(line, entry.note) end
         ns.Print(reverted[ids[i]] and L["%s (undone)"]:format(line) or line)
     end
 end

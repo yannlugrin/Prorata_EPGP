@@ -21,4 +21,9 @@ read_globals = {
     "UIParent", "UISpecialFrames", "Mixin", "C_ClassColor", "GameTooltip", "GameTooltip_Hide", "GRAY_FONT_COLOR",
     "PanelTemplates_TabResize", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
     "CreateScrollBoxListLinearView", "ScrollUtil", "CreateDataProvider", "ScrollBoxConstants",
+    "CANCEL", "RED_FONT_COLOR", "Enum", "AutoCompleteBox", "AutoCompleteEditBox_SetAutoCompleteSource",
+    "AutoCompleteEditBox_SetCustomAutoCompleteFunction", "AutoCompleteEditBox_OnTabPressed",
+    "AutoCompleteEditBox_OnArrowPressed", "AutoCompleteEditBox_OnTextChanged", "AutoCompleteEditBox_OnChar",
+    "AutoCompleteEditBox_OnKeyDown", "AutoCompleteEditBox_OnKeyUp", "AutoCompleteEditBox_OnEditFocusLost",
+    "AutoCompleteEditBox_OnEscapePressed", "AutoCompleteEditBox_OnEnterPressed",
 }

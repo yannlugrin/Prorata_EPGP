@@ -4,6 +4,12 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- EP/GP correction, from the Standings tab: add or remove EP or GP for chosen players of the roster, members or in its ledger (from the group, your target, or a name with the game's name completion) or the whole roster, with a required note, and a preview of each player's EP, GP and priority after it.
+- Decay, from the Standings tab: of EP and GP, or EP only, or GP only; the percentage (the roster's by default) and the required note ("Weekly decay" by default) can be changed, for the whole roster or chosen players, chosen as for a correction, with the last decay and a preview of each player's EP and GP after it.
+- The ledger shows a correction's or a decay's note in chat.
+
 ## [0.1.0-beta.1] - 2026-12-11
 
 ### Added

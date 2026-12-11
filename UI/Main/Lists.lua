@@ -128,6 +128,79 @@ function Lists.Place(text, row, column)
     text:SetJustifyH(column.justify or "LEFT")
 end
 
+-- Scrolling lists -------------------------------------------------------------------------------
+
+local SCROLL_BAR_WIDTH = 16
+
+---A scrolling list in an inset, its header above the rows; the caller places the inset.
+---@param parent Frame
+---@param nameLeft number where the name column starts
+---@param columns Prorata.Column[] from right to left
+---@param rowHeight number
+---@param frameType string the rows' frame type
+---@param init fun(row: Frame, entry: table)
+---@return Frame inset
+---@return Prorata.ListHeader header
+---@return table box the WowScrollBoxList: SetDataProvider
+function Lists.CreateList(parent, nameLeft, columns, rowHeight, frameType, init)
+    local columnsWidth = Lists.LayOut(columns)
+    local inset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
+
+    local header = Lists.CreateHeader(inset, { key = "name", label = ns.L["Name"], left = nameLeft }, columns, columnsWidth)
+    header:SetPoint("TOPLEFT", 4, -4)
+    header:SetPoint("TOPRIGHT", -4 - SCROLL_BAR_WIDTH, -4)
+
+    local box = CreateFrame("Frame", nil, inset, "WowScrollBoxList")
+    box:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
+    box:SetPoint("BOTTOMRIGHT", -4 - SCROLL_BAR_WIDTH, 4)
+
+    local bar = CreateFrame("EventFrame", nil, inset, "MinimalScrollBar")
+    bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 6, 0)
+    bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 6, 0)
+
+    local view = CreateScrollBoxListLinearView()
+    view:SetElementExtent(rowHeight)
+    view:SetElementInitializer(frameType, init)
+    ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+
+    ns.Skin.Apply(function(S)
+        S.Inset(inset)
+        S.ScrollBar(bar)
+    end)
+    return inset, header, box
+end
+
+---A row with a class icon and a name.
+---@class Prorata.NamedRow: Frame
+---@field ClassIcon Texture
+---@field Name FontString
+---@field entry table the row's entry
+
+Lists.CLASS_ICON_SIZE = 16
+
+---The class icon and the class-coloured name of a row, the name ending where the columns begin.
+---@param row Prorata.NamedRow
+---@param iconLeft number
+---@param columnsWidth number
+function Lists.CreateNameRegions(row, iconLeft, columnsWidth)
+    row.ClassIcon = row:CreateTexture(nil, "ARTWORK")
+    row.ClassIcon:SetSize(Lists.CLASS_ICON_SIZE, Lists.CLASS_ICON_SIZE)
+    row.ClassIcon:SetPoint("LEFT", iconLeft, 0)
+    row.Name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    row.Name:SetPoint("LEFT", iconLeft + Lists.CLASS_ICON_SIZE + 6, 0)
+    row.Name:SetPoint("RIGHT", row, "RIGHT", -columnsWidth - 4, 0)
+    row.Name:SetJustifyH("LEFT")
+    row.Name:SetWordWrap(false)
+end
+
+---@param guild Prorata.Guild
+---@param guid string
+---@return string? class file name
+function Lists.ClassOf(guild, guid)
+    local character = guild.characters[guid]
+    return character and character.class
+end
+
 -- Footer -----------------------------------------------------------------------------------------
 
 Lists.FOOTER_HEIGHT = 30

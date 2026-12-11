@@ -50,13 +50,15 @@ function Standings.Balances(guild, roster)
                 end
             elseif entry.kind == "decay" then
                 local factor = 1 - entry.percent / 100
+                local epFactor = entry.only == "gp" and 1 or factor
+                local gpFactor = entry.only == "ep" and 1 or factor
                 if entry.players then
                     for _, guid in ipairs(entry.players) do
                         local b = balances[guid]
-                        if b then b.ep, b.gp = b.ep * factor, b.gp * factor end
+                        if b then b.ep, b.gp = b.ep * epFactor, b.gp * gpFactor end
                     end
                 else
-                    for _, b in pairs(balances) do b.ep, b.gp = b.ep * factor, b.gp * factor end
+                    for _, b in pairs(balances) do b.ep, b.gp = b.ep * epFactor, b.gp * gpFactor end
                 end
             end
         end

@@ -24,6 +24,9 @@ local addonName, ns = ...
 ---@field SettingsPanel Prorata.SettingsPanel
 ---@field Launcher Prorata.Launcher
 ---@field Lists Prorata.Lists
+---@field Dialogs Prorata.Dialogs
+---@field CorrectionDialog Prorata.CorrectionDialog
+---@field DecayDialog Prorata.DecayDialog
 ---@field Main Prorata.Main
 ---@field StandingsTab Frame
 

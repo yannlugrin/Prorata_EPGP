@@ -207,8 +207,20 @@ panel.EveryoneCheckbox:SetScript("OnClick", function(self)
     panel:Refresh()
 end)
 
+-- The officers' changes to the chosen roster, not on an archived one.
+panel.DecayButton = Lists.CreateButton(footer.Content, L["Decay"])
+panel.DecayButton:SetPoint("RIGHT", -6, 0)
+panel.DecayButton:SetScript("OnClick", function()
+    ns.DecayDialog.Open(Current.Roster())
+end)
+
+panel.CorrectionButton = Lists.CreateButton(footer.Content, L["EP/GP correction"])
+panel.CorrectionButton:SetPoint("RIGHT", panel.DecayButton, "LEFT", -4, 0)
+panel.CorrectionButton:SetScript("OnClick", function()
+    ns.CorrectionDialog.Open(Current.Roster())
+end)
+
 panel.Counts = footer.Content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-panel.Counts:SetPoint("RIGHT", -10, 0)
 panel.Counts:SetJustifyH("RIGHT")
 
 -- No roster --------------------------------------------------------------------------------------
@@ -295,6 +307,16 @@ function panel:Refresh()
     local counts = L["%d members"]:format(members)
     if guests > 0 then counts = L["%s, %d guests"]:format(counts, guests) end
     self.Counts:SetText(counts)
+
+    local editable = not guild.rosters[roster].archived
+    self.CorrectionButton:SetShown(editable)
+    self.DecayButton:SetShown(editable)
+    self.Counts:ClearAllPoints()
+    if editable then
+        self.Counts:SetPoint("RIGHT", self.CorrectionButton, "LEFT", -10, 0)
+    else
+        self.Counts:SetPoint("RIGHT", -10, 0)
+    end
 end
 
 panel:SetScript("OnShow", panel.Refresh)

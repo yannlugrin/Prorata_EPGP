@@ -34,6 +34,9 @@ UI\Skin.lua
 UI\Settings.lua
 UI\Launcher.lua
 UI\Main\Lists.lua
+UI\Dialogs\Dialogs.lua
+UI\Dialogs\Correction.lua
+UI\Dialogs\Decay.lua
 UI\Main\Window.lua
 UI\Main\Standings.lua
 UI\Main\Raid.lua

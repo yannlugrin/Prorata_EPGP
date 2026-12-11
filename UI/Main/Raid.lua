@@ -13,7 +13,6 @@ local INFO_TOP = -68
 local ROSTER_LINE_MIDDLE = -44
 local LIST_TOP = -100
 local ROW_HEIGHT = 22
-local SCROLL_BAR_WIDTH = 16
 local CLASS_ICON_SIZE = 16
 local EMPTY_TEXT_WIDTH = 400
 -- While the tab is shown, the group is read again this often, in seconds: players come online, change zone.
@@ -58,13 +57,7 @@ local function state(guild, roster, guid, ...)
     return table.concat(parts, ", ")
 end
 
----@param guild Prorata.Guild
----@param guid string
----@return string? class file name
-local function classOf(guild, guid)
-    local character = guild.characters[guid]
-    return character and character.class
-end
+local classOf = Lists.ClassOf
 
 local panel = CreateFrame("Frame", nil, window)
 panel:SetAllPoints()
@@ -131,55 +124,13 @@ panel.Info:SetWordWrap(false)
 ---@return Prorata.ListHeader header
 ---@return table box the WowScrollBoxList
 local function createList(nameLeft, columns, frameType, init)
-    local columnsWidth = Lists.LayOut(columns)
-    local inset = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
+    local inset, header, box = Lists.CreateList(panel, nameLeft, columns, ROW_HEIGHT, frameType, init)
     inset:SetPoint("TOPLEFT", 8, LIST_TOP)
     inset:SetPoint("BOTTOMRIGHT", -6, Lists.FOOTER_SPACE + 8)
-
-    local header = Lists.CreateHeader(inset, { key = "name", label = L["Name"], left = nameLeft }, columns, columnsWidth)
-    header:SetPoint("TOPLEFT", 4, -4)
-    header:SetPoint("TOPRIGHT", -4 - SCROLL_BAR_WIDTH, -4)
-
-    local box = CreateFrame("Frame", nil, inset, "WowScrollBoxList")
-    box:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
-    box:SetPoint("BOTTOMRIGHT", -4 - SCROLL_BAR_WIDTH, 4)
-
-    local bar = CreateFrame("EventFrame", nil, inset, "MinimalScrollBar")
-    bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 6, 0)
-    bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 6, 0)
-
-    local view = CreateScrollBoxListLinearView()
-    view:SetElementExtent(ROW_HEIGHT)
-    view:SetElementInitializer(frameType, init)
-    ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
-
-    ns.Skin.Apply(function(S)
-        S.Inset(inset)
-        S.ScrollBar(bar)
-    end)
     return inset, header, box
 end
 
----A row with a class icon and a name.
----@class Prorata.NamedRow: Frame
----@field ClassIcon Texture
----@field Name FontString
----@field entry table the row's entry
-
----The class icon and the class-coloured name of a row, the name ending where the columns begin.
----@param row Prorata.NamedRow
----@param iconLeft number
----@param columnsWidth number
-local function createNameRegions(row, iconLeft, columnsWidth)
-    row.ClassIcon = row:CreateTexture(nil, "ARTWORK")
-    row.ClassIcon:SetSize(CLASS_ICON_SIZE, CLASS_ICON_SIZE)
-    row.ClassIcon:SetPoint("LEFT", iconLeft, 0)
-    row.Name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    row.Name:SetPoint("LEFT", iconLeft + CLASS_ICON_SIZE + 6, 0)
-    row.Name:SetPoint("RIGHT", row, "RIGHT", -columnsWidth - 4, 0)
-    row.Name:SetJustifyH("LEFT")
-    row.Name:SetWordWrap(false)
-end
+local createNameRegions = Lists.CreateNameRegions
 
 ---An amount of EP in a row's column, which the leader clicks to give or hold back that EP: white when given, grey
 ---when not, gold under the mouse while it can be clicked.
