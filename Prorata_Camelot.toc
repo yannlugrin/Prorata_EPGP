@@ -1,0 +1,26 @@
+## Interface: 16001
+## Title: Prorata
+## Notes: EPGP for WoW: Forever guilds.
+## Notes-frFR: EPGP pour les guildes de WoW: Forever.
+## Category: Raid
+## Category-frFR: Raid
+## Author: Mr Caillou
+## Version: @project-version@
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## SavedVariables: ProrataDB
+## OptionalDeps: EllesmereUI
+## X-Website: https://github.com/yannlugrin/Prorata_EPGP
+## X-Github: https://github.com/yannlugrin/Prorata_EPGP
+## X-License: MIT
+
+Libs.xml
+
+Locales\enUS.lua
+Locales\frFR.lua
+
+Core\Core.lua
+Core\Store.lua
+
+UI\Skin.lua
+UI\Settings.lua
+UI\Launcher.lua

@@ -1,0 +1,28 @@
+local addonName, ns = ...
+---@cast ns Prorata.Namespace
+
+---@class Prorata.Store
+local Store = {}
+ns.Store = Store
+
+---Account-wide saved data (ProrataDB.global).
+---@class Prorata.Data
+
+---Settings (ProrataDB.profile; one "Default" profile shared by every character).
+---@class Prorata.Settings
+---@field launcher { hide: boolean, showInCompartment: boolean, minimapPos: number? } LibDBIcon's own format: the minimap button and the add-on compartment entry
+
+Store.DEFAULTS = {
+    global = {},
+    profile = {
+        launcher = { hide = false, showInCompartment = true },
+    },
+}
+
+---Sets ns.db, ns.data and ns.settings. Call on ADDON_LOADED.
+function Store.Init()
+    local db = LibStub("AceDB-3.0"):New(addonName .. "DB", Store.DEFAULTS, true)
+    ns.db = db
+    ns.data = db.global
+    ns.settings = db.profile
+end
