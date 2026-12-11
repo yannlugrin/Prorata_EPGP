@@ -126,6 +126,37 @@ function Dialogs.NoteText(note)
     return (note:GetText():match("^%s*(.-)%s*$"))
 end
 
+local CHECKBOX_SIZE, SKINNED_CHECKBOX_SIZE = 24, 16
+-- The unskinned box has a margin inside its frame; the skinned one is drawn on its edge.
+local CHECKBOX_MARGIN = 4
+local SKINNED_CHECKBOX_LABEL_GAP = 6
+
+---A checkbox of the game's look, its box's left edge at the point given, skinned or not; its label clicks it too.
+---@param parent Frame
+---@param text string
+---@param relativeTo Region
+---@param relativePoint string
+---@param x number
+---@param y number
+---@return CheckButton
+function Dialogs.CreateCheckbox(parent, text, relativeTo, relativePoint, x, y)
+    local checkbox = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+    checkbox:SetSize(CHECKBOX_SIZE, CHECKBOX_SIZE)
+    checkbox:SetPoint("LEFT", relativeTo, relativePoint, x - CHECKBOX_MARGIN, y)
+    checkbox.Text:SetText(text)
+    checkbox.Text:SetFontObject("GameFontHighlight")
+    ns.Lists.ClickableLabel(checkbox)
+    ns.Skin.Apply(function(S)
+        S.Checkbox(checkbox)
+        checkbox:SetSize(SKINNED_CHECKBOX_SIZE, SKINNED_CHECKBOX_SIZE)
+        checkbox:ClearAllPoints()
+        checkbox:SetPoint("LEFT", relativeTo, relativePoint, x, y)
+        checkbox.Text:SetPoint("LEFT", checkbox, "RIGHT", SKINNED_CHECKBOX_LABEL_GAP, 0)
+        ns.Lists.ClickableLabel(checkbox)
+    end)
+    return checkbox
+end
+
 ---A dropdown of the game's look.
 ---@param parent Frame
 ---@param width number

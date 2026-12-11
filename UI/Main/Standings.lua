@@ -90,6 +90,20 @@ panel.RosterDropdown = Lists.CreateRosterDropdown(panel, Current.Roster, functio
     ns.Changed()
 end)
 
+-- Right of the roster: its players who aren't members, too.
+local EVERYONE_GAP = 16
+panel.EveryoneCheckbox = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+panel.EveryoneCheckbox:SetSize(24, 24)
+-- The unskinned box has a margin inside its frame.
+panel.EveryoneCheckbox:SetPoint("LEFT", panel.RosterDropdown, "RIGHT", EVERYONE_GAP - 4, 0)
+panel.EveryoneCheckbox.Text:SetText(L["Show players who aren't members"])
+panel.EveryoneCheckbox.Text:SetFontObject("GameFontHighlightSmall")
+Lists.ClickableLabel(panel.EveryoneCheckbox)
+panel.EveryoneCheckbox:SetScript("OnClick", function(self)
+    everyone = self:GetChecked()
+    panel:Refresh()
+end)
+
 -- List -------------------------------------------------------------------------------------------
 
 local listInset = CreateFrame("Frame", nil, panel, "InsetFrameTemplate")
@@ -197,16 +211,6 @@ ScrollUtil.InitScrollBoxListWithScrollBar(listBox, listBar, listView)
 
 local footer = Lists.CreateFooter(panel)
 
-panel.EveryoneCheckbox = CreateFrame("CheckButton", nil, footer.Content, "UICheckButtonTemplate")
-panel.EveryoneCheckbox:SetSize(24, 24)
-panel.EveryoneCheckbox:SetPoint("LEFT", 6, 0)
-panel.EveryoneCheckbox.Text:SetText(L["Show players who aren't members"])
-panel.EveryoneCheckbox.Text:SetFontObject("GameFontHighlightSmall")
-panel.EveryoneCheckbox:SetScript("OnClick", function(self)
-    everyone = self:GetChecked()
-    panel:Refresh()
-end)
-
 -- The officers' changes to the chosen roster, not on an archived one.
 panel.DecayButton = Lists.CreateButton(footer.Content, L["Decay"])
 panel.DecayButton:SetPoint("RIGHT", -6, 0)
@@ -220,8 +224,15 @@ panel.CorrectionButton:SetScript("OnClick", function()
     ns.CorrectionDialog.Open(Current.Roster())
 end)
 
+panel.AwardButton = Lists.CreateButton(footer.Content, L["Award"])
+panel.AwardButton:SetPoint("RIGHT", panel.CorrectionButton, "LEFT", -4, 0)
+panel.AwardButton:SetScript("OnClick", function()
+    ns.AwardDialog.Open(nil, nil, Current.Roster())
+end)
+
 panel.Counts = footer.Content:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-panel.Counts:SetJustifyH("RIGHT")
+panel.Counts:SetPoint("LEFT", 10, 0)
+panel.Counts:SetJustifyH("LEFT")
 
 -- No roster --------------------------------------------------------------------------------------
 
@@ -274,7 +285,9 @@ function panel:Refresh()
 
     local hasRosters = ns.Rosters.List(guild)[1] ~= nil
     self.NoRoster:SetShown(roster == nil)
-    for _, region in ipairs({ listInset, footer, footer.Divider }) do region:SetShown(roster ~= nil) end
+    for _, region in ipairs({ listInset, footer, footer.Divider, self.EveryoneCheckbox }) do
+        region:SetShown(roster ~= nil)
+    end
     if not roster then
         if hasRosters then
             self.NoRoster.Heading:SetText(L["No roster chosen"])
@@ -309,14 +322,9 @@ function panel:Refresh()
     self.Counts:SetText(counts)
 
     local editable = not guild.rosters[roster].archived
+    self.AwardButton:SetShown(editable)
     self.CorrectionButton:SetShown(editable)
     self.DecayButton:SetShown(editable)
-    self.Counts:ClearAllPoints()
-    if editable then
-        self.Counts:SetPoint("RIGHT", self.CorrectionButton, "LEFT", -10, 0)
-    else
-        self.Counts:SetPoint("RIGHT", -10, 0)
-    end
 end
 
 panel:SetScript("OnShow", panel.Refresh)
@@ -335,6 +343,7 @@ ns.Skin.Apply(function(S)
     S.Checkbox(checkbox)
     checkbox:SetSize(SKINNED_SMALL_CHECKBOX_SIZE, SKINNED_SMALL_CHECKBOX_SIZE)
     checkbox:ClearAllPoints()
-    checkbox:SetPoint("LEFT", 10, 0)
+    checkbox:SetPoint("LEFT", panel.RosterDropdown, "RIGHT", EVERYONE_GAP, 0)
     checkbox.Text:SetPoint("LEFT", checkbox, "RIGHT", SKINNED_CHECKBOX_LABEL_GAP, 0)
+    Lists.ClickableLabel(checkbox)
 end)

@@ -482,10 +482,23 @@ end
 local OUTCOME_WORDS = { need = "need", offspec = "offSpec", greed = "greed", disenchant = "disenchant", de = "disenchant",
     bank = "bank" }
 
----/prorata award <item link> [need|offspec|greed|disenchant|bank] [name]: the item to a player or the target, need by
----default, at its price for that outcome and the winner's use (hunter by class, tank by group role); in your open
----session's roster, else the chosen one.
+---/prorata award <item link> [need|offspec|greed|disenchant|bank] [name]: the item to a player, need by default, at its
+---price for that outcome and the winner's use (hunter by class, tank by group role); in your open session's roster, else
+---the chosen one. Without a name, the award window opens on the item and the outcome; without anything, empty.
 local function award(rest)
+    local item = rest:match("|c.-|h|r") or rest:match("|H.-|h.-|h")
+    if rest ~= "" and not item then
+        ns.Print(L["Usage: /prorata award [<item link> [need|offspec|greed|disenchant|bank] [name]]"])
+        return
+    end
+    local after = item and rest:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$") or ""
+    local word, who = after:match("^(%S*)%s*(.-)$")
+    local outcome = OUTCOME_WORDS[word:lower()]
+    if not outcome then outcome, who = "need", after end
+    if who == "" then
+        ns.AwardDialog.Open(item, outcome)
+        return
+    end
     local guild = Current.Guild()
     local session = ns.Sessions.OpenBy(guild, Current.Player())
     local roster
@@ -495,18 +508,9 @@ local function award(rest)
         guild, roster = activeRoster()
         if not roster then return end
     end
-    local item = rest:match("|c.-|h|r") or rest:match("|H.-|h.-|h")
-    if not item then
-        ns.Print(L["Usage: /prorata award <item link> [need|offspec|greed|disenchant|bank] [name; the target without one]"])
-        return
-    end
-    local after = rest:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$")
-    local word, who = after:match("^(%S*)%s*(.-)$")
-    local outcome = OUTCOME_WORDS[word:lower()]
-    if not outcome then outcome, who = "need", after end
     local guid = Current.FindPlayer(guild, who)
     if not guid then
-        ns.Print(L["No player found: give a name, or target the player."])
+        ns.Print(L["No player found with this name."])
         return
     end
 
@@ -618,7 +622,7 @@ local function help()
         "/prorata ep <amount> [name|raid] — " .. L["give EP, or take it with a negative amount"],
         "/prorata gp <amount> [name] — " .. L["correct GP, or take some away with a negative amount; items go through award"],
         "/prorata item <item> [GP|reset] — " .. L["an item's price; with a number, set it in place of the formula's; reset puts the formula's back"],
-        "/prorata award <item> [need|offspec|greed|disenchant|bank] [name] — " .. L["award an item at its price for that outcome; disenchant and bank cost nothing"],
+        "/prorata award [<item> [need|offspec|greed|disenchant|bank] [name]] — " .. L["award an item to a player at its price for that outcome; disenchant and bank cost nothing; without a name, opens the award window"],
         "/prorata decay — " .. L["the last decay, and how to run one"],
         "/prorata undo — " .. L["undo your last entry in the chosen roster"],
         "/prorata standings [all] — " .. L["the standings; all shows the players who aren't members too"],

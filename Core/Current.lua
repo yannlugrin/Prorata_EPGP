@@ -206,6 +206,20 @@ local USE_TEXTS = {
     ranged = ns.L["%s GP (hunter: %s)"],
 }
 
+---The roster an award goes to, and its session: your open session's, else the chosen roster (not archived) and its
+---latest open session.
+---@param guild Prorata.Guild
+---@return string? roster
+---@return string? session
+function Current.AwardRoster(guild)
+    local session = ns.Sessions.OpenBy(guild, Current.Player())
+    if session then return guild.sessions[session].roster, session end
+    local roster = Current.Roster()
+    if not roster or guild.rosters[roster].archived then return nil end
+    local opens = ns.Sessions.Open(guild, roster)
+    return roster, opens[#opens]
+end
+
 ---The formula's price as text, "94 GP (hunter or tank: 31)", or nil without one.
 ---@param guild Prorata.Guild
 ---@param link string?

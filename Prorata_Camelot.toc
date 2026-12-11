@@ -39,6 +39,7 @@ UI\Main\Lists.lua
 UI\Dialogs\Dialogs.lua
 UI\Dialogs\Correction.lua
 UI\Dialogs\Decay.lua
+UI\Dialogs\Award.lua
 UI\Main\Window.lua
 UI\Main\Standings.lua
 UI\Main\Raid.lua

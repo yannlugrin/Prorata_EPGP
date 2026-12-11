@@ -12,6 +12,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - `/prorata gp` is for corrections only: an item link in it points to `/prorata award`.
 - `/prorata item`: an item's price, set by hand for the guild in place of the formula's (tokens too), shown on its tooltip and used by awards.
 - `/prorata award`: an item to a player at its price for the outcome (need, off-spec, greed) and the winner's use (hunter by class, tank by group role); disenchant and bank cost nothing and are kept in the ledger. Undo takes it back.
+- The award window (*Award* in the Standings tab, `/prorata award`, or `/prorata award <item> [outcome]` on that item): an item, shift-clicked or dropped, to a player of the group or of the roster (name completion), in the roster chosen there; in a raid, or later to fix a forgotten award. Its outcomes with their share of the price and their GP; the hunter price from the winner's class, the tank and off-hand prices ticked by hand; the GP can be typed. Disenchant and bank go to the winner, without GP. The award is announced in group chat (its line shown first), and your last award can be undone there.
 - GP prices on item tooltips, from epgpweb's formula with the guild's settings (base 48.3, doubling every 26 item levels), and the price for a hunter, a tank or an off-hand where it differs.
 
 ## [0.1.0-beta.1] - 2026-12-11

@@ -52,7 +52,8 @@ Prorata_EPGP/
 │   ├── Dialogs/
 │   │   ├── Dialogs.lua            The dialogs' frame (DefaultPanelFlatTemplate, closes on Escape), labelled lines, inputs, dropdowns, buttons, the player choice (Apply to, from the group, target, name completion)
 │   │   ├── Correction.lua         The EP/GP correction dialog: chosen players or the whole roster, EP or GP added or removed, note, preview
-│   │   └── Decay.lua              The decay dialog: the whole roster or chosen players, percentage of EP and GP, EP only or GP only, note, last decay, preview
+│   │   ├── Decay.lua              The decay dialog: the whole roster or chosen players, percentage of EP and GP, EP only or GP only, note, last decay, preview
+│   │   └── Award.lua              The award dialog: roster, item link, winner from the group or the roster, outcomes with their GP, use, GP, chat line, undo the last award
 │   └── Main/
 │       ├── Lists.lua              The tabs' lists: columns laid out right to left, sortable headers, class names and icons, footer, the roster dropdown
 │       ├── Window.lua             The main window (ButtonFrameTemplate, closes on Escape) and its tabs (PanelTabButtonTemplate)

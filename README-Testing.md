@@ -26,13 +26,14 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - Without a roster: "No roster yet" and how to create one. With rosters but none chosen: "No roster chosen"; the dropdown lists the active rosters and choosing one shows it.
 - The list: rank, class icon, name in its class colour, EP, GP, priority; your own row has the gold bar. Hovering a row shows the exact values.
 - Clicking Name, EP, GP or Priority sorts by it (names A to Z, numbers from the highest first), again reverses it; the arrow shows which. The rank stays the priority's.
-- A guest in an open session shows "guest"; a player below the minimum EP shows it and keeps their rank. *Show players who aren't members* adds the others of the ledger, marked "not a member"; the footer counts members and guests.
+- A guest in an open session shows "guest"; a player below the minimum EP shows it and keeps their rank. *Show players who aren't members*, right of the roster dropdown (hidden without a roster), adds the others of the ledger, marked "not a member"; the footer counts members and guests.
 - With the window open, a command (`/prorata ep 10`, `/prorata roster rename …`, `/prorata roster use …`) or a session reward updates it at once.
 - An archived chosen roster shows in the dropdown as "(archived)"; the other archived ones aren't listed.
 
 ## Main window: EP/GP correction and decay
 
-- The Standings footer has *EP/GP correction* and *Decay* on the right, the counts left of them; on an archived roster (`/prorata roster archive`, then choose it) neither button shows.
+- The Standings footer has the counts on the left, *Award*, *EP/GP correction* and *Decay* on the right; on an archived roster (`/prorata roster archive`, then choose it) none of the buttons shows.
+- Every checkbox (*Show players who aren't members*, *Session EP once a day*, the award window's *Tank* and *Off-hand*) toggles when its label is clicked too, skinned or not, in English and French; clicking just past the label's end does nothing.
 - *EP/GP correction*: the dialog names the roster. *Apply to* is *Whole roster (N members)*, the list shows every member, *Apply* is disabled until an amount is typed. *Chosen players*: the list is empty with how to add players.
 - Only the roster's players can be added: its members, and anyone in its ledger (a guest, a former member). *From the group* lists *Everyone in the group* and the group's players of the roster ("No player of this roster in the group." when there's none). *Target* adds your target; a player neither a member nor in the ledger: "<name> isn't in <roster>: not a member, nor in its ledger." in red; no target or a mob: "No player of this roster found.".
 - *Name*: typing shows the game's name completion box (as for whispers) with the roster's players whose name or surname starts with the text, those in the group first in the group's colour; Tab or the arrows move in it, Enter or a click adds the one picked. A name typed whole, or a first name only one of them has, then *Add* or Enter adds them; anything else: "No player of this roster found.". Escape closes the box first, then leaves the field. A player is never listed twice. Hovering a row says a click takes them off; clicking does.
@@ -61,6 +62,24 @@ Alone, the group is you; with a friend, try the greyed players too.
 - The Standings tab shows the new EP at once, and the guests as "guest".
 - *End session*: the tab is back to the group, the dropdown back, ready for another session. A member who isn't the leader sees no clickable amount and no *End session*.
 
+## Award dialog
+
+Some items in your bags help; a few players in a group, a hunter among them, are best.
+
+- The Standings tab's footer has *Award* left of *EP/GP correction* (not on an archived roster): it opens the window on the roster shown there, even with your session open on another one.
+- `/prorata award` with nothing after opens the window empty; with a link and no name, on that item (and the outcome when given); with a name it awards straight away. The roster is your session's ("your session's roster"), else the one chosen in the Standings tab; the dropdown lists the active rosters. A roster with someone else's open session says "in an open session".
+- The status line says what is missing, in order: the roster, the item, the winner, the GP; *Award* stays disabled until then.
+- Click in the item field, then shift-click an item in your bags: the link goes in, with icon, quality · slot · item level below. Dragging an item from the bags onto the field does the same. Emptying the field clears the item.
+- *Winner*: typing a name offers the game's completion, the group first, then the roster's players (members and anyone in its ledger, offline ones too). Picking one, or typing a whole name or a first name only one player has, shows their EP, GP and priority; a player of the group not yet in the roster's ledger: "Not in this roster's ledger yet."; an unknown name says so. *From the group* lists the group.
+- The outcomes table: Need 100%, Off-spec and Greed at the guild's percentages (0% by default), each with its GP; Disenchant and Bank "No GP". Clicking a row lights it; the winner stays.
+- A one-hander: *Tank* and *Off-hand*, both unticked; ticking one changes the GP in the table and the GP field to the bracketed price. A shield or a main-hand weapon: *Tank* only. A hunter winner on a two-hander, a one-hander or a bow: "Hunter, by their class", the hunter price, no checkbox. Armour: no *Use* line.
+- An item with a set price (`/prorata item <link> 300`): "set price", 300, no *Use* line. A token without a price: "no price: type one", *Award* disabled until a GP is typed.
+- Typing a GP: "typed" and a *Reset* button, which puts the computed GP back.
+- The line above *Undo* shows the chat line before awarding ("Group chat: Prorata: [item] to Name (need, tank, 136 GP)"), or "Not in a group: no chat line." alone.
+- *Award*: the chat line, and the same in raid or party chat when in a group. The item and the winner are cleared, outcome back to *Need*; the Standings tab shows the GP; the last award line shows it. *Disenchant* or *Bank*: "[item] to Name (disenchant)", no GP.
+- *Undo last award*: "Award undone: …" in chat (and group chat in a group); the GP is taken back; the line shows the award before it, or "No award of yours in this roster yet." with the button disabled.
+- Choosing another roster in the dialog: the winner's standing, the last award and the award itself follow it.
+
 ## Rosters, sessions and the ledger (commands)
 
 Alone, the group is the player; in a group, try it with a friend too.
@@ -75,7 +94,7 @@ Alone, the group is the player; in a group, try it with a friend too.
 - `/prorata log`: the roster's changes are listed (created, settings, members added), and `/prorata undo` skips them.
 - `/prorata gp 120` on a target: `/prorata log` shows it as a correction. With an item link in it: "An item is awarded with /prorata award …", nothing charged.
 - `/prorata undo`: the last entry is undone, shown "(undone)" in the log, and the standings change back.
-- `/prorata award <item link>` on a target: need, at the tooltip's price ("273 GP to … (need) [item]"); the Standings tab shows the GP. `/prorata award <link> greed <name>`: 0 GP, "(greed)". `/prorata award <link> disenchant <name>` and `bank`: "[item] to … (disenchant)", no GP, and the player doesn't appear in the standings for it. A hunter winning a two-hander, a bow or a one-hander pays its hunter price, "(need, hunter)"; a player set as tank in the group winning a shield or a one-hander pays the tank price, "(need, tank)". An item without a price (a token, a common item): "No price for …", the `item` command named.
+- `/prorata award <item link> <name>`: need, at the tooltip's price ("273 GP to … (need) [item]"); the Standings tab shows the GP. `/prorata award <link>` alone opens the award window on the item, need chosen; `/prorata award <link> greed` opens it on greed. An unknown name: "No player found with this name." `/prorata award abc`: the usage line. `/prorata award <link> greed <name>`: 0 GP, "(greed)". `/prorata award <link> disenchant <name>` and `bank`: "[item] to … (disenchant)", no GP, and the player doesn't appear in the standings for it. A hunter winning a two-hander, a bow or a one-hander pays its hunter price, "(need, hunter)"; a player set as tank in the group winning a shield or a one-hander pays the tank price, "(need, tank)". An item without a price (a token, a common item): "No price for …", the `item` command named.
 - `/prorata item <link>`: "<item>: N GP, set by the formula.", as the tooltip; a weapon, shield or ranged weapon with the use price in brackets, "N GP (hunter or tank: M), set by the formula." `/prorata item <link> 300`: "price set to 300 GP"; the tooltip now says "Prorata: 300 GP (set price)", without the hunter/tank price; `/prorata item <link>` says "set by <player> on <date>"; `/prorata award <link>` charges 300, to a hunter too, without "(need, hunter)". A token: no price, then `/prorata item <token> 500` gives it one, on its tooltip and in awards. `/prorata item <link> reset`: back to the formula. `/prorata item <link> abc`: the usage line. `/prorata undo` takes back the last award.
 - `/prorata decay`, then `/prorata decay confirm`: EP and GP drop by the roster's percentage; `/prorata decay` then shows its date.
 - `/prorata standings`: a guest of the session is marked "guest"; after `/prorata end`, it shows only with `/prorata standings all`.

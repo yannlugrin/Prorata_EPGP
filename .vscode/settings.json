@@ -46,7 +46,9 @@
         "AutoCompleteEditBox_OnEditFocusLost",
         "AutoCompleteEditBox_OnEscapePressed",
         "AutoCompleteEditBox_OnEnterPressed",
-        "TooltipDataProcessor"
+        "TooltipDataProcessor",
+        "ChatEdit_InsertLink",
+        "ChatFrameUtil"
     ],
     "Lua.type.weakUnionCheck": true
 }

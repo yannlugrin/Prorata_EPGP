@@ -46,6 +46,18 @@ function Lists.CreateRowHighlight(row)
     return highlight
 end
 
+-- Checkboxes -------------------------------------------------------------------------------------
+
+-- Between the box and its label, and a little past the label.
+local LABEL_CLICK_MARGIN = 8
+
+---Makes a checkbox's label clickable too: its clickable area goes on over the label. Call it again when the label's
+---text, font or place changes.
+---@param checkbox CheckButton|{ Text: FontString } the UICheckButtonTemplate, with its Text
+function Lists.ClickableLabel(checkbox)
+    checkbox:SetHitRectInsets(0, -(checkbox.Text:GetStringWidth() + LABEL_CLICK_MARGIN), 0, 0)
+end
+
 -- Roster dropdown -------------------------------------------------------------------------------
 
 -- Right of the window's portrait.
