@@ -16,6 +16,14 @@ local function whole(n)
     return ("%d"):format(math.floor(n + 0.5))
 end
 
+---@param t table
+---@return integer
+local function count(t)
+    local n = 0
+    for _ in pairs(t) do n = n + 1 end
+    return n
+end
+
 ---@param t number
 ---@return string
 local function when(t)
@@ -54,6 +62,14 @@ local function describe(guild, entry)
         return entry.item and (text .. " " .. entry.item) or text
     elseif entry.kind == "decay" then
         return L["Decay of %s%% for %s"]:format(entry.percent, entry.players and names(guild, entry.players) or L["everyone"])
+    end
+    if entry.kind == "roster" then
+        if entry.change == "create" then return L["Roster created: %s"]:format(entry.new) end
+        if entry.change == "rename" then return L["Roster renamed from %s to %s"]:format(entry.old, entry.new) end
+        if entry.change == "setting" then return L["Setting %s: %s to %s"]:format(entry.key, entry.old, entry.new) end
+        if entry.change == "add" then return L["Member added: %s"]:format(names(guild, entry.players)) end
+        if entry.change == "remove" then return L["Member removed: %s"]:format(names(guild, entry.players)) end
+        return entry.change == "archive" and L["Roster archived"] or L["Roster brought back"]
     end
     local target = guild.entries[entry.target]
     return L["Undo: %s"]:format(target and describe(guild, target) or "?")
@@ -163,7 +179,7 @@ end
 rosterCommands.rename = function(rest)
     local guild, roster = activeRoster()
     if not roster then return end
-    local ok, err = ns.Rosters.Rename(guild, roster, rest)
+    local ok, err = ns.Rosters.Rename(guild, roster, rest, Current.Now(), Current.Player())
     ns.Print(ok and L["Roster renamed %s."]:format(guild.rosters[roster].name) or ROSTER_ERRORS[err])
 end
 
@@ -172,7 +188,7 @@ rosterCommands.archive = function(rest)
     local guild, roster = namedOrChosenRoster(rest)
     if not roster then return end
     local archived = not guild.rosters[roster].archived
-    if not ns.Rosters.SetArchived(guild, roster, archived) then
+    if not ns.Rosters.SetArchived(guild, roster, archived, Current.Now(), Current.Player()) then
         ns.Print(L["A session is open on %s: end it first with /prorata end."]:format(guild.rosters[roster].name))
         return
     end
@@ -217,7 +233,7 @@ rosterCommands.set = function(rest)
         ns.Print(L["Usage: /prorata roster set <setting> <number>; the settings: startingEP, baseGP, minEP, sessionEP, startBonusEP, decayPercent."])
         return
     end
-    local ok = ns.Rosters.SetSetting(guild, roster, key, tonumber(value))
+    local ok = ns.Rosters.SetSetting(guild, roster, key, tonumber(value), Current.Now(), Current.Player())
     ns.Print(ok and L["%s set to %s."]:format(key, value) or L["Not a valid value for %s."]:format(key))
 end
 
@@ -263,20 +279,72 @@ end
 
 -- Sessions ---------------------------------------------------------------------------------------
 
-local function startSession()
+local SKIP_REASONS = {
+    offline = L["offline"],
+    zone = L["other zone"],
+    today = L["already rewarded today"],
+}
+
+---Whether this player may start or end a session: the group's leader; alone, to try it.
+---@return boolean
+local function leaderOnly()
+    if Current.IsLeader() then return true end
+    ns.Print(L["Only the group's leader starts and ends sessions."])
+    return false
+end
+
+---/prorata start [nolimit]: opens a session on the chosen roster with the group. The session EP goes once a day to each
+---player, unless "nolimit".
+local function startSession(rest)
     local guild, roster = activeRoster()
-    if not roster then return end
-    local players = Current.Record(guild, Current.GroupMembers())
-    if not ns.Sessions.Start(guild, roster, players, Current.Now(), Current.Player()) then return end
+    if not roster or not leaderOnly() then return end
+    local members = Current.GroupMembers()
+    Current.Record(guild, members)
+    local onceADay = rest:lower() ~= "nolimit"
+    local id, skipped = ns.Sessions.Start(guild, roster, members, Current.Now(), Current.Player(), Current.DayStart(), onceADay)
+    if not id or type(skipped) ~= "table" then return end
     local settings = guild.rosters[roster].settings
     ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
-        guild.rosters[roster].name, #players, whole(settings.sessionEP), whole(settings.startBonusEP)))
+        guild.rosters[roster].name, #members - count(skipped), whole(settings.sessionEP), whole(settings.startBonusEP)))
+    local list = {}
+    for _, member in ipairs(members) do
+        if skipped[member.guid] then list[#list + 1] = ("%s (%s)"):format(member.name, SKIP_REASONS[skipped[member.guid]]) end
+    end
+    if #list > 0 then
+        ns.Print(L["No session EP yet for: %s. /prorata reward <name> gives it."]:format(table.concat(list, ", ")))
+    end
+end
+
+---/prorata reward [name]: gives the session EP of this player's open session on the chosen roster to a player it skipped.
+local function rewardPlayer(rest)
+    local guild, roster = activeRoster()
+    if not roster or not leaderOnly() then return end
+    local guid = Current.FindPlayer(guild, rest)
+    if not guid then
+        ns.Print(L["No player found: give a name, or target the player."])
+        return
+    end
+    local name, me = ns.Characters.Name(guild, guid), Current.Player()
+    for _, id in ipairs(ns.Sessions.Open(guild, roster)) do
+        if guild.sessions[id].startedBy == me then
+            local ok, err = ns.Sessions.Reward(guild, id, guid, Current.Now(), me)
+            if ok then
+                ns.Print(L["%s gets the session EP on %s."]:format(name, guild.rosters[roster].name))
+            elseif err == "rewarded" then
+                ns.Print(L["%s already got this session's EP."]:format(name))
+            else
+                ns.Print(L["%s hasn't been in your session."]:format(name))
+            end
+            return
+        end
+    end
+    ns.Print(L["You have no open session on this roster."])
 end
 
 ---Ends the open sessions this player started on the chosen roster.
 local function endSession()
     local guild, roster = chosenRoster()
-    if not roster then return end
+    if not roster or not leaderOnly() then return end
     local ended = 0
     for _, id in ipairs(ns.Sessions.Open(guild, roster)) do
         if guild.sessions[id].startedBy == Current.Player() then
@@ -418,7 +486,8 @@ local function help()
         "/prorata roster delete [name] — " .. L["delete an archived roster, the chosen one without a name"],
         "/prorata roster set <setting> <number> — " .. L["change a setting of the chosen roster"],
         "/prorata roster add|remove [name] — " .. L["add or remove a player, the target without a name; add raid adds the group"],
-        "/prorata start | end — " .. L["start a session with the group, or end yours"],
+        "/prorata start [nolimit] | end — " .. L["start a session with the group, or end yours; nolimit gives the session EP to players already rewarded today"],
+        "/prorata reward [name] — " .. L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"],
         "/prorata ep <amount> [name|raid] — " .. L["give EP, or take it with a negative amount"],
         "/prorata gp <amount> [item] [name] — " .. L["charge GP, for an item when you link one"],
         "/prorata decay — " .. L["the last decay, and how to run one"],
@@ -440,6 +509,7 @@ local commands = {
         if fn then fn(args) else help() end
     end,
     start = startSession,
+    reward = rewardPlayer,
     ["end"] = endSession,
     ep = giveEP,
     gp = chargeGP,

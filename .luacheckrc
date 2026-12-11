@@ -16,5 +16,6 @@ read_globals = {
     "Settings", "CreateSettingsListSectionHeaderInitializer",
     "issecretvalue", "WOW_PROJECT_ID", "WOW_PROJECT_CAMELOT",
     "date", "GetServerTime", "C_Club", "IsInGuild", "IsInRaid", "GetNumGroupMembers", "GetNumSubgroupMembers",
-    "UnitGUID", "UnitFullName", "UnitClass", "UnitIsPlayer",
+    "UnitGUID", "UnitFullName", "UnitClass", "UnitIsPlayer", "UnitIsUnit", "UnitIsConnected", "UnitIsGroupLeader", "IsInGroup",
+    "GetRaidRosterInfo", "C_Map", "C_DateAndTime", "C_Timer",
 }

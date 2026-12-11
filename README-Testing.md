@@ -21,7 +21,11 @@ Alone, the group is the player; in a group, try it with a friend too.
 - `/prorata roster create Main raid`: created and chosen; `/prorata roster` lists it with its settings.
 - `/prorata roster set startingEP 50`, then `/prorata roster add` on a target: the player joins with 50 EP; removing and adding them again gives nothing more.
 - `/prorata roster add raid`: every group member is added.
-- `/prorata start`: the group gets the session EP and the start bonus. A player who joins the group then gets the session EP, with a line in chat; leaving and joining again gives nothing more.
+- `/prorata start` as the group's leader: the players online and in your zone get the session EP and the start bonus; an offline player and one in another zone are listed as skipped. As a member who isn't the leader: refused.
+- The offline player logs in, the other one comes into your zone: within 10 seconds each gets the session EP, with a line in chat. A player who joins the group gets it too; leaving and joining again gives nothing more.
+- `/prorata reward <name>` on a skipped player: the session EP, and the start bonus for one there at the start; a second time: refused.
+- `/prorata end`, then `/prorata start` again the same day: the players rewarded by the first session are skipped as "already rewarded today"; with `/prorata start nolimit` they aren't. After the daily reset, they are rewarded again.
+- `/prorata log`: the roster's changes are listed (created, settings, members added), and `/prorata undo` skips them.
 - `/prorata gp 120` on a target, then with an item link: `/prorata log` shows both, the second with its item.
 - `/prorata undo`: the last entry is undone, shown "(undone)" in the log, and the standings change back.
 - `/prorata decay`, then `/prorata decay confirm`: EP and GP drop by the roster's percentage; `/prorata decay` then shows its date.

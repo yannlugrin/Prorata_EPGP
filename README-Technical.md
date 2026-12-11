@@ -28,11 +28,11 @@ Prorata_EPGP/
 │   ├── Store.lua                  The saved data (AceDB): defaults, ns.db, ns.data and ns.settings, set on ADDON_LOADED; an empty guild
 │   ├── Ids.lua                    IDs unique without asking anyone: the author's GUID, the time, a counter never reset in a session
 │   ├── Characters.lua             The characters by GUID, with the name and class last seen
-│   ├── Ledger.lua                 The append-only ledger: EP, GP, decay and revert entries; undo, last decay, starting EP given
+│   ├── Ledger.lua                 The append-only ledger: EP, GP, decay, revert and roster change entries; undo, last decay, starting EP given
 │   ├── Rosters.lua                The rosters: create, rename, archive, delete, settings, members (the starting EP on joining)
-│   ├── Sessions.lua               Raid sessions: start (session EP and start bonus), late joins (session EP), end
+│   ├── Sessions.lua               Raid sessions: who gets the session EP (online, in the zone, once a day), the leader's rewards, end
 │   ├── Standings.lua              Balances replayed from the ledger, priority, the standings list, a player across the active rosters
-│   ├── Current.lua                What the game says now: the guild, the chosen roster, the group, the server time; late joins
+│   ├── Current.lua                What the game says now: the guild, the chosen roster, the group (online, zone), the server time, the daily reset; session checks
 │   └── Commands.lua               The /prorata commands, on the chosen roster
 ├── Locales/
 │   ├── enUS.lua                   English texts (AceLocale default)
@@ -59,10 +59,10 @@ Prorata runs on WoW: Forever only, through its single `_Camelot` TOC, which no o
 The model files (`Ids`, `Characters`, `Ledger`, `Rosters`, `Sessions`, `Standings`) never call the game: they take the guild's data table, the time and the author as arguments, so `Tests/Model-Test.lua` runs them under plain Lua. `Current.lua` reads the game for them, and `Commands.lua` calls them.
 
 - **Rosters.** Each has its members, settings and ledger. A removed member stays in `members` with `active = false`, so that a removal can be shared once sync comes. An archived roster is frozen: the model refuses every change to it (EP, GP, decay, revert, rename, settings, members, sessions) until it is brought back, and it can't be archived while one of its sessions is open. Only an archived roster can be deleted, with its entries and sessions; `deletedRosters` keeps its ID, when and by whom, so that sync won't bring it back.
-- **Ledger.** Entries are never changed. A mistake is fixed by a `revert` entry; a revert can't be reverted. The standings are replayed from the roster's entries, sorted by time then ID, skipping the reverted ones: an entry written offline and received later takes its place by time, and reverting a decay undoes it whole.
+- **Ledger.** Entries are never changed. A mistake is fixed by a `revert` entry; a revert can't be reverted. Every roster change (creation, rename, a setting with its value before and after, a member added or removed, archive, brought back) is a `roster` entry, for the record: it changes no standing, can't be reverted, and undo skips it. The standings are replayed from the roster's entries, sorted by time then ID, skipping the reverted ones: an entry written offline and received later takes its place by time, and reverting a decay undoes it whole.
 - **Priority** = EP / (base GP + GP). The base GP is added when computing, never stored, so it never decays; GP taken below 0 by a correction counts as 0. A decay multiplies EP and GP by (1 − percent / 100). Values are kept exact and rounded only for display.
 - **Starting EP** is an `ep` entry (reason `starting`) written once when a player joins a roster; a reverted one is given again on the next join.
-- **Sessions.** Starting one gives the group the session EP and the start bonus, in two entries; a player joining an open session later gets the session EP once (`Current.OnGroupChanged`, on `GROUP_ROSTER_UPDATE`, only for the sessions this player started). A player in an open session of a roster counts as one of its members in the standings; outside sessions, non-members show only when asked.
+- **Sessions.** Only the group's leader starts and ends one (alone too, to try it). At the start, the players online and in the leader's zone get the session EP and the start bonus, in two entries; with the session's `onceADay` (on by default), not a player who got a session EP in that roster since the last daily reset (`C_DateAndTime.GetSecondsUntilDailyReset`). The others are skipped, with the reason. Afterwards, a player not rewarded yet gets the session EP alone once online and in the leader's zone, unless rewarded today: `Current.CheckSessions` looks on `GROUP_ROSTER_UPDATE` and every 10 seconds, for the sessions this player started. The leader can reward a skipped player (`Sessions.Reward`), with the start bonus when they were there at the start. In a raid, online and zone come from `GetRaidRosterInfo`; in a party, from `UnitIsConnected` and `C_Map.GetBestMapForUnit` (an unknown map counts as the same zone). A player in an open session of a roster counts as one of its members in the standings; outside sessions, non-members show only when asked.
 - **Players** are keyed by GUID; the name is what was last seen. Times are the server's (`GetServerTime`), so every player's entries share one clock.
 
 ## Saved Data
@@ -89,11 +89,18 @@ ProrataDB = {
                     ["1-0000000A-6b49d400-1"] = { roster = "1-0000000A-6b49d200-1", kind = "gp", reason = "loot",
                         players = { "Player-1-00000001" }, amount = 120, item = "|cffa335ee|Hitem:...|h[Sword]|h|r",
                         time = 1800000512, author = "Player-1-0000000A" },
-                    -- kind "decay": percent, players only for a decay of some players; kind "revert": target
+                    ["1-0000000A-6b49d500-1"] = { roster = "1-0000000A-6b49d200-1", kind = "roster", change = "setting",
+                        key = "baseGP", old = 100, new = 50, time = 1800000600, author = "Player-1-0000000A" },
+                    -- kind "decay": percent, players only for a decay of some players; kind "revert": target;
+                    -- kind "roster": change ("create", "rename", "setting", "add", "remove", "archive", "unarchive"),
+                    -- key, old, new, players
                 },
                 sessions = {
                     ["1-0000000A-6b49d2f0-1"] = { roster = "1-0000000A-6b49d200-1", started = 1800000240,
-                        startedBy = "Player-1-0000000A", attendees = { ["Player-1-00000001"] = true } },  -- ended = time
+                        startedBy = "Player-1-0000000A", onceADay = true,
+                        attendees = { ["Player-1-00000001"] = true },  -- every player seen in its group
+                        atStart = { ["Player-1-00000001"] = true },    -- in the group at the start
+                        rewarded = { ["Player-1-00000001"] = true } }, -- got the session EP; ended = time once ended
                 },
                 deletedRosters = { ["1-0000000A-6b49c100-1"] = { at = 1800000900, by = "Player-1-0000000A" } },
             },

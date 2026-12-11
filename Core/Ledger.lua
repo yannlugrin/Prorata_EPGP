@@ -1,13 +1,15 @@
 local _, ns = ...
 ---@cast ns Prorata.Namespace
 
----The ledger: every EP award, GP charge, decay and revert, as entries that are never changed once written. A mistake is
----fixed by reverting its entry; the standings are replayed from the entries (Standings).
+---The ledger: every EP award, GP charge, decay and revert, and every change to the roster, as entries that are never
+---changed once written. A mistake is fixed by reverting its entry; the standings are replayed from the entries
+---(Standings). A roster change is kept for the record: it changes no standing, and can't be reverted.
 ---@class Prorata.Ledger
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"roster"
+---@alias Prorata.RosterChange "create"|"rename"|"setting"|"add"|"remove"|"archive"|"unarchive"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
 ---@class Prorata.Entry
@@ -23,6 +25,10 @@ ns.Ledger = Ledger
 ---@field item string? the item link, for loot
 ---@field roll integer? the tie-break roll, 1 to 100, for loot
 ---@field target string? a revert: the ID of the entry it reverts
+---@field change Prorata.RosterChange? a roster change: what changed
+---@field key string? a setting changed
+---@field old any? a renamed roster's or a setting's value before
+---@field new any? its value after
 ---@field note string? the author's words
 
 ---@param value any
@@ -112,6 +118,21 @@ function Ledger.Decay(guild, roster, percent, now, author, players)
     return add(guild, { roster = roster, kind = "decay", reason = "decay", percent = percent, players = players }, now, author)
 end
 
+---Records a change to the roster, for the record: who, when, what. Written for an archived roster too, when it is
+---archived or brought back.
+---@param guild Prorata.Guild
+---@param roster string
+---@param change Prorata.RosterChange
+---@param now number
+---@param author string
+---@param fields table? key, old, new, players
+---@return string id
+function Ledger.RecordChange(guild, roster, change, now, author, fields)
+    local entry = { roster = roster, kind = "roster", change = change }
+    copyFields(fields, entry)
+    return add(guild, entry, now, author)
+end
+
 ---The IDs of the roster's reverted entries.
 ---@param guild Prorata.Guild
 ---@param roster string
@@ -130,11 +151,12 @@ end
 ---@param now number
 ---@param author string
 ---@return string? id the revert's ID
----@return "missing"|"revert"|"archived"|"reverted"? error
+---@return "missing"|"revert"|"change"|"archived"|"reverted"? error
 function Ledger.Revert(guild, id, now, author)
     local target = guild.entries[id]
     if not target then return nil, "missing" end
     if target.kind == "revert" then return nil, "revert" end
+    if target.kind == "roster" then return nil, "change" end
     if guild.rosters[target.roster] and guild.rosters[target.roster].archived then return nil, "archived" end
     if Ledger.RevertedSet(guild, target.roster)[id] then return nil, "reverted" end
     return add(guild, { roster = target.roster, kind = "revert", target = id }, now, author)
@@ -159,7 +181,7 @@ function Ledger.Entries(guild, roster)
     return ids
 end
 
----The last entry the author wrote in the roster that is not reverted and not a revert, for an undo.
+---The last entry the author wrote in the roster that can be undone: not reverted, not a revert, not a roster change.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@param author string
@@ -169,7 +191,9 @@ function Ledger.LastByAuthor(guild, roster, author)
     local ids = Ledger.Entries(guild, roster)
     for i = #ids, 1, -1 do
         local entry = guild.entries[ids[i]]
-        if entry.author == author and entry.kind ~= "revert" and not reverted[ids[i]] then return ids[i] end
+        if entry.author == author and entry.kind ~= "revert" and entry.kind ~= "roster" and not reverted[ids[i]] then
+            return ids[i]
+        end
     end
 end
 

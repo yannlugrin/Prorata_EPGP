@@ -9,8 +9,7 @@ ns.Current = Current
 
 local issecretvalue = issecretvalue or function() return false end
 
----@class Prorata.GroupMember
----@field guid string
+---@class Prorata.GroupMember: Prorata.Presence
 ---@field name string "First Surname"
 ---@field class string?
 
@@ -18,6 +17,22 @@ local issecretvalue = issecretvalue or function() return false end
 ---@return number
 function Current.Now()
     return GetServerTime()
+end
+
+---When the day began for the "once a day" rule: the last daily reset.
+---@return number
+function Current.DayStart()
+    local now = Current.Now()
+    if C_DateAndTime and C_DateAndTime.GetSecondsUntilDailyReset then
+        return now + C_DateAndTime.GetSecondsUntilDailyReset() - 24 * 60 * 60
+    end
+    return now - now % (24 * 60 * 60)
+end
+
+---Whether this player may start and end sessions: the group's leader, or alone.
+---@return boolean
+function Current.IsLeader()
+    return not IsInGroup() or UnitIsGroupLeader("player")
 end
 
 ---@return string
@@ -65,22 +80,36 @@ function Current.SetRoster(id)
     ns.data.chosenRosters[Current.GuildKey()] = id
 end
 
----The players of the group, the player too; alone, only the player.
+---The players of the group, the player too; alone, only the player. Each is online or not, and in the player's zone
+---or not: in a raid as the raid list says, in a party by the map they are on (unknown counts as the same zone).
 ---@return Prorata.GroupMember[]
 function Current.GroupMembers()
     local members = {}
-    local function add(unit)
+    local function add(unit, online, inZone)
         local guid, name = UnitGUID(unit), Current.UnitName(unit)
         if guid and name and not issecretvalue(guid) then
             local _, class = UnitClass(unit)
-            members[#members + 1] = { guid = guid, name = name, class = class }
+            members[#members + 1] = { guid = guid, name = name, class = class, online = online, inZone = inZone }
         end
     end
     if IsInRaid() then
-        for i = 1, GetNumGroupMembers() do add("raid" .. i) end
+        local zones, onlines, myZone = {}, {}, nil
+        for i = 1, GetNumGroupMembers() do
+            local _, _, _, _, _, _, zone, online = GetRaidRosterInfo(i)
+            zones[i], onlines[i] = zone, online
+            if UnitIsUnit("raid" .. i, "player") then myZone = zone end
+        end
+        for i = 1, GetNumGroupMembers() do
+            add("raid" .. i, onlines[i] == true, not zones[i] or not myZone or zones[i] == myZone)
+        end
     else
-        add("player")
-        for i = 1, GetNumSubgroupMembers() do add("party" .. i) end
+        add("player", true, true)
+        local myMap = C_Map.GetBestMapForUnit("player")
+        for i = 1, GetNumSubgroupMembers() do
+            local unit = "party" .. i
+            local map = C_Map.GetBestMapForUnit(unit)
+            add(unit, UnitIsConnected(unit) == true, not map or not myMap or map == myMap)
+        end
     end
     return members
 end
@@ -128,22 +157,22 @@ function Current.FindPlayer(guild, text)
     end
 end
 
----The group changed: a player who joined the raid gets the EP of the open sessions this player started.
-function Current.OnGroupChanged()
+---Gives the session EP to the players of the group who can now get it (come online, or into the zone), in the open
+---sessions this player started; on a group change, and every few seconds while one is open.
+function Current.CheckSessions()
     if not ns.data then return end
     local guild, me = Current.Guild(), Current.Player()
-    local open = ns.Sessions.Open(guild)
-    if #open == 0 then return end
+    local mine = {}
+    for _, id in ipairs(ns.Sessions.Open(guild)) do
+        if guild.sessions[id].startedBy == me then mine[#mine + 1] = id end
+    end
+    if #mine == 0 then return end
     local members = Current.GroupMembers()
     Current.Record(guild, members)
-    for _, id in ipairs(open) do
-        local session = guild.sessions[id]
-        if session.startedBy == me then
-            for _, member in ipairs(members) do
-                if ns.Sessions.Join(guild, id, member.guid, Current.Now(), me) then
-                    ns.Print(ns.L["%s joined the session on %s."]:format(member.name, guild.rosters[session.roster].name))
-                end
-            end
+    for _, id in ipairs(mine) do
+        local roster = guild.rosters[guild.sessions[id].roster]
+        for _, guid in ipairs(ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())) do
+            ns.Print(ns.L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), roster.name))
         end
     end
 end

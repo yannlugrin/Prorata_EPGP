@@ -1,7 +1,9 @@
 local _, ns = ...
 ---@cast ns Prorata.Namespace
 
----Raid sessions: each is opened on one roster, and several can be open at once, on the same roster too.
+---Raid sessions: each is opened on one roster by the group's leader, and several can be open at once, on the same
+---roster too. The session EP goes to the players present, online and in the leader's zone; the others get it when they
+---come online in that zone, or when the leader gives it to them.
 ---@class Prorata.Sessions
 local Sessions = {}
 ns.Sessions = Sessions
@@ -11,55 +13,156 @@ ns.Sessions = Sessions
 ---@field started number
 ---@field startedBy string GUID
 ---@field ended number?
----@field attendees table<string, true> by GUID: who got the session's EP
+---@field onceADay boolean the session EP goes to a player only once a day in the roster, unless the leader gives it
+---@field attendees table<string, true> by GUID: every player seen in the session's group
+---@field atStart table<string, true> by GUID: the players in the group at the start
+---@field rewarded table<string, true> by GUID: the players who got the session's EP
 
----Opens a session: the players present get the session's EP and the start bonus.
+---A player of the group, as the game shows them now.
+---@class Prorata.Presence
+---@field guid string
+---@field online boolean
+---@field inZone boolean in the leader's zone
+
+---@alias Prorata.SkipReason "offline"|"zone"|"today"
+
+---Whether the player got a session EP in the roster since that time, not reverted.
 ---@param guild Prorata.Guild
 ---@param roster string
----@param players string[] the GUIDs of the players present
+---@param guid string
+---@param since number
+---@return boolean
+function Sessions.RewardedSince(guild, roster, guid, since)
+    local reverted = ns.Ledger.RevertedSet(guild, roster)
+    for id, entry in pairs(guild.entries) do
+        if entry.roster == roster and entry.reason == "session" and entry.time >= since and not reverted[id] then
+            for _, player in ipairs(entry.players) do
+                if player == guid then return true end
+            end
+        end
+    end
+    return false
+end
+
+---Why a player doesn't get the session EP on their own, or nil when they do.
+---@param guild Prorata.Guild
+---@param session Prorata.Session
+---@param presence Prorata.Presence
+---@param dayStart number when the day began: the last daily reset
+---@return Prorata.SkipReason?
+local function skipReason(guild, session, presence, dayStart)
+    if not presence.online then return "offline" end
+    if not presence.inZone then return "zone" end
+    if session.onceADay and Sessions.RewardedSince(guild, session.roster, presence.guid, dayStart) then return "today" end
+end
+
+---Fills in the fields a session saved by an earlier test build lacks: everyone seen counts as rewarded.
+---@param session Prorata.Session
+local function complete(session)
+    local function copy(t)
+        local c = {}
+        for k, v in pairs(t) do c[k] = v end
+        return c
+    end
+    session.rewarded = session.rewarded or copy(session.attendees)
+    session.atStart = session.atStart or copy(session.attendees)
+    if session.onceADay == nil then session.onceADay = true end
+end
+
+---Gives the session's EP to the players, and the start bonus too when `bonus`.
+---@param guild Prorata.Guild
+---@param id string
+---@param players string[]
+---@param bonus boolean
 ---@param now number
 ---@param author string
+local function reward(guild, id, players, bonus, now, author)
+    if #players == 0 then return end
+    local session = guild.sessions[id]
+    local settings = guild.rosters[session.roster].settings
+    local fields = { session = id }
+    for _, guid in ipairs(players) do session.rewarded[guid] = true end
+    if settings.sessionEP > 0 then
+        ns.Ledger.AwardEP(guild, session.roster, players, settings.sessionEP, "session", now, author, fields)
+    end
+    if bonus and settings.startBonusEP > 0 then
+        ns.Ledger.AwardEP(guild, session.roster, players, settings.startBonusEP, "bonus", now, author, fields)
+    end
+end
+
+---Opens a session with the group: the players online, in the leader's zone and, with `onceADay`, not rewarded since
+---`dayStart`, get the session's EP and the start bonus; the others are returned with the reason.
+---@param guild Prorata.Guild
+---@param roster string
+---@param group Prorata.Presence[]
+---@param now number
+---@param author string
+---@param dayStart number
+---@param onceADay boolean
 ---@return string? id
----@return "roster"|"archived"? error
-function Sessions.Start(guild, roster, players, now, author)
+---@return table<string, Prorata.SkipReason>|"roster"|"archived" skipped the players skipped by GUID, or the error
+function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay)
     local data = guild.rosters[roster]
     if not data then return nil, "roster" end
     if data.archived then return nil, "archived" end
     local id = ns.Ids.New(author, now)
-    local attendees = {}
-    for _, guid in ipairs(players) do attendees[guid] = true end
-    guild.sessions[id] = { roster = roster, started = now, startedBy = author, attendees = attendees }
-    if #players > 0 then
-        local fields = { session = id }
-        if data.settings.sessionEP > 0 then
-            ns.Ledger.AwardEP(guild, roster, players, data.settings.sessionEP, "session", now, author, fields)
-        end
-        if data.settings.startBonusEP > 0 then
-            ns.Ledger.AwardEP(guild, roster, players, data.settings.startBonusEP, "bonus", now, author, fields)
-        end
+    local session = {
+        roster = roster, started = now, startedBy = author, onceADay = onceADay, attendees = {}, atStart = {}, rewarded = {},
+    }
+    guild.sessions[id] = session
+    local players, skipped = {}, {}
+    for _, presence in ipairs(group) do
+        session.attendees[presence.guid] = true
+        session.atStart[presence.guid] = true
+        local reason = skipReason(guild, session, presence, dayStart)
+        if reason then skipped[presence.guid] = reason else players[#players + 1] = presence.guid end
     end
-    return id
+    reward(guild, id, players, true, now, author)
+    return id, skipped
 end
 
----A player joining an open session gets its EP, once; not the start bonus.
+---The group changed: a player not rewarded yet gets the session's EP once online and in the leader's zone, unless
+---already rewarded that day with `onceADay`. Only the leader's client calls it.
+---@param guild Prorata.Guild
+---@param id string
+---@param group Prorata.Presence[]
+---@param now number
+---@param author string
+---@param dayStart number
+---@return string[] rewarded the GUIDs rewarded now
+function Sessions.Update(guild, id, group, now, author, dayStart)
+    local session = guild.sessions[id]
+    if not session or session.ended or guild.rosters[session.roster].archived then return {} end
+    complete(session)
+    local players = {}
+    for _, presence in ipairs(group) do
+        session.attendees[presence.guid] = true
+        if not session.rewarded[presence.guid] and not skipReason(guild, session, presence, dayStart) then
+            players[#players + 1] = presence.guid
+        end
+    end
+    reward(guild, id, players, false, now, author)
+    return players
+end
+
+---The leader gives the session's EP to a player it skipped: offline, in another zone, or already rewarded that day.
+---A player there at the start gets the start bonus too.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param guid string
 ---@param now number
 ---@param author string
 ---@return boolean ok
----@return "session"|"ended"|"archived"|"attendee"? error
-function Sessions.Join(guild, id, guid, now, author)
+---@return "session"|"ended"|"archived"|"absent"|"rewarded"? error
+function Sessions.Reward(guild, id, guid, now, author)
     local session = guild.sessions[id]
     if not session then return false, "session" end
     if session.ended then return false, "ended" end
     if guild.rosters[session.roster].archived then return false, "archived" end
-    if session.attendees[guid] then return false, "attendee" end
-    session.attendees[guid] = true
-    local amount = guild.rosters[session.roster].settings.sessionEP
-    if amount > 0 then
-        ns.Ledger.AwardEP(guild, session.roster, { guid }, amount, "session", now, author, { session = id })
-    end
+    complete(session)
+    if not session.attendees[guid] then return false, "absent" end
+    if session.rewarded[guid] then return false, "rewarded" end
+    reward(guild, id, { guid }, session.atStart[guid] == true, now, author)
     return true
 end
 

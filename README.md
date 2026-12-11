@@ -26,14 +26,15 @@ The settings are in Options › AddOns › Prorata. The minimap button and the a
 | `/prorata roster set <setting> <number>` | Change a setting of the chosen roster: `startingEP`, `baseGP`, `minEP`, `sessionEP`, `startBonusEP`, `decayPercent` |
 | `/prorata roster add [name]` | Add a player to the chosen roster: by name, the target without one; `add raid` adds the whole group |
 | `/prorata roster remove [name]` | Remove a player from the chosen roster |
-| `/prorata start` | Start a session on the chosen roster: the group gets the session EP and the start bonus; players joining later get the session EP |
-| `/prorata end` | End your session on the chosen roster |
+| `/prorata start [nolimit]` | Group leader: start a session on the chosen roster. The players online and in your zone get the session EP and the start bonus, once a day each (`nolimit`: even if already rewarded today); the others are listed. A player coming online or into your zone, or joining later, gets the session EP |
+| `/prorata reward [name]` | Group leader: give the session EP to a player the session skipped (offline, in another zone, rewarded today); with the start bonus if they were there at the start |
+| `/prorata end` | Group leader: end your session on the chosen roster |
 | `/prorata ep <amount> [name\|raid]` | Give EP to a player, the target or the whole group; a negative amount takes EP away |
 | `/prorata gp <amount> [item link] [name]` | Charge GP to a player or the target; with an item link, for that loot |
 | `/prorata decay` | The date of the last decay; `/prorata decay confirm` reduces everyone's EP and GP by the roster's percentage |
 | `/prorata undo` | Undo your last entry in the chosen roster |
 | `/prorata standings [all]` | The standings in chat; `all` shows the players who aren't members too |
-| `/prorata log` | The last ten entries of the chosen roster's ledger |
+| `/prorata log` | The last ten entries of the chosen roster's ledger, roster changes included |
 | `/prorata settings` | Open the Prorata settings |
 
 A name is the whole name, "First Surname", or the first name alone, in any case.

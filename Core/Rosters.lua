@@ -77,15 +77,18 @@ function Rosters.Create(guild, name, now, author)
     for key, value in pairs(Rosters.DEFAULT_SETTINGS) do settings[key] = value end
     local id = ns.Ids.New(author, now)
     guild.rosters[id] = { name = clean, created = now, createdBy = author, settings = settings, members = {} }
+    ns.Ledger.RecordChange(guild, id, "create", now, author, { new = clean })
     return id
 end
 
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param name string
+---@param now number
+---@param author string
 ---@return boolean ok
 ---@return "roster"|"archived"|"name"|"taken"? error
-function Rosters.Rename(guild, id, name)
+function Rosters.Rename(guild, id, name, now, author)
     local roster = guild.rosters[id]
     if not roster then return false, "roster" end
     if roster.archived then return false, "archived" end
@@ -93,7 +96,10 @@ function Rosters.Rename(guild, id, name)
     if not clean then return false, "name" end
     local other = Rosters.FindByName(guild, clean)
     if other and other ~= id then return false, "taken" end
-    roster.name = clean
+    if clean ~= roster.name then
+        ns.Ledger.RecordChange(guild, id, "rename", now, author, { old = roster.name, new = clean })
+        roster.name = clean
+    end
     return true
 end
 
@@ -102,13 +108,18 @@ end
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param archived boolean
+---@param now number
+---@param author string
 ---@return boolean ok
 ---@return "roster"|"session"? error
-function Rosters.SetArchived(guild, id, archived)
+function Rosters.SetArchived(guild, id, archived, now, author)
     local roster = guild.rosters[id]
     if not roster then return false, "roster" end
     if archived and #ns.Sessions.Open(guild, id) > 0 then return false, "session" end
-    roster.archived = archived or nil
+    if (roster.archived == true) ~= archived then
+        ns.Ledger.RecordChange(guild, id, archived and "archive" or "unarchive", now, author)
+        roster.archived = archived or nil
+    end
     return true
 end
 
@@ -161,9 +172,11 @@ end
 ---@param id string
 ---@param key string a field of Prorata.RosterSettings
 ---@param value number
+---@param now number
+---@param author string
 ---@return boolean ok
 ---@return "roster"|"archived"|"setting"|"value"? error
-function Rosters.SetSetting(guild, id, key, value)
+function Rosters.SetSetting(guild, id, key, value, now, author)
     local roster = guild.rosters[id]
     if not roster then return false, "roster" end
     if roster.archived then return false, "archived" end
@@ -171,7 +184,10 @@ function Rosters.SetSetting(guild, id, key, value)
     if type(value) ~= "number" or value ~= value or value < MINIMUM[key] or value > (MAXIMUM[key] or math.huge) then
         return false, "value"
     end
-    roster.settings[key] = value
+    if roster.settings[key] ~= value then
+        ns.Ledger.RecordChange(guild, id, "setting", now, author, { key = key, old = roster.settings[key], new = value })
+        roster.settings[key] = value
+    end
     return true
 end
 
@@ -199,6 +215,7 @@ function Rosters.AddMember(guild, id, guid, now, author)
     if roster.archived then return false, "archived" end
     if Rosters.IsMember(guild, id, guid) then return false, "member" end
     roster.members[guid] = { active = true, at = now, by = author }
+    ns.Ledger.RecordChange(guild, id, "add", now, author, { players = { guid } })
     if roster.settings.startingEP > 0 and not ns.Ledger.HasStartingEP(guild, id, guid) then
         ns.Ledger.AwardEP(guild, id, { guid }, roster.settings.startingEP, "starting", now, author)
     end
@@ -218,6 +235,7 @@ function Rosters.RemoveMember(guild, id, guid, now, author)
     if guild.rosters[id].archived then return false, "archived" end
     if not Rosters.IsMember(guild, id, guid) then return false, "member" end
     guild.rosters[id].members[guid] = { active = false, at = now, by = author }
+    ns.Ledger.RecordChange(guild, id, "remove", now, author, { players = { guid } })
     return true
 end
 

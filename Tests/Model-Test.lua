@@ -28,6 +28,7 @@ end
 
 local OFFICER, OTHER = "Player-1-0000000A", "Player-1-0000000B"
 local P1, P2, P3, P4 = "Player-1-00000001", "Player-1-00000002", "Player-1-00000003", "Player-1-00000004"
+local P5, P6 = "Player-1-00000005", "Player-1-00000006"
 local T0 = 1800000000
 
 local function count(t)
@@ -36,11 +37,27 @@ local function count(t)
     return n
 end
 
+---The players given, online and in the leader's zone.
+local function here(...)
+    local group = {}
+    for _, guid in ipairs({ ... }) do group[#group + 1] = { guid = guid, online = true, inZone = true } end
+    return group
+end
+
+---The number of entries that aren't roster changes.
+local function ledgerCount(guild)
+    local n = 0
+    for _, entry in pairs(guild.entries) do
+        if entry.kind ~= "roster" then n = n + 1 end
+    end
+    return n
+end
+
 ---A guild with one roster, "Main", its settings set as given.
 local function fresh(settings)
     local guild = ns.Store.NewGuild()
     local roster = ns.Rosters.Create(guild, "Main", T0, OFFICER)
-    for key, value in pairs(settings or {}) do assert(ns.Rosters.SetSetting(guild, roster, key, value)) end
+    for key, value in pairs(settings or {}) do assert(ns.Rosters.SetSetting(guild, roster, key, value, T0, OFFICER)) end
     return guild, roster
 end
 
@@ -83,16 +100,16 @@ do
     check(select(2, ns.Rosters.Create(guild, "   ", T0, OFFICER)) == "name", "an empty name is refused")
     check(select(2, ns.Rosters.Create(guild, string.rep("x", 41), T0, OFFICER)) == "name", "a 41-character name is refused")
     local alt = ns.Rosters.Create(guild, "Alt raid", T0, OFFICER)
-    check(select(2, ns.Rosters.Rename(guild, alt, "MAIN RAID")) == "taken", "renaming to another roster's name is refused")
-    check(ns.Rosters.Rename(guild, alt, "Alts"), "renaming")
+    check(select(2, ns.Rosters.Rename(guild, alt, "MAIN RAID", T0, OFFICER)) == "taken", "renaming to another roster's name is refused")
+    check(ns.Rosters.Rename(guild, alt, "Alts", T0, OFFICER), "renaming")
     check(ns.Rosters.List(guild)[1] == alt and ns.Rosters.List(guild)[2] == main, "rosters listed by name")
-    ns.Rosters.SetArchived(guild, alt, true)
+    ns.Rosters.SetArchived(guild, alt, true, T0, OFFICER)
     check(#ns.Rosters.List(guild) == 1 and #ns.Rosters.List(guild, true) == 2, "an archived roster is listed only when asked")
 
-    check(select(2, ns.Rosters.SetSetting(guild, main, "baseGP", 0)) == "value", "base GP below 1 is refused")
-    check(select(2, ns.Rosters.SetSetting(guild, main, "decayPercent", 101)) == "value", "a decay above 100% is refused")
-    check(select(2, ns.Rosters.SetSetting(guild, main, "nope", 1)) == "setting", "an unknown setting is refused")
-    check(ns.Rosters.SetSetting(guild, main, "minEP", 50) and guild.rosters[main].settings.minEP == 50, "a setting changed")
+    check(select(2, ns.Rosters.SetSetting(guild, main, "baseGP", 0, T0, OFFICER)) == "value", "base GP below 1 is refused")
+    check(select(2, ns.Rosters.SetSetting(guild, main, "decayPercent", 101, T0, OFFICER)) == "value", "a decay above 100% is refused")
+    check(select(2, ns.Rosters.SetSetting(guild, main, "nope", 1, T0, OFFICER)) == "setting", "an unknown setting is refused")
+    check(ns.Rosters.SetSetting(guild, main, "minEP", 50, T0, OFFICER) and guild.rosters[main].settings.minEP == 50, "a setting changed")
 end
 
 -- Deleting a roster ------------------------------------------------------------------------------
@@ -102,26 +119,31 @@ do
     local alt = ns.Rosters.Create(guild, "Alts", T0, OFFICER)
     ns.Rosters.AddMember(guild, main, P1, T0, OFFICER)
     ns.Rosters.AddMember(guild, alt, P1, T0, OFFICER)
-    local session = ns.Sessions.Start(guild, main, { P1, P2 }, T0 + 1, OFFICER)
+    local session = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 1, OFFICER, 0, true)
     ns.Ledger.ChargeGP(guild, main, P1, 50, "loot", T0 + 2, OFFICER)
     ns.Ledger.AwardEP(guild, alt, { P1 }, 30, "correction", T0 + 2, OFFICER)
     local members, entries, sessions = ns.Rosters.Contents(guild, main)
-    check(members == 1 and entries == 2 and sessions == 1, "what deleting a roster would remove")
+    -- Its creation, the member added, the session EP and the GP charge.
+    check(members == 1 and entries == 4 and sessions == 1, "what deleting a roster would remove")
 
     check(select(2, ns.Rosters.Delete(guild, main, T0 + 3, OFFICER)) == "active", "an active roster can't be deleted")
-    check(select(2, ns.Rosters.SetArchived(guild, main, true)) == "session", "a roster with an open session can't be archived")
+    check(select(2, ns.Rosters.SetArchived(guild, main, true, T0, OFFICER)) == "session", "a roster with an open session can't be archived")
     ns.Sessions.End(guild, session, T0 + 3)
-    check(ns.Rosters.SetArchived(guild, main, true), "archiving once its sessions are ended")
+    check(ns.Rosters.SetArchived(guild, main, true, T0, OFFICER), "archiving once its sessions are ended")
     check(ns.Rosters.Delete(guild, main, T0 + 3, OFFICER), "deleting an archived roster")
     check(guild.rosters[main] == nil and count(guild.sessions) == 0, "the roster and its sessions are gone")
-    check(count(guild.entries) == 1 and near(ns.Standings.Balances(guild, alt)[P1].ep, 30), "the other rosters' entries stay")
+    local left = 0
+    for _, entry in pairs(guild.entries) do
+        if entry.roster == main then left = left + 1 end
+    end
+    check(left == 0 and near(ns.Standings.Balances(guild, alt)[P1].ep, 30), "its entries are gone, the other rosters' stay")
     check(guild.deletedRosters[main].at == T0 + 3 and guild.deletedRosters[main].by == OFFICER, "the deletion is recorded")
     check(ns.Rosters.Create(guild, "Main", T0 + 4, OFFICER) ~= nil, "a deleted roster's name is free again")
     check(select(2, ns.Rosters.Delete(guild, main, T0 + 5, OFFICER)) == "roster", "deleting it twice is refused")
 
     local old = { characters = {}, rosters = {}, entries = {}, sessions = {} }
     local id = ns.Rosters.Create(old, "Old", T0, OFFICER)
-    ns.Rosters.SetArchived(old, id, true)
+    ns.Rosters.SetArchived(old, id, true, T0, OFFICER)
     check(ns.Rosters.Delete(old, id, T0 + 1, OFFICER) and old.deletedRosters[id] ~= nil,
         "deleting from a guild saved before deletions existed")
 end
@@ -134,20 +156,20 @@ do
     local charge = ns.Ledger.ChargeGP(guild, main, P1, 40, "loot", T0 + 1, OFFICER)
     local alt = ns.Rosters.Create(guild, "Alts", T0, OFFICER)
     ns.Ledger.AwardEP(guild, alt, { P1 }, 10, "correction", T0 + 1, OFFICER)
-    ns.Rosters.SetArchived(guild, main, true)
+    ns.Rosters.SetArchived(guild, main, true, T0, OFFICER)
     local before = count(guild.entries)
     check(select(2, ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0 + 2, OFFICER)) == "archived", "no EP in an archived roster")
     check(select(2, ns.Ledger.ChargeGP(guild, main, P1, 10, "loot", T0 + 2, OFFICER)) == "archived", "no GP in an archived roster")
     check(select(2, ns.Ledger.Decay(guild, main, 10, T0 + 2, OFFICER)) == "archived", "no decay in an archived roster")
     check(select(2, ns.Ledger.Revert(guild, charge, T0 + 2, OFFICER)) == "archived", "no undo in an archived roster")
-    check(select(2, ns.Rosters.Rename(guild, main, "Old")) == "archived", "an archived roster can't be renamed")
-    check(select(2, ns.Rosters.SetSetting(guild, main, "baseGP", 50)) == "archived", "an archived roster's settings can't change")
+    check(select(2, ns.Rosters.Rename(guild, main, "Old", T0, OFFICER)) == "archived", "an archived roster can't be renamed")
+    check(select(2, ns.Rosters.SetSetting(guild, main, "baseGP", 50, T0, OFFICER)) == "archived", "an archived roster's settings can't change")
     check(select(2, ns.Rosters.AddMember(guild, main, P2, T0 + 2, OFFICER)) == "archived", "no member added to an archived roster")
     check(select(2, ns.Rosters.RemoveMember(guild, main, P1, T0 + 2, OFFICER)) == "archived", "no member removed from an archived roster")
     check(count(guild.entries) == before, "an archived roster's ledger is unchanged")
     local rows = ns.Standings.ForPlayer(guild, P1)
     check(#rows == 1 and rows[1].roster == alt, "a player's card leaves out the archived rosters")
-    check(ns.Rosters.SetArchived(guild, main, false) and ns.Ledger.Revert(guild, charge, T0 + 3, OFFICER) ~= nil,
+    check(ns.Rosters.SetArchived(guild, main, false, T0, OFFICER) and ns.Ledger.Revert(guild, charge, T0 + 3, OFFICER) ~= nil,
         "brought back, the roster changes again")
 end
 
@@ -243,7 +265,7 @@ do
     check(select(2, ns.Ledger.Revert(guild, revert, T0 + 3, OFFICER)) == "revert", "reverting a revert is refused")
     check(select(2, ns.Ledger.Revert(guild, "nope", T0 + 3, OFFICER)) == "missing", "reverting an unknown entry is refused")
     check(ns.Ledger.LastByAuthor(guild, main, OFFICER) == nil, "nothing left to undo")
-    check(count(guild.entries) == 2, "a revert adds an entry, and removes none")
+    check(ledgerCount(guild) == 2, "a revert adds an entry, and removes none")
 end
 
 -- Sessions ---------------------------------------------------------------------------------------
@@ -252,39 +274,136 @@ do
     local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
     ns.Rosters.AddMember(guild, main, P1, T0, OFFICER)
     ns.Rosters.AddMember(guild, main, P2, T0, OFFICER)
-    local session = ns.Sessions.Start(guild, main, { P1, P3 }, T0 + 1, OFFICER)
+    local group = {
+        { guid = P1, online = true, inZone = true },
+        { guid = P3, online = true, inZone = true },
+        { guid = P4, online = false, inZone = true },
+        { guid = P5, online = true, inZone = false },
+    }
+    local session, skipped = ns.Sessions.Start(guild, main, group, T0 + 1, OFFICER, T0, true)
     local b = ns.Standings.Balances(guild, main)
-    check(near(b[P1].ep, 120) and near(b[P3].ep, 120), "players at the start get the session EP and the bonus")
+    check(near(b[P1].ep, 120) and near(b[P3].ep, 120), "players online in the zone get the session EP and the bonus")
+    check(skipped[P4] == "offline" and skipped[P5] == "zone" and b[P4] == nil and b[P5] == nil,
+        "offline and other-zone players are skipped")
     check(b[P2] == nil, "a member not in the raid gets nothing")
 
-    check(ns.Sessions.Join(guild, session, P4, T0 + 2, OFFICER), "a player joining later")
-    check(near(ns.Standings.Balances(guild, main)[P4].ep, 100), "a player joining later gets the session EP, no bonus")
-    check(select(2, ns.Sessions.Join(guild, session, P4, T0 + 3, OFFICER)) == "attendee", "joining twice gives nothing more")
+    -- The offline player comes online, the other-zone one comes into the zone, a new one joins: session EP, no bonus.
+    local rewarded = ns.Sessions.Update(guild, session, {
+        { guid = P1, online = true, inZone = true },
+        { guid = P4, online = true, inZone = true },
+        { guid = P5, online = true, inZone = true },
+        { guid = P6, online = true, inZone = true },
+    }, T0 + 2, OFFICER, T0)
+    b = ns.Standings.Balances(guild, main)
+    check(#rewarded == 3 and near(b[P4].ep, 100) and near(b[P5].ep, 100) and near(b[P6].ep, 100),
+        "players coming online, into the zone, or joining get the session EP, without the bonus")
+    check(near(b[P1].ep, 120), "a player rewarded already gets nothing more")
+    check(#ns.Sessions.Update(guild, session, here(P4), T0 + 3, OFFICER, T0) == 0, "an update gives nothing twice")
 
     local list = ns.Standings.List(guild, main)
     check(find(list, P3) and find(list, P3).attending and not find(list, P3).member,
         "a guest in an open session is shown with the roster")
     check(find(list, P2) ~= nil, "a member with no entries is shown")
 
-    local second = ns.Sessions.Start(guild, main, { P2 }, T0 + 4, OTHER)
-    check(#ns.Sessions.Open(guild, main) == 2 and ns.Sessions.Open(guild)[1] == session, "two open sessions, oldest first")
-
     check(ns.Sessions.End(guild, session, T0 + 5), "ending a session")
     check(select(2, ns.Sessions.End(guild, session, T0 + 6)) == "ended", "ending it twice is refused")
-    check(select(2, ns.Sessions.Join(guild, session, P2, T0 + 6, OFFICER)) == "ended", "joining an ended session is refused")
+    check(#ns.Sessions.Update(guild, session, here(P2), T0 + 6, OFFICER, T0) == 0, "an ended session gives nothing")
+    check(select(2, ns.Sessions.Reward(guild, session, P2, T0 + 6, OFFICER)) == "ended", "no reward in an ended session")
     list = ns.Standings.List(guild, main)
     check(find(list, P3) == nil, "a guest is hidden once the session ends")
     check(find(ns.Standings.List(guild, main, true), P3) ~= nil, "a guest is shown when asked for everyone")
-    ns.Sessions.End(guild, second, T0 + 6)
 
-    ns.Rosters.SetArchived(guild, main, true)
-    check(select(2, ns.Sessions.Start(guild, main, { P1 }, T0 + 7, OFFICER)) == "archived", "no session on an archived roster")
+    ns.Rosters.SetArchived(guild, main, true, T0 + 7, OFFICER)
+    check(select(2, ns.Sessions.Start(guild, main, here(P1), T0 + 7, OFFICER, T0, true)) == "archived",
+        "no session on an archived roster")
+end
+
+-- Once a day, and the leader's rewards -----------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
+    local first = ns.Sessions.Start(guild, main, here(P1), T0 + 1, OFFICER, T0, true)
+    ns.Sessions.End(guild, first, T0 + 2)
+
+    -- A second session the same day: P1 is skipped, P2 not.
+    local second, skipped = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 3, OFFICER, T0, true)
+    check(skipped[P1] == "today" and skipped[P2] == nil, "a player rewarded today is skipped")
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 120), "no second session EP the same day")
+    check(#ns.Sessions.Update(guild, second, here(P1, P2), T0 + 4, OFFICER, T0) == 0,
+        "a player rewarded today isn't rewarded by an update either")
+
+    -- The leader rewards them anyway: there at the start, the bonus too.
+    check(ns.Sessions.Reward(guild, second, P1, T0 + 5, OFFICER), "the leader rewards a skipped player")
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 240), "a player there at the start gets the bonus too")
+    check(select(2, ns.Sessions.Reward(guild, second, P1, T0 + 6, OFFICER)) == "rewarded", "rewarding twice is refused")
+    check(select(2, ns.Sessions.Reward(guild, second, P3, T0 + 6, OFFICER)) == "absent",
+        "rewarding a player never in the session is refused")
+
+    -- One who joined later and was skipped gets the session EP alone.
+    ns.Sessions.Update(guild, second, { { guid = P3, online = false, inZone = true } }, T0 + 7, OFFICER, T0)
+    ns.Sessions.Reward(guild, second, P3, T0 + 8, OFFICER)
+    check(near(ns.Standings.Balances(guild, main)[P3].ep, 100), "a player who joined later gets no bonus")
+    ns.Sessions.End(guild, second, T0 + 9)
+
+    -- The next day, and without the rule.
+    local third, skippedNext = ns.Sessions.Start(guild, main, here(P1), T0 + 86400, OFFICER, T0 + 86000, true)
+    check(skippedNext[P1] == nil, "rewarded again after the daily reset")
+    ns.Sessions.End(guild, third, T0 + 86401)
+    local _, skippedFree = ns.Sessions.Start(guild, main, here(P1), T0 + 86402, OFFICER, T0 + 86000, false)
+    check(skippedFree[P1] == nil, "without the once-a-day rule, rewarded again the same day")
+
+    -- A reverted session EP doesn't count.
+    local guild2, main2 = fresh({ sessionEP = 100 })
+    local s1 = ns.Sessions.Start(guild2, main2, here(P1), T0 + 1, OFFICER, T0, true)
+    ns.Ledger.Revert(guild2, ns.Ledger.LastByAuthor(guild2, main2, OFFICER), T0 + 2, OFFICER)
+    ns.Sessions.End(guild2, s1, T0 + 3)
+    local _, again = ns.Sessions.Start(guild2, main2, here(P1), T0 + 4, OFFICER, T0, true)
+    check(again[P1] == nil, "a reverted session EP doesn't count for the day")
 end
 
 do
     local guild, main = fresh({ sessionEP = 0, startBonusEP = 0 })
-    ns.Sessions.Start(guild, main, { P1 }, T0 + 1, OFFICER)
-    check(count(guild.entries) == 0, "a session with no EP writes no entry")
+    ns.Sessions.Start(guild, main, here(P1), T0 + 1, OFFICER, T0, true)
+    check(ledgerCount(guild) == 0, "a session with no EP writes no entry")
+end
+
+do
+    -- A session saved by an earlier build: only attendees.
+    local guild, main = fresh({ sessionEP = 100 })
+    local id = ns.Ids.New(OFFICER, T0)
+    guild.sessions[id] = { roster = main, started = T0, startedBy = OFFICER, attendees = { [P1] = true } }
+    local rewarded = ns.Sessions.Update(guild, id, here(P1, P2), T0 + 1, OFFICER, T0)
+    check(#rewarded == 1 and rewarded[1] == P2, "an older session's attendees count as rewarded, a new player is rewarded")
+end
+
+-- Roster changes in the ledger -------------------------------------------------------------------
+
+do
+    local guild = ns.Store.NewGuild()
+    local main = ns.Rosters.Create(guild, "Main", T0, OFFICER)
+    ns.Rosters.Rename(guild, main, "Main raid", T0 + 1, OFFICER)
+    ns.Rosters.SetSetting(guild, main, "baseGP", 50, T0 + 2, OTHER)
+    ns.Rosters.SetSetting(guild, main, "baseGP", 50, T0 + 3, OTHER)
+    ns.Rosters.AddMember(guild, main, P1, T0 + 4, OFFICER)
+    ns.Rosters.RemoveMember(guild, main, P1, T0 + 5, OFFICER)
+    ns.Rosters.SetArchived(guild, main, true, T0 + 6, OFFICER)
+    ns.Rosters.SetArchived(guild, main, false, T0 + 7, OFFICER)
+    local changes = {}
+    for _, id in ipairs(ns.Ledger.Entries(guild, main)) do
+        local entry = guild.entries[id]
+        if entry.kind == "roster" then changes[#changes + 1] = entry end
+    end
+    check(#changes == 7, "every roster change is recorded, an unchanged setting not")
+    check(changes[1].change == "create" and changes[1].new == "Main", "the creation, with its name")
+    check(changes[2].change == "rename" and changes[2].old == "Main" and changes[2].new == "Main raid", "a rename, before and after")
+    check(changes[3].change == "setting" and changes[3].key == "baseGP" and changes[3].old == 100 and changes[3].new == 50
+        and changes[3].author == OTHER, "a setting, before and after, with its author")
+    check(changes[4].change == "add" and changes[5].change == "remove" and changes[4].players[1] == P1, "members added and removed")
+    check(changes[6].change == "archive" and changes[7].change == "unarchive", "archived and brought back")
+    check(ns.Ledger.LastByAuthor(guild, main, OFFICER) == nil, "a roster change isn't undone")
+    check(select(2, ns.Ledger.Revert(guild, ns.Ledger.Entries(guild, main)[1], T0 + 8, OFFICER)) == "change",
+        "a roster change can't be reverted")
+    check(next(ns.Standings.Balances(guild, main)) == nil, "roster changes change no standing")
 end
 
 -- A player across rosters ------------------------------------------------------------------------
