@@ -13,7 +13,7 @@ if [ -z "${DISCORD_WEBHOOK_URL:-}" ]; then
 fi
 
 # The add-on's pages: an empty one, as Wago's until its project exists, isn't linked.
-curseforge="https://www.curseforge.com/wow/addons/prorata-epgp-system-for-forever"
+curseforge="https://www.curseforge.com/wow/addons/prorata"
 wago=""
 
 # The version's section without its heading line, the same way the release workflow cuts it for CurseForge.
