@@ -30,4 +30,5 @@ ignore:
   - CONTRIBUTING.md
   - README-Technical.md
   - README-Testing.md
+  - Media/Source
   - Tests

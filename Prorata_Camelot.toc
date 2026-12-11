@@ -6,12 +6,13 @@
 ## Category-frFR: Raid
 ## Author: Mr Caillou
 ## Version: @project-version@
-## IconTexture: Interface\Icons\INV_Misc_Coin_01
+## IconTexture: Interface\AddOns\Prorata\Media\Icon
 ## SavedVariables: ProrataDB
 ## OptionalDeps: EllesmereUI
 ## X-Website: https://github.com/yannlugrin/Prorata_EPGP
 ## X-Github: https://github.com/yannlugrin/Prorata_EPGP
 ## X-License: MIT
+## X-Curse-Project-ID: 1867878
 
 Libs.xml
 

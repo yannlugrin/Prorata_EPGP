@@ -22,7 +22,7 @@ Prorata_EPGP/
 │   ├── settings.json              Lua language server: Lua 5.1, Ketho WoW API annotations
 │   └── extensions.json            Recommended extensions
 ├── .luacheckrc                    Lint config, skips Libs/
-├── .pkgmeta                       Package name (Prorata); library externals; the developer documents and Tests stripped from the package
+├── .pkgmeta                       Package name (Prorata); library externals; the developer documents, Tests and Media/Source stripped from the package
 ├── Core/
 │   ├── Core.lua                   The add-on's namespace: the translated texts (ns.L), the version, chat printing, the events, /prorata
 │   ├── Store.lua                  The saved data (AceDB): defaults, ns.db, ns.data and ns.settings, set on ADDON_LOADED; an empty guild
@@ -37,6 +37,9 @@ Prorata_EPGP/
 ├── Locales/
 │   ├── enUS.lua                   English texts (AceLocale default)
 │   └── frFR.lua                   French texts
+├── Media/
+│   ├── Icon.tga                   Add-on icon, 128×128, 32-bit uncompressed: the TOC's IconTexture, the minimap button and the window's portrait
+│   └── Source/prorata_epgp.png    The icon's source image (not packaged)
 ├── Tests/
 │   ├── Locale-Test.lua            Offline suite: every key used is in enUS, every enUS key is used, frFR has exactly the enUS keys
 │   └── Model-Test.lua             Offline suite: characters, rosters, the ledger, decay, revert, sessions and standings
