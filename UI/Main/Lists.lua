@@ -46,6 +46,55 @@ function Lists.CreateRowHighlight(row)
     return highlight
 end
 
+-- Roster dropdown -------------------------------------------------------------------------------
+
+-- Right of the window's portrait.
+Lists.TOP_BAR_LEFT = 70
+local ROSTER_DROPDOWN_WIDTH = 200
+
+---The roster label and dropdown at the top of a tab, listing the active rosters. Call GenerateMenu on it when the
+---rosters change.
+---@param panel Frame the tab
+---@param chosen fun(): string? the roster shown as chosen; listed even when archived
+---@param choose fun(id: string)
+---@return table dropdown the WowStyle1DropdownTemplate
+---@return FontString label
+function Lists.CreateRosterDropdown(panel, chosen, choose)
+    local L, Current = ns.L, ns.Current
+    local label = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    label:SetPoint("TOPLEFT", Lists.TOP_BAR_LEFT + 6, -38)
+    label:SetText(L["Roster"])
+
+    local dropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
+    dropdown:SetWidth(ROSTER_DROPDOWN_WIDTH)
+    dropdown:SetPoint("LEFT", label, "RIGHT", 8, 0)
+    dropdown:SetDefaultText(L["No roster chosen"])
+    dropdown:SetupMenu(function(_, root)
+        local guild, current = Current.Guild(), chosen()
+        for _, id in ipairs(ns.Rosters.List(guild, true)) do
+            local roster = guild.rosters[id]
+            if not roster.archived or id == current then
+                local text = roster.archived and L["%s (archived)"]:format(roster.name) or roster.name
+                root:CreateRadio(text, function() return chosen() == id end, function() choose(id) end)
+            end
+        end
+    end)
+    ns.Skin.Apply(function(S) S.Dropdown(dropdown) end)
+    return dropdown, label
+end
+
+---A button of the game's look, as wide as its text.
+---@param parent Frame
+---@param text string
+---@return Button
+function Lists.CreateButton(parent, text)
+    local button = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
+    button:SetText(text)
+    button:SetSize(button:GetTextWidth() + 40, 22)
+    ns.Skin.Apply(function(S) S.Button(button) end)
+    return button
+end
+
 -- Columns ----------------------------------------------------------------------------------------
 
 ---A column right of a list's name, which takes the space left of them.

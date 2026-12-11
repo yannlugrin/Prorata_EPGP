@@ -332,9 +332,9 @@ do
     check(#ns.Sessions.Update(guild, second, here(P1, P2), T0 + 4, OFFICER, T0) == 0,
         "a player rewarded today isn't rewarded by an update either")
 
-    -- The leader rewards them anyway: there at the start, the bonus too.
+    -- The leader rewards them anyway: the session EP alone, the bonus is for the start only.
     check(ns.Sessions.Reward(guild, second, P1, T0 + 5, OFFICER), "the leader rewards a skipped player")
-    check(near(ns.Standings.Balances(guild, main)[P1].ep, 240), "a player there at the start gets the bonus too")
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 220), "the leader's reward gives no start bonus")
     check(select(2, ns.Sessions.Reward(guild, second, P1, T0 + 6, OFFICER)) == "rewarded", "rewarding twice is refused")
     check(select(2, ns.Sessions.Reward(guild, second, P3, T0 + 6, OFFICER)) == "absent",
         "rewarding a player never in the session is refused")
@@ -359,6 +359,79 @@ do
     ns.Sessions.End(guild2, s1, T0 + 3)
     local _, again = ns.Sessions.Start(guild2, main2, here(P1), T0 + 4, OFFICER, T0, true)
     check(again[P1] == nil, "a reverted session EP doesn't count for the day")
+end
+
+-- The leader's choices at the start -------------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
+    local group = {
+        { guid = P1, online = true, inZone = true },
+        { guid = P2, online = true, inZone = true },
+        { guid = P3, online = false, inZone = true },
+        { guid = P4, online = true, inZone = false },
+    }
+    local preview = ns.Sessions.Preview(guild, main, group, T0, true)
+    check(preview[P1] == nil and preview[P3] == "offline" and preview[P4] == "zone", "the preview tells who is skipped")
+    check(ledgerCount(guild) == 0, "the preview writes nothing")
+
+    -- Ticked: P4, in another zone. Unticked: P2, there.
+    local id, skipped = ns.Sessions.Start(guild, main, group, T0 + 1, OFFICER, T0, true, { [P4] = true, [P2] = false })
+    local b = ns.Standings.Balances(guild, main)
+    check(near(b[P4].ep, 120) and skipped[P4] == nil, "a ticked player in another zone gets the EP and the bonus")
+    check(b[P2] == nil and skipped[P2] == "withheld", "an unticked player gets nothing")
+    check(guild.sessions[id].attendees[P1] == T0 + 1, "an attendee's arrival is kept")
+
+    -- Later, P2 is held back, P3 comes online: only P3 gets it.
+    local rewarded = ns.Sessions.Update(guild, id, here(P1, P2, P3), T0 + 2, OFFICER, T0)
+    check(#rewarded == 1 and rewarded[1] == P3, "a held back player isn't rewarded on their own")
+    check(ns.Sessions.Waiting(guild, id, { guid = P2, online = true, inZone = true }, T0) == "withheld",
+        "a held back player waits for the leader")
+    check(ns.Sessions.Waiting(guild, id, nil, T0) == nil, "a player out of the group waits for nothing")
+    check(ns.Sessions.Reward(guild, id, P2, T0 + 3, OFFICER), "the leader rewards a held back player")
+    check(near(ns.Standings.Balances(guild, main)[P2].ep, 100), "without the start bonus")
+    check(guild.sessions[id].attendees[P3] == T0 + 1, "an attendee's first arrival stays")
+
+    local earned = ns.Sessions.Earned(guild, id)
+    check(near(earned[P1], 120) and near(earned[P3], 100) and near(earned[P2], 100), "the EP each got from the session")
+    ns.Ledger.Revert(guild, ns.Ledger.LastByAuthor(guild, main, OFFICER), T0 + 4, OFFICER)
+    check(ns.Sessions.Earned(guild, id)[P2] == nil, "an undone entry is left out")
+end
+
+-- A session's own amounts -----------------------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
+    local id = ns.Sessions.Start(guild, main, here(P1), T0 + 1, OFFICER, T0, true, nil,
+        { sessionEP = 9999, startBonusEP = 999 })
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 9999 + 999), "a session gives its own amounts at the start")
+    ns.Rosters.SetSetting(guild, main, "sessionEP", 50, T0 + 2, OFFICER)
+    ns.Sessions.Update(guild, id, here(P1, P2), T0 + 3, OFFICER, T0)
+    check(near(ns.Standings.Balances(guild, main)[P2].ep, 9999), "a late player gets the session's EP, not the roster's")
+    local sessionEP, bonus = ns.Sessions.Amounts(guild, id)
+    check(sessionEP == 9999 and bonus == 999, "the session keeps its amounts")
+    ns.Sessions.End(guild, id, T0 + 4)
+
+    check(select(2, ns.Sessions.Start(guild, main, here(P3), T0 + 5, OFFICER, T0, true, nil,
+        { sessionEP = 10000, startBonusEP = 0 })) == "amount", "a session EP over 9999 is refused")
+    check(select(2, ns.Sessions.Start(guild, main, here(P3), T0 + 5, OFFICER, T0, true, nil,
+        { sessionEP = 10, startBonusEP = 1000 })) == "amount", "a start bonus over 999 is refused")
+    check(select(2, ns.Sessions.Start(guild, main, here(P3), T0 + 5, OFFICER, T0, true, nil,
+        { sessionEP = 1.5, startBonusEP = 0 })) == "amount", "an amount with decimals is refused")
+    check(#ns.Sessions.Open(guild, main) == 0, "a refused start opens nothing")
+    local zero = ns.Sessions.Start(guild, main, here(P3), T0 + 6, OFFICER, T0, true, nil, { sessionEP = 0, startBonusEP = 0 })
+    check(zero ~= nil and ns.Standings.Balances(guild, main)[P3] == nil, "a session of 0 EP gives nothing")
+
+    -- One session for a group: a second start by the same leader is refused, on any roster.
+    local other = ns.Rosters.Create(guild, "Other", T0 + 6, OFFICER)
+    check(select(2, ns.Sessions.Start(guild, other, here(P4), T0 + 6, OFFICER, T0, true)) == "open",
+        "a leader with an open session can't start another one")
+    check(ns.Sessions.OpenBy(guild, OFFICER) == zero, "the leader's open session is found on any roster")
+    check(ns.Sessions.Start(guild, other, here(P4), T0 + 6, P1, T0, true) ~= nil, "another leader starts their own")
+    ns.Sessions.End(guild, zero, T0 + 7)
+    check(ns.Sessions.OpenBy(guild, OFFICER) == nil, "an ended session is no one's open session")
+    local _, defaultBonus = ns.Sessions.Amounts(guild, ns.Sessions.Start(guild, main, here(P4), T0 + 7, OFFICER, T0, true))
+    check(defaultBonus == 20, "without amounts, the roster's settings")
 end
 
 do

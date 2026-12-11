@@ -10,7 +10,10 @@ For **World of Warcraft: Forever** only. Source code, issues and releases: [gith
 
 Coming.
 
-The Prorata window (`/prorata`, the minimap button or the add-on compartment) shows the standings of the chosen roster: rank, EP, GP and priority, sortable by column. Its guests (players in one of its sessions who aren't members) are marked; *Show players who aren't members* lists everyone in its ledger.
+The Prorata window (`/prorata`, the minimap button or the add-on compartment) has two tabs:
+
+- **Standings**: the chosen roster's rank, EP, GP and priority, sortable by column. Its guests (players in one of its sessions who aren't members) are marked; *Show players who aren't members* lists everyone in its ledger.
+- **Raid**: your group, always. Before a session, the group's leader picks its roster (the others see it as text), and the tab lists the EP each player gets at the start. The amount of a player offline, in another zone or already rewarded today is greyed: not given. The group's leader clicks an amount to give it or hold it back, can change the session EP (up to 9999) and the start bonus (up to 999) for this session only, then starts the session: its roster can no longer change, and the Standings tab switches to it (you can still choose another there). One session at a time for a group. During it, the attendees, when they joined and the EP they got; a greyed amount is still waiting, and the leader clicks it to give it. The leader ends the session.
 
 The settings are in Options › AddOns › Prorata; right-click the minimap button for a menu.
 
@@ -29,9 +32,9 @@ The settings are in Options › AddOns › Prorata; right-click the minimap butt
 | `/prorata roster set <setting> <number>` | Change a setting of the chosen roster: `startingEP`, `baseGP`, `minEP`, `sessionEP`, `startBonusEP`, `decayPercent` |
 | `/prorata roster add [name]` | Add a player to the chosen roster: by name, the target without one; `add raid` adds the whole group |
 | `/prorata roster remove [name]` | Remove a player from the chosen roster |
-| `/prorata start [nolimit]` | Group leader: start a session on the chosen roster. The players online and in your zone get the session EP and the start bonus, once a day each (`nolimit`: even if already rewarded today); the others are listed. A player coming online or into your zone, or joining later, gets the session EP |
-| `/prorata reward [name]` | Group leader: give the session EP to a player the session skipped (offline, in another zone, rewarded today); with the start bonus if they were there at the start |
-| `/prorata end` | Group leader: end your session on the chosen roster |
+| `/prorata start [nolimit]` | Group leader: start a session on the chosen roster. The players online and in your zone get the session EP and the start bonus, once a day each (`nolimit`: even if already rewarded today); the others are listed. A player coming online or into your zone, or joining later, gets the session EP. Refused while you have a session open |
+| `/prorata reward [name]` | Group leader: give your open session's EP, on any roster, to a player it skipped (offline, in another zone, rewarded today), without the start bonus: it is given at the start only |
+| `/prorata end` | Group leader: end your open session, on any roster |
 | `/prorata ep <amount> [name\|raid]` | Give EP to a player, the target or the whole group; a negative amount takes EP away |
 | `/prorata gp <amount> [item link] [name]` | Charge GP to a player or the target; with an item link, for that loot |
 | `/prorata decay` | The date of the last decay; `/prorata decay confirm` reduces everyone's EP and GP by the roster's percentage |

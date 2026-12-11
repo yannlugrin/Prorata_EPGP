@@ -7,7 +7,7 @@ local addonName, ns = ...
 local Main = {}
 ns.Main = Main
 
-local WIDTH, HEIGHT = 560, 520
+local WIDTH, HEIGHT = 680, 560
 local TAB_SPACING = 3
 
 -- Window -----------------------------------------------------------------------------------------

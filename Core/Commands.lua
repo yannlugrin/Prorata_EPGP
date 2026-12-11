@@ -283,6 +283,7 @@ local SKIP_REASONS = {
     offline = L["offline"],
     zone = L["other zone"],
     today = L["already rewarded today"],
+    withheld = L["held back by the leader"],
 }
 
 ---Whether this player may start or end a session: the group's leader; alone, to try it.
@@ -301,11 +302,16 @@ local function startSession(rest)
     local members = Current.GroupMembers()
     Current.Record(guild, members)
     local onceADay = rest:lower() ~= "nolimit"
+    local open = ns.Sessions.OpenBy(guild, Current.Player())
+    if open then
+        ns.Print(L["You already have a session open, on %s: /prorata end ends it."]:format(guild.rosters[guild.sessions[open].roster].name))
+        return
+    end
     local id, skipped = ns.Sessions.Start(guild, roster, members, Current.Now(), Current.Player(), Current.DayStart(), onceADay)
     if not id or type(skipped) ~= "table" then return end
-    local settings = guild.rosters[roster].settings
+    local sessionEP, startBonusEP = ns.Sessions.Amounts(guild, id)
     ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
-        guild.rosters[roster].name, #members - count(skipped), whole(settings.sessionEP), whole(settings.startBonusEP)))
+        guild.rosters[roster].name, #members - count(skipped), whole(sessionEP), whole(startBonusEP)))
     local list = {}
     for _, member in ipairs(members) do
         if skipped[member.guid] then list[#list + 1] = ("%s (%s)"):format(member.name, SKIP_REASONS[skipped[member.guid]]) end
@@ -315,44 +321,42 @@ local function startSession(rest)
     end
 end
 
----/prorata reward [name]: gives the session EP of this player's open session on the chosen roster to a player it skipped.
+---/prorata reward [name]: gives the session EP of this player's open session, on any roster, to a player it skipped.
 local function rewardPlayer(rest)
-    local guild, roster = activeRoster()
-    if not roster or not leaderOnly() then return end
+    if not leaderOnly() then return end
+    local guild, me = Current.Guild(), Current.Player()
+    local id = ns.Sessions.OpenBy(guild, me)
+    if not id then
+        ns.Print(L["You have no open session."])
+        return
+    end
     local guid = Current.FindPlayer(guild, rest)
     if not guid then
         ns.Print(L["No player found: give a name, or target the player."])
         return
     end
-    local name, me = ns.Characters.Name(guild, guid), Current.Player()
-    for _, id in ipairs(ns.Sessions.Open(guild, roster)) do
-        if guild.sessions[id].startedBy == me then
-            local ok, err = ns.Sessions.Reward(guild, id, guid, Current.Now(), me)
-            if ok then
-                ns.Print(L["%s gets the session EP on %s."]:format(name, guild.rosters[roster].name))
-            elseif err == "rewarded" then
-                ns.Print(L["%s already got this session's EP."]:format(name))
-            else
-                ns.Print(L["%s hasn't been in your session."]:format(name))
-            end
-            return
-        end
+    local name = ns.Characters.Name(guild, guid)
+    local ok, err = ns.Sessions.Reward(guild, id, guid, Current.Now(), me)
+    if ok then
+        ns.Print(L["%s gets the session EP on %s."]:format(name, guild.rosters[guild.sessions[id].roster].name))
+    elseif err == "rewarded" then
+        ns.Print(L["%s already got this session's EP."]:format(name))
+    else
+        ns.Print(L["%s hasn't been in your session."]:format(name))
     end
-    ns.Print(L["You have no open session on this roster."])
 end
 
----Ends the open sessions this player started on the chosen roster.
+---/prorata end: ends this player's open session, on any roster.
 local function endSession()
-    local guild, roster = chosenRoster()
-    if not roster or not leaderOnly() then return end
-    local ended = 0
-    for _, id in ipairs(ns.Sessions.Open(guild, roster)) do
-        if guild.sessions[id].startedBy == Current.Player() then
-            ns.Sessions.End(guild, id, Current.Now())
-            ended = ended + 1
-        end
+    if not leaderOnly() then return end
+    local guild = Current.Guild()
+    local id = ns.Sessions.OpenBy(guild, Current.Player())
+    if not id then
+        ns.Print(L["You have no open session."])
+        return
     end
-    ns.Print(ended > 0 and L["Session on %s ended."]:format(guild.rosters[roster].name) or L["You have no open session on this roster."])
+    ns.Sessions.End(guild, id, Current.Now())
+    ns.Print(L["Session on %s ended."]:format(guild.rosters[guild.sessions[id].roster].name))
 end
 
 -- EP, GP, decay, undo ----------------------------------------------------------------------------

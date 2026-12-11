@@ -36,3 +36,4 @@ UI\Launcher.lua
 UI\Main\Lists.lua
 UI\Main\Window.lua
 UI\Main\Standings.lua
+UI\Main\Raid.lua

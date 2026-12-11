@@ -7,9 +7,6 @@ local Lists = ns.Lists
 local Current = ns.Current
 local window = Main.Window
 
--- Right of the window's portrait.
-local TOP_BAR_LEFT = 70
-local DROPDOWN_WIDTH = 200
 local LIST_TOP = -62
 local ROW_HEIGHT = 20
 local SCROLL_BAR_WIDTH = 16
@@ -87,27 +84,10 @@ local ascending = false
 
 -- Top bar ----------------------------------------------------------------------------------------
 
-panel.RosterLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-panel.RosterLabel:SetPoint("TOPLEFT", TOP_BAR_LEFT + 6, -38)
-panel.RosterLabel:SetText(L["Roster"])
-
-panel.RosterDropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-panel.RosterDropdown:SetWidth(DROPDOWN_WIDTH)
-panel.RosterDropdown:SetPoint("LEFT", panel.RosterLabel, "RIGHT", 8, 0)
-panel.RosterDropdown:SetDefaultText(L["No roster chosen"])
--- The active rosters, and the chosen one even when archived.
-panel.RosterDropdown:SetupMenu(function(_, root)
-    local guild, chosen = Current.Guild(), Current.Roster()
-    for _, id in ipairs(ns.Rosters.List(guild, true)) do
-        local roster = guild.rosters[id]
-        if not roster.archived or id == chosen then
-            local text = roster.archived and L["%s (archived)"]:format(roster.name) or roster.name
-            root:CreateRadio(text, function() return Current.Roster() == id end, function()
-                Current.SetRoster(id)
-                panel:Refresh()
-            end)
-        end
-    end
+-- The roster the commands use too.
+panel.RosterDropdown = Lists.CreateRosterDropdown(panel, Current.Roster, function(id)
+    Current.SetRoster(id)
+    ns.Changed()
 end)
 
 -- List -------------------------------------------------------------------------------------------
@@ -328,7 +308,6 @@ ns.Skin.Apply(function(S)
     S.Inset(listInset)
     S.Inset(panel.NoRoster)
     S.ScrollBar(listBar)
-    S.Dropdown(panel.RosterDropdown)
     -- Small, as the unskinned one shows its box, at the same place.
     local checkbox = panel.EveryoneCheckbox
     S.Checkbox(checkbox)
