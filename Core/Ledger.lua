@@ -1,0 +1,206 @@
+local _, ns = ...
+---@cast ns Prorata.Namespace
+
+---The ledger: every EP award, GP charge, decay and revert, as entries that are never changed once written. A mistake is
+---fixed by reverting its entry; the standings are replayed from the entries (Standings).
+---@class Prorata.Ledger
+local Ledger = {}
+ns.Ledger = Ledger
+
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"
+---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
+
+---@class Prorata.Entry
+---@field roster string the roster's ID: every entry belongs to one roster
+---@field kind Prorata.EntryKind
+---@field time number seconds, from time(): when it was written
+---@field author string the GUID of the character that wrote it
+---@field reason Prorata.EntryReason? why: "session" (a session's EP), "bonus" (present at a session's start), "starting" (the roster's starting EP), "loot", "correction", "decay"
+---@field players string[]? the GUIDs it applies to; a decay without players applies to everyone in the roster's ledger
+---@field amount number? EP or GP; negative to take some away
+---@field percent number? a decay's percentage
+---@field session string? the session it was written in
+---@field item string? the item link, for loot
+---@field roll integer? the tie-break roll, 1 to 100, for loot
+---@field target string? a revert: the ID of the entry it reverts
+---@field note string? the author's words
+
+---@param value any
+---@return boolean
+local function isNumber(value)
+    return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
+end
+
+---Writes an entry.
+---@param guild Prorata.Guild
+---@param entry table a Prorata.Entry without its time and author
+---@param now number
+---@param author string
+---@return string id
+local function add(guild, entry, now, author)
+    entry.time = now
+    entry.author = author
+    local id = ns.Ids.New(author, now)
+    guild.entries[id] = entry
+    return id
+end
+
+---@param fields table? more fields to copy into the entry (session, item, roll, note)
+---@param entry table
+local function copyFields(fields, entry)
+    if not fields then return end
+    for key, value in pairs(fields) do
+        if entry[key] == nil then entry[key] = value end
+    end
+end
+
+---Gives EP to players, or takes it away with a negative amount.
+---@param guild Prorata.Guild
+---@param roster string
+---@param players string[]
+---@param amount number
+---@param reason Prorata.EntryReason
+---@param now number
+---@param author string
+---@param fields table?
+---@return string? id
+---@return "roster"|"archived"|"players"|"amount"? error
+function Ledger.AwardEP(guild, roster, players, amount, reason, now, author, fields)
+    if not guild.rosters[roster] then return nil, "roster" end
+    if guild.rosters[roster].archived then return nil, "archived" end
+    if #players == 0 then return nil, "players" end
+    if not isNumber(amount) or amount == 0 then return nil, "amount" end
+    local entry = { roster = roster, kind = "ep", reason = reason, players = players, amount = amount }
+    copyFields(fields, entry)
+    return add(guild, entry, now, author)
+end
+
+---Charges GP to a player, or takes it away with a negative amount.
+---@param guild Prorata.Guild
+---@param roster string
+---@param player string
+---@param amount number
+---@param reason Prorata.EntryReason
+---@param now number
+---@param author string
+---@param fields table?
+---@return string? id
+---@return "roster"|"archived"|"amount"? error
+function Ledger.ChargeGP(guild, roster, player, amount, reason, now, author, fields)
+    if not guild.rosters[roster] then return nil, "roster" end
+    if guild.rosters[roster].archived then return nil, "archived" end
+    if not isNumber(amount) or amount == 0 then return nil, "amount" end
+    local entry = { roster = roster, kind = "gp", reason = reason, players = { player }, amount = amount }
+    copyFields(fields, entry)
+    return add(guild, entry, now, author)
+end
+
+---Reduces EP and GP by a percentage: everyone in the roster's ledger, or only the players given.
+---@param guild Prorata.Guild
+---@param roster string
+---@param percent number
+---@param now number
+---@param author string
+---@param players string[]?
+---@return string? id
+---@return "roster"|"archived"|"percent"|"players"? error
+function Ledger.Decay(guild, roster, percent, now, author, players)
+    if not guild.rosters[roster] then return nil, "roster" end
+    if guild.rosters[roster].archived then return nil, "archived" end
+    if not isNumber(percent) or percent <= 0 or percent > 100 then return nil, "percent" end
+    if players and #players == 0 then return nil, "players" end
+    return add(guild, { roster = roster, kind = "decay", reason = "decay", percent = percent, players = players }, now, author)
+end
+
+---The IDs of the roster's reverted entries.
+---@param guild Prorata.Guild
+---@param roster string
+---@return table<string, true>
+function Ledger.RevertedSet(guild, roster)
+    local reverted = {}
+    for _, entry in pairs(guild.entries) do
+        if entry.kind == "revert" and entry.roster == roster then reverted[entry.target] = true end
+    end
+    return reverted
+end
+
+---Reverts an entry: the standings are replayed without it. A revert can't be reverted.
+---@param guild Prorata.Guild
+---@param id string
+---@param now number
+---@param author string
+---@return string? id the revert's ID
+---@return "missing"|"revert"|"archived"|"reverted"? error
+function Ledger.Revert(guild, id, now, author)
+    local target = guild.entries[id]
+    if not target then return nil, "missing" end
+    if target.kind == "revert" then return nil, "revert" end
+    if guild.rosters[target.roster] and guild.rosters[target.roster].archived then return nil, "archived" end
+    if Ledger.RevertedSet(guild, target.roster)[id] then return nil, "reverted" end
+    return add(guild, { roster = target.roster, kind = "revert", target = id }, now, author)
+end
+
+---The roster's entry IDs in the order they are replayed: by time, then by ID. An entry written offline and received
+---later still takes its place by time.
+---@param guild Prorata.Guild
+---@param roster string
+---@return string[]
+function Ledger.Entries(guild, roster)
+    local ids = {}
+    for id, entry in pairs(guild.entries) do
+        if entry.roster == roster then ids[#ids + 1] = id end
+    end
+    local entries = guild.entries
+    table.sort(ids, function(a, b)
+        local ta, tb = entries[a].time, entries[b].time
+        if ta ~= tb then return ta < tb end
+        return a < b
+    end)
+    return ids
+end
+
+---The last entry the author wrote in the roster that is not reverted and not a revert, for an undo.
+---@param guild Prorata.Guild
+---@param roster string
+---@param author string
+---@return string? id
+function Ledger.LastByAuthor(guild, roster, author)
+    local reverted = Ledger.RevertedSet(guild, roster)
+    local ids = Ledger.Entries(guild, roster)
+    for i = #ids, 1, -1 do
+        local entry = guild.entries[ids[i]]
+        if entry.author == author and entry.kind ~= "revert" and not reverted[ids[i]] then return ids[i] end
+    end
+end
+
+---Whether the player got the roster's starting EP, not reverted.
+---@param guild Prorata.Guild
+---@param roster string
+---@param player string
+---@return boolean
+function Ledger.HasStartingEP(guild, roster, player)
+    local reverted = Ledger.RevertedSet(guild, roster)
+    for id, entry in pairs(guild.entries) do
+        if entry.roster == roster and entry.reason == "starting" and not reverted[id] then
+            for _, guid in ipairs(entry.players) do
+                if guid == player then return true end
+            end
+        end
+    end
+    return false
+end
+
+---When the roster's last decay of everyone ran, not reverted; nil if never.
+---@param guild Prorata.Guild
+---@param roster string
+---@return number?
+function Ledger.LastDecay(guild, roster)
+    local reverted, last = Ledger.RevertedSet(guild, roster), nil
+    for id, entry in pairs(guild.entries) do
+        if entry.roster == roster and entry.kind == "decay" and not entry.players and not reverted[id]
+            and (not last or entry.time > last) then
+            last = entry.time
+        end
+    end
+    return last
+end

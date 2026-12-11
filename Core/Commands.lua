@@ -1,0 +1,459 @@
+local _, ns = ...
+---@cast ns Prorata.Namespace
+
+local L = ns.L
+
+---The /prorata commands: every action, usable in macros.
+---@class Prorata.Commands
+local Commands = {}
+ns.Commands = Commands
+
+local Current = ns.Current
+
+---@param n number
+---@return string
+local function whole(n)
+    return ("%d"):format(math.floor(n + 0.5))
+end
+
+---@param t number
+---@return string
+local function when(t)
+    return date("%d/%m %H:%M", t)
+end
+
+local REASONS = {
+    session = L["session"],
+    bonus = L["start bonus"],
+    starting = L["starting EP"],
+    loot = L["loot"],
+    correction = L["correction"],
+}
+
+---Up to three names, then how many more.
+---@param guild Prorata.Guild
+---@param players string[]
+---@return string
+local function names(guild, players)
+    local list = {}
+    for i = 1, math.min(#players, 3) do list[i] = ns.Characters.Name(guild, players[i]) end
+    local text = table.concat(list, ", ")
+    if #players > 3 then text = L["%s and %d more"]:format(text, #players - 3) end
+    return text
+end
+
+---One line telling what a ledger entry did.
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry
+---@return string
+local function describe(guild, entry)
+    if entry.kind == "ep" then
+        return L["%s EP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), REASONS[entry.reason] or "")
+    elseif entry.kind == "gp" then
+        local text = L["%s GP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), REASONS[entry.reason] or "")
+        return entry.item and (text .. " " .. entry.item) or text
+    elseif entry.kind == "decay" then
+        return L["Decay of %s%% for %s"]:format(entry.percent, entry.players and names(guild, entry.players) or L["everyone"])
+    end
+    local target = guild.entries[entry.target]
+    return L["Undo: %s"]:format(target and describe(guild, target) or "?")
+end
+
+---The chosen roster, or a message saying how to choose one.
+---@return Prorata.Guild guild
+---@return string? roster
+local function chosenRoster()
+    local guild, roster = Current.Guild(), Current.Roster()
+    if not roster then ns.Print(L["Choose a roster first: /prorata roster use <name>, or create one: /prorata roster create <name>."]) end
+    return guild, roster
+end
+
+---The chosen roster when it is active: an archived roster is frozen. Else a message.
+---@return Prorata.Guild guild
+---@return string? roster
+local function activeRoster()
+    local guild, roster = chosenRoster()
+    if roster and guild.rosters[roster].archived then
+        local name = guild.rosters[roster].name
+        ns.Print(L["%s is archived, nothing changes in it: /prorata roster archive %s brings it back."]:format(name, name))
+        return guild, nil
+    end
+    return guild, roster
+end
+
+---The roster named, archived ones too; the chosen one without a name. Else a message.
+---@param name string
+---@return Prorata.Guild guild
+---@return string? roster
+local function namedOrChosenRoster(name)
+    if name == "" then return chosenRoster() end
+    local guild = Current.Guild()
+    local roster = ns.Rosters.FindByName(guild, name)
+    if not roster then ns.Print(L["No roster named %s."]:format(name)) end
+    return guild, roster
+end
+
+local ROSTER_ERRORS = {
+    name = L["A roster name has 1 to 40 characters."],
+    taken = L["Another roster already has this name."],
+}
+
+-- Rosters ----------------------------------------------------------------------------------------
+
+---@type table<string, fun(rest: string)>
+local rosterCommands = {}
+
+---Prints the rosters, the chosen one marked, and the chosen one's settings. The archived ones only with "all", but the
+---chosen one always.
+---@param includeArchived boolean
+local function listRosters(includeArchived)
+    local guild, chosen = Current.Guild(), Current.Roster()
+    local all = ns.Rosters.List(guild, true)
+    if #all == 0 then
+        ns.Print(L["No roster yet: /prorata roster create <name>."])
+        return
+    end
+    local hidden = 0
+    for _, id in ipairs(all) do
+        local roster = guild.rosters[id]
+        if includeArchived or not roster.archived or id == chosen then
+            local marks = {}
+            if id == chosen then marks[#marks + 1] = L["chosen"] end
+            if roster.archived then marks[#marks + 1] = L["archived"] end
+            ns.Print(#marks > 0 and ("%s (%s)"):format(roster.name, table.concat(marks, ", ")) or roster.name)
+        else
+            hidden = hidden + 1
+        end
+    end
+    if hidden > 0 then ns.Print(L["%d archived, hidden: /prorata roster all shows them."]:format(hidden)) end
+    if chosen then
+        local settings, parts = guild.rosters[chosen].settings, {}
+        for _, key in ipairs({ "startingEP", "baseGP", "minEP", "sessionEP", "startBonusEP", "decayPercent" }) do
+            parts[#parts + 1] = ("%s %s"):format(key, settings[key])
+        end
+        ns.Print(L["Settings: %s"]:format(table.concat(parts, ", ")))
+    end
+end
+
+rosterCommands[""] = function() listRosters(false) end
+rosterCommands.all = function() listRosters(true) end
+
+rosterCommands.create = function(rest)
+    local guild = Current.Guild()
+    local id, err = ns.Rosters.Create(guild, rest, Current.Now(), Current.Player())
+    if not id then
+        ns.Print(ROSTER_ERRORS[err])
+        return
+    end
+    Current.SetRoster(id)
+    ns.Print(L["Roster %s created and chosen."]:format(guild.rosters[id].name))
+end
+
+rosterCommands.use = function(rest)
+    local guild = Current.Guild()
+    local id = ns.Rosters.FindByName(guild, rest)
+    if not id then
+        ns.Print(L["No roster named %s."]:format(rest))
+        return
+    end
+    Current.SetRoster(id)
+    ns.Print(L["Roster %s chosen."]:format(guild.rosters[id].name))
+end
+
+rosterCommands.rename = function(rest)
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local ok, err = ns.Rosters.Rename(guild, roster, rest)
+    ns.Print(ok and L["Roster renamed %s."]:format(guild.rosters[roster].name) or ROSTER_ERRORS[err])
+end
+
+---/prorata roster archive [name]: archives the roster named, the chosen one without a name, or brings it back.
+rosterCommands.archive = function(rest)
+    local guild, roster = namedOrChosenRoster(rest)
+    if not roster then return end
+    local archived = not guild.rosters[roster].archived
+    if not ns.Rosters.SetArchived(guild, roster, archived) then
+        ns.Print(L["A session is open on %s: end it first with /prorata end."]:format(guild.rosters[roster].name))
+        return
+    end
+    ns.Print((archived and L["Roster %s archived."] or L["Roster %s no longer archived."]):format(guild.rosters[roster].name))
+end
+
+---/prorata roster delete [name] says what deleting the roster named, the chosen one without a name, removes;
+---/prorata roster delete [name] confirm deletes it. Only an archived roster.
+rosterCommands.delete = function(rest)
+    -- "confirm" alone, or as the last word after the name.
+    local lower = rest:lower()
+    local confirm = lower == "confirm" or lower:sub(-8) == " confirm"
+    local typed = confirm and rest:sub(1, #rest - 7):match("^(.-)%s*$") or rest
+    local guild, roster = namedOrChosenRoster(typed)
+    if not roster then return end
+    local name = guild.rosters[roster].name
+    if not guild.rosters[roster].archived then
+        ns.Print(L["Archive %s first: /prorata roster archive %s."]:format(name, name))
+        return
+    end
+    if not confirm then
+        local members, entries, sessions = ns.Rosters.Contents(guild, roster)
+        ns.Print(L["Deleting %s removes its %d members, %d ledger entries and %d sessions, and can't be undone. Type /prorata roster delete %s confirm to delete it."]:format(
+            name, members, entries, sessions, name))
+        return
+    end
+    local wasChosen = Current.Roster() == roster
+    ns.Rosters.Delete(guild, roster, Current.Now(), Current.Player())
+    if wasChosen then Current.SetRoster(nil) end
+    ns.Print(L["Roster %s deleted."]:format(name))
+end
+
+rosterCommands.set = function(rest)
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local typed, value = rest:match("^(%S+)%s+(%S+)$")
+    local key
+    for name in pairs(ns.Rosters.DEFAULT_SETTINGS) do
+        if typed and name:lower() == typed:lower() then key = name end
+    end
+    if not key then
+        ns.Print(L["Usage: /prorata roster set <setting> <number>; the settings: startingEP, baseGP, minEP, sessionEP, startBonusEP, decayPercent."])
+        return
+    end
+    local ok = ns.Rosters.SetSetting(guild, roster, key, tonumber(value))
+    ns.Print(ok and L["%s set to %s."]:format(key, value) or L["Not a valid value for %s."]:format(key))
+end
+
+---Adds the player named, the target without a name, or the whole group with "raid".
+rosterCommands.add = function(rest)
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local players
+    if rest:lower() == "raid" then
+        players = Current.Record(guild, Current.GroupMembers())
+    else
+        local guid = Current.FindPlayer(guild, rest)
+        if not guid then
+            ns.Print(L["No player found: give a name, or target the player."])
+            return
+        end
+        players = { guid }
+    end
+    local now, me = Current.Now(), Current.Player()
+    for _, guid in ipairs(players) do
+        if ns.Rosters.AddMember(guild, roster, guid, now, me) then
+            ns.Print(L["%s added to %s."]:format(ns.Characters.Name(guild, guid), guild.rosters[roster].name))
+        else
+            ns.Print(L["%s is already a member."]:format(ns.Characters.Name(guild, guid)))
+        end
+    end
+end
+
+rosterCommands.remove = function(rest)
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local guid = Current.FindPlayer(guild, rest)
+    if not guid then
+        ns.Print(L["No player found: give a name, or target the player."])
+        return
+    end
+    if ns.Rosters.RemoveMember(guild, roster, guid, Current.Now(), Current.Player()) then
+        ns.Print(L["%s removed from %s."]:format(ns.Characters.Name(guild, guid), guild.rosters[roster].name))
+    else
+        ns.Print(L["%s is not a member."]:format(ns.Characters.Name(guild, guid)))
+    end
+end
+
+-- Sessions ---------------------------------------------------------------------------------------
+
+local function startSession()
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local players = Current.Record(guild, Current.GroupMembers())
+    if not ns.Sessions.Start(guild, roster, players, Current.Now(), Current.Player()) then return end
+    local settings = guild.rosters[roster].settings
+    ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
+        guild.rosters[roster].name, #players, whole(settings.sessionEP), whole(settings.startBonusEP)))
+end
+
+---Ends the open sessions this player started on the chosen roster.
+local function endSession()
+    local guild, roster = chosenRoster()
+    if not roster then return end
+    local ended = 0
+    for _, id in ipairs(ns.Sessions.Open(guild, roster)) do
+        if guild.sessions[id].startedBy == Current.Player() then
+            ns.Sessions.End(guild, id, Current.Now())
+            ended = ended + 1
+        end
+    end
+    ns.Print(ended > 0 and L["Session on %s ended."]:format(guild.rosters[roster].name) or L["You have no open session on this roster."])
+end
+
+-- EP, GP, decay, undo ----------------------------------------------------------------------------
+
+---/prorata ep <amount> [name|raid]: EP to a player, the target, or the whole group; negative to take some away.
+local function giveEP(rest)
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local amount, who = rest:match("^(%-?%d+)%s*(.-)%s*$")
+    amount = tonumber(amount)
+    if not amount or amount == 0 then
+        ns.Print(L["Usage: /prorata ep <amount> [name, or raid; the target without one]"])
+        return
+    end
+    local players
+    if who:lower() == "raid" then
+        players = Current.Record(guild, Current.GroupMembers())
+    else
+        local guid = Current.FindPlayer(guild, who)
+        players = guid and { guid }
+    end
+    if not players then
+        ns.Print(L["No player found: give a name, or target the player."])
+        return
+    end
+    local id = ns.Ledger.AwardEP(guild, roster, players, amount, "correction", Current.Now(), Current.Player())
+    if id then ns.Print(describe(guild, guild.entries[id])) end
+end
+
+---/prorata gp <amount> [item link] [name]: GP to a player or the target; with an item link, for that loot.
+local function chargeGP(rest)
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local amount, after = rest:match("^(%-?%d+)%s*(.-)%s*$")
+    amount = tonumber(amount)
+    if not amount or amount == 0 then
+        ns.Print(L["Usage: /prorata gp <amount> [item link] [name; the target without one]"])
+        return
+    end
+    local item = after:match("|c.-|h|r") or after:match("|H.-|h.-|h")
+    local who = item and after:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$") or after
+    local guid = Current.FindPlayer(guild, who)
+    if not guid then
+        ns.Print(L["No player found: give a name, or target the player."])
+        return
+    end
+    local open = ns.Sessions.Open(guild, roster)
+    local id = ns.Ledger.ChargeGP(guild, roster, guid, amount, item and "loot" or "correction", Current.Now(),
+        Current.Player(), { item = item, session = open[#open] })
+    if id then ns.Print(describe(guild, guild.entries[id])) end
+end
+
+---/prorata decay shows the last decay; /prorata decay confirm runs the roster's decay.
+local function decay(rest)
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local data = guild.rosters[roster]
+    local percent = data.settings.decayPercent
+    if percent <= 0 then
+        ns.Print(L["This roster's decay is 0%: /prorata roster set decayPercent <number>."])
+        return
+    end
+    if rest:lower() ~= "confirm" then
+        local last = ns.Ledger.LastDecay(guild, roster)
+        ns.Print(L["Last decay of %s: %s. Type /prorata decay confirm to reduce everyone's EP and GP by %s%%."]:format(
+            data.name, last and when(last) or L["never"], percent))
+        return
+    end
+    local id = ns.Ledger.Decay(guild, roster, percent, Current.Now(), Current.Player())
+    if id then ns.Print(describe(guild, guild.entries[id])) end
+end
+
+---Reverts the last entry this player wrote in the chosen roster.
+local function undo()
+    local guild, roster = activeRoster()
+    if not roster then return end
+    local last = ns.Ledger.LastByAuthor(guild, roster, Current.Player())
+    if not last then
+        ns.Print(L["Nothing of yours to undo in this roster."])
+        return
+    end
+    ns.Ledger.Revert(guild, last, Current.Now(), Current.Player())
+    ns.Print(L["Undone: %s"]:format(describe(guild, guild.entries[last])))
+end
+
+-- Reading ----------------------------------------------------------------------------------------
+
+---/prorata standings [all]: the chosen roster's standings in chat.
+local function standings(rest)
+    local guild, roster = chosenRoster()
+    if not roster then return end
+    local list = ns.Standings.List(guild, roster, rest:lower() == "all")
+    ns.Print(L["Standings of %s:"]:format(guild.rosters[roster].name))
+    if #list == 0 then
+        ns.Print(L["No one in this roster yet."])
+        return
+    end
+    for i, s in ipairs(list) do
+        local line = L["%d. %s: EP %s, GP %s, priority %s"]:format(i, s.name, whole(s.ep), whole(s.gp), ("%.2f"):format(s.priority))
+        local marks = {}
+        if not s.member then marks[#marks + 1] = s.attending and L["guest"] or L["not a member"] end
+        if s.belowMinEP then marks[#marks + 1] = L["below the minimum EP"] end
+        ns.Print(#marks > 0 and ("%s (%s)"):format(line, table.concat(marks, ", ")) or line)
+    end
+end
+
+---/prorata log: the chosen roster's last ten entries, the newest first.
+local function log()
+    local guild, roster = chosenRoster()
+    if not roster then return end
+    local ids = ns.Ledger.Entries(guild, roster)
+    if #ids == 0 then
+        ns.Print(L["The ledger of this roster is empty."])
+        return
+    end
+    local reverted = ns.Ledger.RevertedSet(guild, roster)
+    for i = #ids, math.max(1, #ids - 9), -1 do
+        local entry = guild.entries[ids[i]]
+        local line = ("%s %s: %s"):format(when(entry.time), ns.Characters.Name(guild, entry.author), describe(guild, entry))
+        ns.Print(reverted[ids[i]] and L["%s (undone)"]:format(line) or line)
+    end
+end
+
+-- Dispatch ---------------------------------------------------------------------------------------
+
+local function help()
+    for _, line in ipairs({
+        "/prorata roster [all] — " .. L["the rosters and the chosen one's settings; all shows the archived ones too"],
+        "/prorata roster create|use|rename <name> — " .. L["create, choose or rename a roster"],
+        "/prorata roster archive [name] — " .. L["archive a roster, the chosen one without a name, or bring it back"],
+        "/prorata roster delete [name] — " .. L["delete an archived roster, the chosen one without a name"],
+        "/prorata roster set <setting> <number> — " .. L["change a setting of the chosen roster"],
+        "/prorata roster add|remove [name] — " .. L["add or remove a player, the target without a name; add raid adds the group"],
+        "/prorata start | end — " .. L["start a session with the group, or end yours"],
+        "/prorata ep <amount> [name|raid] — " .. L["give EP, or take it with a negative amount"],
+        "/prorata gp <amount> [item] [name] — " .. L["charge GP, for an item when you link one"],
+        "/prorata decay — " .. L["the last decay, and how to run one"],
+        "/prorata undo — " .. L["undo your last entry in the chosen roster"],
+        "/prorata standings [all] — " .. L["the standings; all shows the players who aren't members too"],
+        "/prorata log — " .. L["the last ten entries"],
+        "/prorata settings — " .. L["open the settings"],
+    }) do
+        -- The chat reads "|" as the start of an escape sequence ("|r" ends a colour): "||" shows one.
+        ns.Print((line:gsub("|", "||")))
+    end
+end
+
+---@type table<string, fun(rest: string)>
+local commands = {
+    roster = function(rest)
+        local sub, args = rest:match("^(%S*)%s*(.-)%s*$")
+        local fn = rosterCommands[sub:lower()]
+        if fn then fn(args) else help() end
+    end,
+    start = startSession,
+    ["end"] = endSession,
+    ep = giveEP,
+    gp = chargeGP,
+    decay = decay,
+    undo = undo,
+    standings = standings,
+    log = log,
+    settings = function() ns.SettingsPanel.Open() end,
+}
+
+---Runs a /prorata command line.
+---@param input string?
+function Commands.Run(input)
+    local command, rest = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
+    local fn = commands[command:lower()]
+    if fn then fn(rest) else help() end
+end

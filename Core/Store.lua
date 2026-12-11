@@ -7,17 +7,36 @@ ns.Store = Store
 
 ---Account-wide saved data (ProrataDB.global).
 ---@class Prorata.Data
+---@field guilds table<string, Prorata.Guild> each guild's data, by guild key: "club:<guild club ID>", "none" outside a guild
+---@field chosenRosters table<string, string> the roster chosen for the commands, by guild key
+
+---One guild's data: what its officers share.
+---@class Prorata.Guild
+---@field characters table<string, Prorata.Character> by GUID
+---@field rosters table<string, Prorata.Roster> by roster ID
+---@field entries table<string, Prorata.Entry> the ledger, by entry ID: append-only
+---@field sessions table<string, Prorata.Session> by session ID
+---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom, so a deletion can be shared
 
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings
 ---@field launcher { hide: boolean, showInCompartment: boolean, minimapPos: number? } LibDBIcon's own format: the minimap button and the add-on compartment entry
 
 Store.DEFAULTS = {
-    global = {},
+    global = {
+        guilds = {},
+        chosenRosters = {},
+    },
     profile = {
         launcher = { hide = false, showInCompartment = true },
     },
 }
+
+---An empty guild data table.
+---@return Prorata.Guild
+function Store.NewGuild()
+    return { characters = {}, rosters = {}, entries = {}, sessions = {}, deletedRosters = {} }
+end
 
 ---Sets ns.db, ns.data and ns.settings. Call on ADDON_LOADED.
 function Store.Init()

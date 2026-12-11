@@ -24,13 +24,22 @@ Prorata_EPGP/
 ├── .luacheckrc                    Lint config, skips Libs/
 ├── .pkgmeta                       Package name (Prorata); library externals; the developer documents and Tests stripped from the package
 ├── Core/
-│   ├── Core.lua                   The add-on's namespace: the translated texts (ns.L), the version, chat printing, the events, the /prorata commands
-│   └── Store.lua                  The saved data (AceDB): defaults, ns.db, ns.data and ns.settings, set on ADDON_LOADED
+│   ├── Core.lua                   The add-on's namespace: the translated texts (ns.L), the version, chat printing, the events, /prorata
+│   ├── Store.lua                  The saved data (AceDB): defaults, ns.db, ns.data and ns.settings, set on ADDON_LOADED; an empty guild
+│   ├── Ids.lua                    IDs unique without asking anyone: the author's GUID, the time, a counter never reset in a session
+│   ├── Characters.lua             The characters by GUID, with the name and class last seen
+│   ├── Ledger.lua                 The append-only ledger: EP, GP, decay and revert entries; undo, last decay, starting EP given
+│   ├── Rosters.lua                The rosters: create, rename, archive, delete, settings, members (the starting EP on joining)
+│   ├── Sessions.lua               Raid sessions: start (session EP and start bonus), late joins (session EP), end
+│   ├── Standings.lua              Balances replayed from the ledger, priority, the standings list, a player across the active rosters
+│   ├── Current.lua                What the game says now: the guild, the chosen roster, the group, the server time; late joins
+│   └── Commands.lua               The /prorata commands, on the chosen roster
 ├── Locales/
 │   ├── enUS.lua                   English texts (AceLocale default)
 │   └── frFR.lua                   French texts
 ├── Tests/
-│   └── Locale-Test.lua            Offline suite: every key used is in enUS, every enUS key is used, frFR has exactly the enUS keys
+│   ├── Locale-Test.lua            Offline suite: every key used is in enUS, every enUS key is used, frFR has exactly the enUS keys
+│   └── Model-Test.lua             Offline suite: characters, rosters, the ledger, decay, revert, sessions and standings
 ├── UI/
 │   ├── Skin.lua                   Bridge to EllesmereUI's skinning functions, applied once it hands them over
 │   ├── Settings.lua               The settings in the game's Options › AddOns: the game's settings list, bound to ns.settings
@@ -45,13 +54,52 @@ The repository is `Prorata_EPGP`, but the add-on's folder, TOC and package are `
 
 Prorata runs on WoW: Forever only, through its single `_Camelot` TOC, which no other client loads. Forever runs the retail API with Forever's own differences: characters are named "First Surname" with no realm, `UnitName` gives the first name only, and registering an event the client doesn't know throws (check it with `C_EventUtils.IsEventValid` first).
 
+## Model
+
+The model files (`Ids`, `Characters`, `Ledger`, `Rosters`, `Sessions`, `Standings`) never call the game: they take the guild's data table, the time and the author as arguments, so `Tests/Model-Test.lua` runs them under plain Lua. `Current.lua` reads the game for them, and `Commands.lua` calls them.
+
+- **Rosters.** Each has its members, settings and ledger. A removed member stays in `members` with `active = false`, so that a removal can be shared once sync comes. An archived roster is frozen: the model refuses every change to it (EP, GP, decay, revert, rename, settings, members, sessions) until it is brought back, and it can't be archived while one of its sessions is open. Only an archived roster can be deleted, with its entries and sessions; `deletedRosters` keeps its ID, when and by whom, so that sync won't bring it back.
+- **Ledger.** Entries are never changed. A mistake is fixed by a `revert` entry; a revert can't be reverted. The standings are replayed from the roster's entries, sorted by time then ID, skipping the reverted ones: an entry written offline and received later takes its place by time, and reverting a decay undoes it whole.
+- **Priority** = EP / (base GP + GP). The base GP is added when computing, never stored, so it never decays; GP taken below 0 by a correction counts as 0. A decay multiplies EP and GP by (1 − percent / 100). Values are kept exact and rounded only for display.
+- **Starting EP** is an `ep` entry (reason `starting`) written once when a player joins a roster; a reverted one is given again on the next join.
+- **Sessions.** Starting one gives the group the session EP and the start bonus, in two entries; a player joining an open session later gets the session EP once (`Current.OnGroupChanged`, on `GROUP_ROSTER_UPDATE`, only for the sessions this player started). A player in an open session of a roster counts as one of its members in the standings; outside sessions, non-members show only when asked.
+- **Players** are keyed by GUID; the name is what was last seen. Times are the server's (`GetServerTime`), so every player's entries share one clock.
+
 ## Saved Data
 
-One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character. AceDB saves only the values that differ from their defaults.
+One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character. AceDB saves only the values that differ from their defaults. Each guild's data is under its key, `club:<guild club ID>` (`none` outside a guild).
 
 ```lua
 ProrataDB = {
-    global = {},
+    global = {
+        guilds = {
+            ["club:12345"] = {
+                characters = { ["Player-1-00000001"] = { name = "Lyra Moonfield", class = "MAGE" } },
+                rosters = {
+                    ["1-0000000A-6b49d200-1"] = {
+                        name = "Main raid", created = 1800000000, createdBy = "Player-1-0000000A",
+                        settings = { startingEP = 0, baseGP = 100, minEP = 0, sessionEP = 100, startBonusEP = 0, decayPercent = 10 },
+                        members = { ["Player-1-00000001"] = { active = true, at = 1800000000, by = "Player-1-0000000A" } },
+                    },
+                },
+                entries = {
+                    ["1-0000000A-6b49d300-1"] = { roster = "1-0000000A-6b49d200-1", kind = "ep", reason = "session",
+                        players = { "Player-1-00000001" }, amount = 100, session = "1-0000000A-6b49d2f0-1",
+                        time = 1800000256, author = "Player-1-0000000A" },
+                    ["1-0000000A-6b49d400-1"] = { roster = "1-0000000A-6b49d200-1", kind = "gp", reason = "loot",
+                        players = { "Player-1-00000001" }, amount = 120, item = "|cffa335ee|Hitem:...|h[Sword]|h|r",
+                        time = 1800000512, author = "Player-1-0000000A" },
+                    -- kind "decay": percent, players only for a decay of some players; kind "revert": target
+                },
+                sessions = {
+                    ["1-0000000A-6b49d2f0-1"] = { roster = "1-0000000A-6b49d200-1", started = 1800000240,
+                        startedBy = "Player-1-0000000A", attendees = { ["Player-1-00000001"] = true } },  -- ended = time
+                },
+                deletedRosters = { ["1-0000000A-6b49c100-1"] = { at = 1800000900, by = "Player-1-0000000A" } },
+            },
+        },
+        chosenRosters = { ["club:12345"] = "1-0000000A-6b49d200-1" },  -- the roster the commands work on
+    },
     profileKeys = { ["Lyra Moonfield - Forever"] = "Default" },
     profiles = {
         Default = {

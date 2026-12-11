@@ -10,12 +10,19 @@ local addonName, ns = ...
 ---@field data Prorata.Data
 ---@field settings Prorata.Settings
 ---@field Store Prorata.Store
+---@field Ids Prorata.Ids
+---@field Characters Prorata.Characters
+---@field Ledger Prorata.Ledger
+---@field Rosters Prorata.Rosters
+---@field Sessions Prorata.Sessions
+---@field Standings Prorata.Standings
+---@field Current Prorata.Current
+---@field Commands Prorata.Commands
 ---@field Skin Prorata.Skin
 ---@field SettingsPanel Prorata.SettingsPanel
 ---@field Launcher Prorata.Launcher
 
 ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)
-local L = ns.L
 
 local title = C_AddOns.GetAddOnMetadata(addonName, "Title")
 -- Unpackaged builds keep the packager's version keyword.
@@ -33,6 +40,7 @@ end
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 
 frame:SetScript("OnEvent", function(_, event, ...)
     local arg1 = ...
@@ -40,23 +48,12 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Store.Init()
     elseif event == "PLAYER_LOGIN" then
         ns.Launcher.Register()
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        ns.Current.OnGroupChanged()
     end
 end)
 
 -- Slash commands ---------------------------------------------------------------------------------
 
----@type table<string, fun()>
-local commands = {
-    settings = function() ns.SettingsPanel.Open() end,
-}
-
-local function help()
-    ns.Print(L["Commands: /prorata settings"])
-end
-
 SLASH_PRORATA1 = "/prorata"
-SlashCmdList.PRORATA = function(input)
-    local command = (input or ""):match("^%s*(%S*)"):lower()
-    local fn = commands[command]
-    if fn then fn() else help() end
-end
+SlashCmdList.PRORATA = function(input) ns.Commands.Run(input) end

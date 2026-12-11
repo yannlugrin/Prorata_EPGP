@@ -20,6 +20,14 @@ Locales\frFR.lua
 
 Core\Core.lua
 Core\Store.lua
+Core\Ids.lua
+Core\Characters.lua
+Core\Ledger.lua
+Core\Rosters.lua
+Core\Sessions.lua
+Core\Standings.lua
+Core\Current.lua
+Core\Commands.lua
 
 UI\Skin.lua
 UI\Settings.lua

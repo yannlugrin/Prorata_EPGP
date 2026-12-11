@@ -13,3 +13,21 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - The minimap button: click opens the settings; right-click opens a menu with Settings; its tooltip says so.
 - The add-on compartment entry opens the settings.
 - Unchecking *Show minimap button* or *Show in the add-on compartment* hides it, and it stays hidden after `/reload`.
+
+## Rosters, sessions and the ledger (commands)
+
+Alone, the group is the player; in a group, try it with a friend too.
+
+- `/prorata roster create Main raid`: created and chosen; `/prorata roster` lists it with its settings.
+- `/prorata roster set startingEP 50`, then `/prorata roster add` on a target: the player joins with 50 EP; removing and adding them again gives nothing more.
+- `/prorata roster add raid`: every group member is added.
+- `/prorata start`: the group gets the session EP and the start bonus. A player who joins the group then gets the session EP, with a line in chat; leaving and joining again gives nothing more.
+- `/prorata gp 120` on a target, then with an item link: `/prorata log` shows both, the second with its item.
+- `/prorata undo`: the last entry is undone, shown "(undone)" in the log, and the standings change back.
+- `/prorata decay`, then `/prorata decay confirm`: EP and GP drop by the roster's percentage; `/prorata decay` then shows its date.
+- `/prorata standings`: a guest of the session is marked "guest"; after `/prorata end`, it shows only with `/prorata standings all`.
+- A player with a space in their name, by whole name and by first name, in `roster add`, `ep` and `gp`.
+- `/prorata roster archive Main raid` with a session open: refused until `/prorata end`. Archived, the roster is frozen: `ep`, `gp`, `decay`, `undo`, `start`, `roster add`, `remove`, `set` and `rename` each say it is archived; `standings` and `log` still read it.
+- `/prorata roster archive Main raid`: hidden from `/prorata roster` (a line counts the archived ones), shown by `/prorata roster all`; archiving it again brings it back.
+- `/prorata roster delete Main raid` on an active roster: refused, asking to archive it first. Archived: it says what goes, and `/prorata roster delete Main raid confirm` deletes it; the chosen roster is cleared when it was this one, and the name can be used again.
+- `/reload`: everything is still there.

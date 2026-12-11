@@ -1,4 +1,5 @@
 -- luacheck: allow defined, ignore 121 122 131 143
+---@diagnostic disable: undefined-global
 -- Offline suite: every L["..."] key used by a file in the TOC exists in Locales/enUS.lua, every enUS key is used, and
 -- each translation the TOC loads has exactly the enUS keys.
 -- Run from the add-on root: lua Tests/Locale-Test.lua [root]
