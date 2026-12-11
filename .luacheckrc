@@ -18,4 +18,7 @@ read_globals = {
     "date", "GetServerTime", "C_Club", "IsInGuild", "IsInRaid", "GetNumGroupMembers", "GetNumSubgroupMembers",
     "UnitGUID", "UnitFullName", "UnitClass", "UnitIsPlayer", "UnitIsUnit", "UnitIsConnected", "UnitIsGroupLeader", "IsInGroup",
     "GetRaidRosterInfo", "C_Map", "C_DateAndTime", "C_Timer",
+    "UIParent", "UISpecialFrames", "Mixin", "C_ClassColor", "GameTooltip", "GameTooltip_Hide", "GRAY_FONT_COLOR",
+    "PanelTemplates_TabResize", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",
+    "CreateScrollBoxListLinearView", "ScrollUtil", "CreateDataProvider", "ScrollBoxConstants",
 }

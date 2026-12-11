@@ -480,6 +480,7 @@ end
 
 local function help()
     for _, line in ipairs({
+        "/prorata — " .. L["open or close the window"],
         "/prorata roster [all] — " .. L["the rosters and the chosen one's settings; all shows the archived ones too"],
         "/prorata roster create|use|rename <name> — " .. L["create, choose or rename a roster"],
         "/prorata roster archive [name] — " .. L["archive a roster, the chosen one without a name, or bring it back"],
@@ -524,6 +525,13 @@ local commands = {
 ---@param input string?
 function Commands.Run(input)
     local command, rest = (input or ""):match("^%s*(%S*)%s*(.-)%s*$")
-    local fn = commands[command:lower()]
+    command = command:lower()
+    if command == "" then
+        ns.Main.Toggle()
+        return
+    end
+    local fn = commands[command]
     if fn then fn(rest) else help() end
+    -- The window shows the change.
+    ns.Changed()
 end

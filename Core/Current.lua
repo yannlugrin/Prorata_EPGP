@@ -171,8 +171,10 @@ function Current.CheckSessions()
     Current.Record(guild, members)
     for _, id in ipairs(mine) do
         local roster = guild.rosters[guild.sessions[id].roster]
-        for _, guid in ipairs(ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())) do
+        local rewarded = ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())
+        for _, guid in ipairs(rewarded) do
             ns.Print(ns.L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), roster.name))
         end
+        if rewarded[1] then ns.Changed() end
     end
 end

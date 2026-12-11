@@ -24,18 +24,19 @@ local dataObject = LibStub("LibDataBroker-1.1"):NewDataObject(addonName, {
     icon = C_AddOns.GetAddOnMetadata(addonName, "IconTexture"),
     OnClick = function(frame, button)
         if not isMinimapButton(frame) or button ~= "RightButton" then
-            ns.SettingsPanel.Open()
+            ns.Main.Toggle()
             return
         end
         -- Not owned by the clicked button: a menu closes with its owner, and EllesmereUI's minimap button bar hides
         -- on the press that picks an option, before the option's click lands.
         MenuUtil.CreateContextMenu(nil, function(_, root)
+            root:CreateButton(L["Standings"], function() ns.Main.Toggle() end)
             root:CreateButton(L["Settings"], function() ns.SettingsPanel.Open() end)
         end)
     end,
     OnTooltipShow = function(tooltip)
         tooltip:AddLine(title)
-        tooltip:AddLine(L["Click: open the settings"], 1, 1, 1)
+        tooltip:AddLine(L["Click: open or close the window"], 1, 1, 1)
         if isMinimapButton(tooltip:GetOwner()) then
             tooltip:AddLine(L["Right-click: menu"], 1, 1, 1)
         end

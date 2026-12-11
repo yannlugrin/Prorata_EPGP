@@ -10,13 +10,16 @@ For **World of Warcraft: Forever** only. Source code, issues and releases: [gith
 
 Coming.
 
-The settings are in Options › AddOns › Prorata. The minimap button and the add-on compartment next to the minimap open them; right-click the minimap button for a menu.
+The Prorata window (`/prorata`, the minimap button or the add-on compartment) shows the standings of the chosen roster: rank, EP, GP and priority, sortable by column. Its guests (players in one of its sessions who aren't members) are marked; *Show players who aren't members* lists everyone in its ledger.
+
+The settings are in Options › AddOns › Prorata; right-click the minimap button for a menu.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `/prorata` | List the commands |
+| `/prorata` | Open or close the window |
+| `/prorata help` | List the commands |
 | `/prorata roster [all]` | The rosters, and the chosen one's settings; `all` shows the archived ones too |
 | `/prorata roster create <name>` | Create a roster and choose it |
 | `/prorata roster use <name>` | Choose the roster the other commands work on |

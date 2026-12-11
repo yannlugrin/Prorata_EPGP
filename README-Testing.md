@@ -6,13 +6,23 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 
 - The AddOns list at the character selection screen shows Prorata with its icon, and its version (`Dev` from a clone).
 - Logging in prints no Lua error (`/console scriptErrors 1`).
-- `/prorata` lists the commands; `/prorata settings` opens Options › AddOns › Prorata.
+- `/prorata help` lists the commands; `/prorata settings` opens Options › AddOns › Prorata.
 
 ## Launcher
 
-- The minimap button: click opens the settings; right-click opens a menu with Settings; its tooltip says so.
-- The add-on compartment entry opens the settings.
+- The minimap button: click opens or closes the window; right-click opens a menu with Standings and Settings; its tooltip says so.
+- The add-on compartment entry opens or closes the window.
 - Unchecking *Show minimap button* or *Show in the add-on compartment* hides it, and it stays hidden after `/reload`.
+
+## Main window: Standings
+
+- `/prorata` opens the window, `/prorata` again or Escape closes it; it moves by its title bar and comes in front of the game's windows when clicked.
+- Without a roster: "No roster yet" and how to create one. With rosters but none chosen: "No roster chosen"; the dropdown lists the active rosters and choosing one shows it.
+- The list: rank, class icon, name in its class colour, EP, GP, priority; your own row has the gold bar. Hovering a row shows the exact values.
+- Clicking Name, EP, GP or Priority sorts by it (names A to Z, numbers from the highest first), again reverses it; the arrow shows which. The rank stays the priority's.
+- A guest in an open session shows "guest"; a player below the minimum EP shows it and keeps their rank. *Show players who aren't members* adds the others of the ledger, marked "not a member"; the footer counts members and guests.
+- With the window open, a command (`/prorata ep 10`, `/prorata roster rename …`, `/prorata roster use …`) or a session reward updates it at once.
+- An archived chosen roster shows in the dropdown as "(archived)"; the other archived ones aren't listed.
 
 ## Rosters, sessions and the ledger (commands)
 

@@ -6,6 +6,8 @@ local addonName, ns = ...
 ---@field L table<string, string>
 ---@field Version string
 ---@field Print fun(msg: string)
+---@field OnChange fun(listener: fun())
+---@field Changed fun()
 ---@field db table AceDB object
 ---@field data Prorata.Data
 ---@field settings Prorata.Settings
@@ -21,6 +23,9 @@ local addonName, ns = ...
 ---@field Skin Prorata.Skin
 ---@field SettingsPanel Prorata.SettingsPanel
 ---@field Launcher Prorata.Launcher
+---@field Lists Prorata.Lists
+---@field Main Prorata.Main
+---@field StandingsTab Frame
 
 ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)
 
@@ -33,6 +38,22 @@ ns.Version = (not version or version:find("^@")) and "Dev" or version
 ---@param msg string
 function ns.Print(msg)
     print(NORMAL_FONT_COLOR:WrapTextInColorCode(title) .. " " .. msg)
+end
+
+-- Changes ----------------------------------------------------------------------------------------
+
+---@type fun()[]
+local listeners = {}
+
+---Calls `listener` each time the data may have changed: a command ran, a session gave EP.
+---@param listener fun()
+function ns.OnChange(listener)
+    listeners[#listeners + 1] = listener
+end
+
+---Tells the listeners the data may have changed.
+function ns.Changed()
+    for _, listener in ipairs(listeners) do listener() end
 end
 
 -- Events -----------------------------------------------------------------------------------------

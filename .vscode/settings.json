@@ -22,7 +22,16 @@
         "SlashCmdList",
         "Settings",
         "CreateSettingsListSectionHeaderInitializer",
-        "WOW_PROJECT_CAMELOT"
+        "WOW_PROJECT_CAMELOT",
+        "UISpecialFrames",
+        "PanelTemplates_TabResize",
+        "PanelTemplates_SetNumTabs",
+        "PanelTemplates_SetTab",
+        "ScrollUtil",
+        "CreateScrollBoxListLinearView",
+        "GameTooltip_Hide",
+        "CreateDataProvider",
+        "ScrollBoxConstants"
     ],
     "Lua.type.weakUnionCheck": true
 }

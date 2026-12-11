@@ -33,3 +33,6 @@ Core\Commands.lua
 UI\Skin.lua
 UI\Settings.lua
 UI\Launcher.lua
+UI\Main\Lists.lua
+UI\Main\Window.lua
+UI\Main\Standings.lua
