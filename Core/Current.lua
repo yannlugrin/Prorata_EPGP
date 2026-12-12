@@ -230,14 +230,8 @@ function Current.Price(guild, link, use)
     return ns.Prices.Price(ns.Prices.Settings(guild), item.ilvl, item.quality, item.slot, use and { [use] = true }), false
 end
 
--- The formula's price with, in brackets, the price for the uses that change it.
-local USE_TEXTS = {
-    twoHand = ns.L["%s GP (hunter: %s)"],
-    oneHand = ns.L["%s GP (hunter, tank or off-hand: %s)"],
-    mainHand = ns.L["%s GP (hunter or tank: %s)"],
-    shield = ns.L["%s GP (tank: %s)"],
-    ranged = ns.L["%s GP (hunter: %s)"],
-}
+-- The uses as the price's brackets name them.
+local USE_NAMES = { hunter = ns.L["hunter"], tank = ns.L["tank"], offHand = ns.L["off-hand"] }
 
 ---The roster an award goes to, and its session: your open session's, else the chosen roster (not archived) and its
 ---latest open session.
@@ -265,7 +259,8 @@ function Current.SessionOf(guild, roster)
     return opens[#opens]
 end
 
----The formula's price as text, "94 GP (hunter or tank: 31)", or nil without one.
+---The formula's price as text, with the uses' prices in brackets: "94 GP (hunter or tank: 31, off-hand: 47)"; nil
+---without one.
 ---@param guild Prorata.Guild
 ---@param link string?
 ---@return string?
@@ -275,11 +270,21 @@ function Current.FormulaPriceText(guild, link)
     local settings = ns.Prices.Settings(guild)
     local price = ns.Prices.Price(settings, item.ilvl, item.quality, item.slot)
     if not price then return nil end
-    local uses = ns.Prices.Uses(item.slot)
-    if not uses[1] then return ns.L["%s GP"]:format(price) end
-    local use = {}
-    for _, key in ipairs(uses) do use[key] = true end
-    return USE_TEXTS[item.slot]:format(price, ns.Prices.Price(settings, item.ilvl, item.quality, item.slot, use))
+    local groups = ns.Prices.UsePrices(settings, item.ilvl, item.quality, item.slot)
+    if not groups[1] then return ns.L["%s GP"]:format(price) end
+    local parts = {}
+    for _, group in ipairs(groups) do
+        local names = {}
+        for i, use in ipairs(group.uses) do names[i] = USE_NAMES[use] end
+        local who = names[1]
+        if #names == 2 then
+            who = ns.L["%s or %s"]:format(names[1], names[2])
+        elseif #names == 3 then
+            who = ns.L["%s, %s or %s"]:format(names[1], names[2], names[3])
+        end
+        parts[#parts + 1] = ns.L["%s: %s"]:format(who, group.gp)
+    end
+    return ns.L["%s GP (%s)"]:format(price, table.concat(parts, ", "))
 end
 
 ---How the player would use an item of this slot, when it changes its price: as a hunter by their class, as a tank by
@@ -292,7 +297,7 @@ end
 function Current.Use(guild, guid, slot, outcome)
     if outcome == "greed" then return nil end
     local uses = {}
-    for _, use in ipairs(ns.Prices.Uses(slot)) do uses[use] = true end
+    for _, use in ipairs(ns.Prices.Uses(slot, ns.Prices.Settings(guild))) do uses[use] = true end
     local character = guild.characters[guid]
     if uses.hunter and character and character.class == "HUNTER" then return "hunter" end
     if uses.tank then

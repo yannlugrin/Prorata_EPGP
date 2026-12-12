@@ -139,11 +139,29 @@ Items that leave the loot without Prorata (the friend inside the instance, maste
 - A new body's loot, and *Clear* › *Remove the awarded items*, keep the items still to trade from your bags; once traded, they go like any awarded item.
 - Loot a body with two items, take the first into your bags, close and reopen the loot: the second item isn't added twice.
 
+## GP formula page
+
+*Options › AddOns › Prorata › GP formula*, between General and Loot.
+
+- The title, *Defaults* at the top right, *Test an item's GP price* and its field, then the *Formula* section: the formula line, *Base* 48.3, *Item level step* 26, *GP decimals* 0; *Quality offsets*: Uncommon −2, Rare −1, Epic 0, Legendary 1; *Slot multipliers*: head, chest, legs 1, shoulders… 0.75, neck… 0.5, two-handers 2, one-handers 1.5, off-hand weapons 0.5, shields 0.5, ranged 0.5; *Multipliers by use*: three columns, each headed by a ticked checkbox: *Hunter* (two-handers 1, one-handers 0.5, ranged weapons 1.5), *Tank* (one-handers 0.5, shields 1.5), *Off-hand* (one-handers 0.5); *Off-spec costs* 0 %, *Greed costs* 0 %. Hovering a field explains it (the neck line lists its slots).
+- Shift-click an epic chest of item level 65 into *Test an item's GP price* (click the field first): "273 GP". A one-hander shows its price for a hunter, a tank or an off-hand in brackets. An item ID and Enter works too. Hovering the field shows the item's tooltip below it, with its Prorata line; shift-clicking another item while hovering switches the tooltip.
+- *Base* 50, Enter: the preview and the item tooltips follow at once (282 for that chest). Type `abc` and leave the field: "Base: not a valid value." in chat, back to 50. Escape while typing: back to the saved value. `0,5` in a multiplier is taken as 0.5.
+- *GP decimals* 1: the chest at 273.2 with base 48.3; prices with decimals in the tooltips.
+- *Rare* −0.5: a rare chest costs more; the epic doesn't move.
+- *Off-hand weapons* 1: an off-hand weapon's price changes, a one-hander's off-hand price doesn't.
+- *Tank* one-handers 0.75: a one-hander's tooltip splits its brackets, "(hunter or off-hand: M, tank: K)"; a main-hand one "(hunter: M, tank: K)". The loot window and the award window charge a tank that price. Back to 0.5: one group again.
+- Untick *Tank*: its two fields grey out; tooltips drop "tank" from their brackets (a shield has none left); in the loot window's right-click menu and the popups nobody gets *As a tank* or *Off-spec as a tank*, and a tank pays a shield's slot price. Hunter and off-hand are unchanged.
+- Untick *Hunter*: a hunter pays the slot's price for a bow, and can now be asked the tank or off-hand use. Untick *Off-hand*: *In the off-hand* is no longer asked.
+- All three unticked: no brackets on any tooltip, nobody asked any use.
+- *Off-spec costs* 50: the tooltips add "Off-spec: N GP, greed: 0 GP".
+- *Defaults*, confirm: every value back, the switch ticked. `/reload`: changes stay.
+- A rank without *Change the GP prices*: no *Defaults* button, "Read-only: your guild rank can't change the GP prices." in its place, every field and the switch greyed; the item preview still works.
+
 ## Permissions
 
 In a guild. The guild master always has every permission: to see a refusal, play a character of a lower rank, or (as guild master) set a permission to a rank above an alt's and log the alt.
 
-- *Options › AddOns › Prorata*: the General page (minimap button, compartment), then the *Loot* page (*Loot window: items from*, *Answer time*) and the *Permissions* page in the list under it.
+- *Options › AddOns › Prorata*: the General page (minimap button, compartment), then the *GP formula* page, the *Loot* page (*Loot window: items from*, *Answer time*) and the *Permissions* page in the list under it.
 - *Permissions*: the *By guild rank* section, its header tooltip explains it. Four dropdowns, *Change the permissions*, *Change the GP prices*, *Manage the rosters*, *Handle EP and GP*, each on the guild's third rank ("<rank name> and above"); the list shows the guild's own rank names, the first one without "and above". Each tooltip says what it covers.
 - Change one: it stays after `/reload`. With a rank that lacks *Change the permissions*, the four dropdowns are greyed.
 - Below the guild master, *Change the permissions* lists only your own rank and those below it: you can't take it from your own rank. The guild master's list has every rank; the other three dropdowns have every rank for everyone.

@@ -370,12 +370,13 @@ dialog.Status:SetWordWrap(false)
 -- The award --------------------------------------------------------------------------------------
 
 ---The uses of the item's slot that change its price, as a set.
+---@param guild Prorata.Guild
 ---@param slot string?
 ---@return table<Prorata.Use, true>
-local function slotUses(slot)
+local function slotUses(guild, slot)
     local uses = {}
     if slot then
-        for _, use in ipairs(Prices.Uses(slot)) do uses[use] = true end
+        for _, use in ipairs(Prices.Uses(slot, Prices.Settings(guild))) do uses[use] = true end
     end
     return uses
 end
@@ -397,7 +398,7 @@ end
 local function chosenUse(guild, slot, outcome)
     outcome = outcome or state.outcome
     if NO_GP[outcome] or outcome == "greed" then return nil end
-    local uses = slotUses(slot)
+    local uses = slotUses(guild, slot)
     if uses.hunter and winnerIsHunter(guild) then return "hunter" end
     if uses.tank and state.tank then return "tank" end
     if uses.offHand and state.offHand then return "offHand" end
@@ -481,7 +482,7 @@ function dialog:Refresh()
     -- The use, for the items whose price it changes; not for a price set by hand, nor greed, nor without GP.
     local noGP = NO_GP[state.outcome]
     local _, setPrice = Current.Price(guild, state.link)
-    local uses = (item and not setPrice and not noGP and state.outcome ~= "greed") and slotUses(item.slot) or {}
+    local uses = (item and not setPrice and not noGP and state.outcome ~= "greed") and slotUses(guild, item.slot) or {}
     local hunter = uses.hunter == true and winnerIsHunter(guild)
     self.Hunter:SetShown(hunter)
     self.Tank:SetShown(uses.tank == true and not hunter)
@@ -506,15 +507,15 @@ function dialog:Refresh()
             local percent = outcome.key == "need" and 100
                 or outcome.key == "offSpec" and settings.offSpecPercent or settings.greedPercent
             row.share:SetText(("%s%%"):format(percent))
-            row.gp:SetText(outcomePrice and L["%s GP"]:format(
-                math.floor(Prices.ForOutcome(settings, outcomePrice, outcome.key) + 0.5)) or "–")
+            row.gp:SetText(outcomePrice and L["%s GP"]:format(Prices.ForOutcome(settings, outcomePrice, outcome.key))
+                or "–")
         end
     end
 
     -- The GP: the price for the outcome and the use, unless typed.
     for _, region in ipairs({ self.GPLabel, self.GP, self.GPSource }) do region:SetShown(not noGP) end
     if not state.edited then
-        state.gp = price and math.floor(Prices.ForOutcome(settings, price, state.outcome) + 0.5) or nil
+        state.gp = price and Prices.ForOutcome(settings, price, state.outcome) or nil
         self.GP:SetText(state.gp and tostring(state.gp) or "")
     end
     if state.edited then

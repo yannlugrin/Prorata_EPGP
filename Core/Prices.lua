@@ -2,7 +2,8 @@ local _, ns = ...
 ---@cast ns Prorata.Namespace
 
 -- Items' GP prices, from epgpweb's formula (http://www.epgpweb.com/help/gearpoints):
--- GP = base × 2^(ilvl / ilvl step + rarity − 4) × slot modifier, rounded down.
+-- GP = base × 2^(ilvl / ilvl step + quality offset) × slot modifier, rounded down to the guild's decimals; the quality
+-- offset is epgpweb's rarity − 4 by default.
 -- One price list for the whole guild, shared by its rosters. The formula only: it never calls the game.
 ---@class Prorata.Prices
 local Prices = {}
@@ -12,13 +13,22 @@ ns.Prices = Prices
 ---@class Prorata.PriceSettings
 ---@field base number the price of an epic of slot modifier 1 at item level 0; epgpweb's 0.483 × 100
 ---@field ilvlStep number the item levels that double a price
+---@field decimals integer the decimals prices keep: 0, 1 or 2
+---@field offsets table<string, number> the quality offsets, by key of Prices.QUALITY_KEYS
+---@field uses table<string, boolean> whether each use ("hunter", "tank", "offHand") changes a weapon's or a shield's
+---price
 ---@field offSpecPercent number the share of the price an off-spec win costs
 ---@field greedPercent number the share of the price a greed win costs
----@field mods table<string, number> the slot modifiers, by key of Prices.MOD_KEYS
+---@field mods table<string, number> the slot modifiers, and those by use in their place
 
 Prices.DEFAULTS = {
     base = 48.3,
     ilvlStep = 26,
+    decimals = 0,
+    -- epgpweb's rarity − 4.
+    offsets = { uncommon = -2, rare = -1, epic = 0, legendary = 1 },
+    -- Each use its own prices, or the slot's.
+    uses = { hunter = true, tank = true, offHand = true },
     offSpecPercent = 0,
     greedPercent = 0,
     mods = {
@@ -26,14 +36,17 @@ Prices.DEFAULTS = {
         oneHand = 1.5,
         major = 1,        -- head, chest, legs
         medium = 0.75,    -- shoulder, hands, waist, feet, trinket
-        minor = 0.5,      -- wrist, neck, back, finger, held in off-hand, off-hand weapon, wand, relic
+        minor = 0.5,      -- wrist, neck, back, finger, held in off-hand, wand, relic
+        offHandWeapon = 0.5, -- a weapon for the off-hand only
         shield = 0.5,
         ranged = 0.5,     -- bow, gun, crossbow, thrown
-        -- A second modifier, by use.
-        twoHandAlt = 1,   -- a two-hander used by a hunter (Forever has no two-hander in the off-hand)
-        oneHandAlt = 0.5, -- a one-hander used by a hunter, a tank, or as an off-hand; a main-hand one by a hunter or a tank
-        shieldTank = 1.5, -- a shield used by a tank
-        rangedHunter = 1.5, -- a ranged weapon used by a hunter
+        -- In place of the slot's, by use. Forever has no two-hander in the off-hand, a main-hand weapon never goes there.
+        hunterTwoHand = 1,
+        hunterOneHand = 0.5, -- a one-hand or main-hand weapon
+        hunterRanged = 1.5,
+        tankOneHand = 0.5,   -- a one-hand or main-hand weapon
+        tankShield = 1.5,
+        offHandOneHand = 0.5, -- a one-hand weapon in the off-hand
     },
 }
 
@@ -68,7 +81,6 @@ local WEAPON_CLASS, WAND_SUBCLASS = 2, 19
 
 -- Rarity as epgpweb counts it: the game's item quality, uncommon to legendary.
 local LOWEST_QUALITY, HIGHEST_QUALITY = 2, 5
-local EPIC = 4
 
 ---How a winner uses the item, for the slots with a second modifier.
 ---@class Prorata.ItemUse
@@ -76,19 +88,110 @@ local EPIC = 4
 ---@field tank boolean?
 ---@field offHand boolean?
 
+-- The quality offsets' keys, by the game's item quality.
+Prices.QUALITY_KEYS = { [2] = "uncommon", [3] = "rare", [4] = "epic", [5] = "legendary" }
+
+-- The settings that are a table of values: their keys are "<table>.<key>", "mods.twoHand".
+local GROUPS = { offsets = true, mods = true, uses = true }
+
+---A setting's default, by its key ("base", "mods.twoHand"); nil for an unknown key.
+---@param key string
+---@return any
+function Prices.Default(key)
+    local group, name = key:match("^(%a+)%.(%a+)$")
+    if group then return GROUPS[group] and Prices.DEFAULTS[group][name] end
+    if GROUPS[key] then return nil end
+    return Prices.DEFAULTS[key]
+end
+
+---A setting changed from its default, with who changed it when, so that sync keeps the last change. Without value, set
+---back to the default.
+---@class Prorata.PriceSetting
+---@field value any
+---@field at number
+---@field by string GUID
+
 ---The guild's price settings, the defaults filling what isn't set.
 ---@param guild Prorata.Guild
 ---@return Prorata.PriceSettings
 function Prices.Settings(guild)
-    local set = guild.priceSettings or {}
-    local settings = { mods = {} }
+    local settings = {}
     for key, value in pairs(Prices.DEFAULTS) do
-        if key ~= "mods" then settings[key] = set[key] or value end
+        if GROUPS[key] then
+            settings[key] = {}
+            for name, default in pairs(value) do settings[key][name] = default end
+        else
+            settings[key] = value
+        end
     end
-    for key, value in pairs(Prices.DEFAULTS.mods) do
-        settings.mods[key] = set.mods and set.mods[key] or value
+    for key, set in pairs(guild.priceSettings or {}) do
+        if type(set) == "table" and set.value ~= nil and Prices.Default(key) ~= nil then
+            local group, name = key:match("^(%a+)%.(%a+)$")
+            if group then settings[group][name] = set.value else settings[key] = set.value end
+        end
     end
     return settings
+end
+
+-- What each setting accepts, beyond its type: the limits of the numbers.
+local LIMITS = {
+    base = { 0.001, 100000 },
+    ilvlStep = { 1, 1000 },
+    decimals = { 0, 2, whole = true },
+    offSpecPercent = { 0, 100 },
+    greedPercent = { 0, 100 },
+    offsets = { -10, 10 },
+    mods = { 0, 100 },
+}
+
+---Changes a price setting, or puts it back to its default without a value.
+---@param guild Prorata.Guild
+---@param key string "base", "decimals", "mods.twoHand", "offsets.rare", "uses.tank"...
+---@param value any
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "setting"|"value"? error
+function Prices.SetSetting(guild, key, value, now, author)
+    local default = Prices.Default(key)
+    if default == nil then return false, "setting" end
+    if value ~= nil then
+        if type(value) ~= type(default) then return false, "value" end
+        if type(value) == "number" then
+            local limits = LIMITS[key] or LIMITS[key:match("^(%a+)%.")]
+            if value ~= value or value < limits[1] or value > limits[2]
+                or (limits.whole and value ~= math.floor(value)) then
+                return false, "value"
+            end
+        end
+        if value == default then value = nil end
+    end
+    guild.priceSettings = guild.priceSettings or {}
+    guild.priceSettings[key] = { value = value, at = now, by = author }
+    return true
+end
+
+---Every price setting back to its default.
+---@param guild Prorata.Guild
+---@param now number
+---@param author string
+function Prices.ResetSettings(guild, now, author)
+    for key, set in pairs(guild.priceSettings or {}) do
+        if type(set) == "table" and set.value ~= nil then Prices.SetSetting(guild, key, nil, now, author) end
+    end
+end
+
+---A value rounded to the guild's decimals: to the nearest, or down.
+---@param settings Prorata.PriceSettings
+---@param value number
+---@param down boolean?
+---@return number
+function Prices.Round(settings, value, down)
+    local factor = 10 ^ settings.decimals
+    local scaled = value * factor
+    -- A product like 136.99999999 is 137.
+    scaled = down and math.floor(scaled + 1e-6) or math.floor(scaled + 0.5)
+    return scaled / factor
 end
 
 ---The item's slot for the formula, or nil for an item without a price (not equipped, shirt, tabard, bag...).
@@ -103,41 +206,53 @@ function Prices.Slot(equipLoc, classID, subclassID)
     return SLOTS[equipLoc]
 end
 
----The slot modifier for this use.
+---The slot modifier for this use: a hunter's first, then a tank's, then the off-hand's.
 ---@param settings Prorata.PriceSettings
 ---@param slot string
 ---@param use Prorata.ItemUse?
 ---@return number
 function Prices.Modifier(settings, slot, use)
     local mods = settings.mods
+    -- A use turned off pays the slot's price.
+    local on = settings.uses
     use = use or {}
+    use = { hunter = on.hunter and use.hunter, tank = on.tank and use.tank, offHand = on.offHand and use.offHand }
     if slot == "twoHand" then
-        return use.hunter and mods.twoHandAlt or mods.twoHand
-    elseif slot == "oneHand" then
-        return (use.offHand or use.hunter or use.tank) and mods.oneHandAlt or mods.oneHand
-    elseif slot == "mainHand" then
-        -- Never in the off-hand.
-        return (use.hunter or use.tank) and mods.oneHandAlt or mods.oneHand
+        return use.hunter and mods.hunterTwoHand or mods.twoHand
+    elseif slot == "oneHand" or slot == "mainHand" then
+        if use.hunter then return mods.hunterOneHand end
+        if use.tank then return mods.tankOneHand end
+        -- A main-hand weapon never goes in the off-hand.
+        if use.offHand and slot == "oneHand" then return mods.offHandOneHand end
+        return mods.oneHand
     elseif slot == "offHandWeapon" then
-        return mods.oneHandAlt
+        return mods.offHandWeapon
     elseif slot == "shield" then
-        return use.tank and mods.shieldTank or mods.shield
+        return use.tank and mods.tankShield or mods.shield
     elseif slot == "ranged" then
-        return use.hunter and mods.rangedHunter or mods.ranged
+        return use.hunter and mods.hunterRanged or mods.ranged
     end
     return mods[slot]
 end
 
----The uses that change the slot's modifier: none, or some of "offHand", "hunter", "tank".
+---The uses that change the slot's modifier: none, or some of "offHand", "hunter", "tank"; with settings, only the uses
+---they turn on.
 ---@param slot string
+---@param settings Prorata.PriceSettings?
 ---@return string[]
-function Prices.Uses(slot)
-    if slot == "twoHand" then return { "hunter" } end
-    if slot == "oneHand" then return { "offHand", "hunter", "tank" } end
-    if slot == "mainHand" then return { "hunter", "tank" } end
-    if slot == "shield" then return { "tank" } end
-    if slot == "ranged" then return { "hunter" } end
-    return {}
+function Prices.Uses(slot, settings)
+    local uses = {}
+    if slot == "twoHand" then uses = { "hunter" } end
+    if slot == "oneHand" then uses = { "offHand", "hunter", "tank" } end
+    if slot == "mainHand" then uses = { "hunter", "tank" } end
+    if slot == "shield" then uses = { "tank" } end
+    if slot == "ranged" then uses = { "hunter" } end
+    if not settings then return uses end
+    local on = {}
+    for _, use in ipairs(uses) do
+        if settings.uses[use] then on[#on + 1] = use end
+    end
+    return on
 end
 
 ---An item's price, or nil without one (quality below uncommon or above legendary, no slot).
@@ -146,11 +261,39 @@ end
 ---@param quality number the game's item quality
 ---@param slot string? from Prices.Slot
 ---@param use Prorata.ItemUse?
----@return number? gp whole
+---@return number? gp rounded down to the settings' decimals
 function Prices.Price(settings, ilvl, quality, slot, use)
     if not slot or quality < LOWEST_QUALITY or quality > HIGHEST_QUALITY then return nil end
-    local gp = settings.base * 2 ^ (ilvl / settings.ilvlStep + quality - EPIC) * Prices.Modifier(settings, slot, use)
-    return math.floor(gp + 1e-9)
+    local offset = settings.offsets[Prices.QUALITY_KEYS[quality]]
+    local gp = settings.base * 2 ^ (ilvl / settings.ilvlStep + offset) * Prices.Modifier(settings, slot, use)
+    return Prices.Round(settings, gp, true)
+end
+
+-- The order the uses are told in.
+local USE_ORDER = { hunter = 1, tank = 2, offHand = 3 }
+
+---The prices for the uses that change the slot's, the uses of the same price together, by use order (hunter, tank,
+---off-hand): { { uses = { "hunter", "tank" }, gp = 31 }, { uses = { "offHand" }, gp = 47 } }.
+---@param settings Prorata.PriceSettings
+---@param ilvl number
+---@param quality number
+---@param slot string
+---@return { uses: string[], gp: number }[]
+function Prices.UsePrices(settings, ilvl, quality, slot)
+    local uses = Prices.Uses(slot, settings)
+    table.sort(uses, function(a, b) return USE_ORDER[a] < USE_ORDER[b] end)
+    local groups, byPrice = {}, {}
+    for _, use in ipairs(uses) do
+        local gp = Prices.Price(settings, ilvl, quality, slot, { [use] = true })
+        if gp then
+            if not byPrice[gp] then
+                byPrice[gp] = { uses = {}, gp = gp }
+                groups[#groups + 1] = byPrice[gp]
+            end
+            table.insert(byPrice[gp].uses, use)
+        end
+    end
+    return groups
 end
 
 ---A price set by hand for an item, in place of the formula's, whatever its use. Without gp, set back to the formula:
@@ -186,13 +329,24 @@ function Prices.SetItemPrice(guild, itemID, gp, now, author)
     return true
 end
 
----The share of a price an outcome costs: all of it for need, the settings' percentage for off-spec and greed.
+---The share of a price an outcome costs: all of it for need, the settings' percentage for off-spec and greed, rounded
+---to the settings' decimals.
 ---@param settings Prorata.PriceSettings
 ---@param price number
 ---@param outcome "need"|"offSpec"|"greed"
 ---@return number
 function Prices.ForOutcome(settings, price, outcome)
-    if outcome == "offSpec" then return price * settings.offSpecPercent / 100 end
-    if outcome == "greed" then return price * settings.greedPercent / 100 end
+    if outcome == "offSpec" then return Prices.Round(settings, price * settings.offSpecPercent / 100) end
+    if outcome == "greed" then return Prices.Round(settings, price * settings.greedPercent / 100) end
     return price
+end
+
+---The share of the price an outcome costs, unrounded: 1 for need, 0.5 for an off-spec at 50%.
+---@param settings Prorata.PriceSettings
+---@param outcome "need"|"offSpec"|"greed"
+---@return number
+function Prices.Share(settings, outcome)
+    if outcome == "offSpec" then return settings.offSpecPercent / 100 end
+    if outcome == "greed" then return settings.greedPercent / 100 end
+    return 1
 end

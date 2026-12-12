@@ -637,7 +637,9 @@ do
     local settings = ns.Prices.Settings(guild)
     local EPIC, RARE, COMMON = 4, 3, 1
     -- epgpweb's own examples, with its constant 0.483.
-    local web = ns.Prices.Settings({ priceSettings = { base = 0.483 } })
+    local webGuild = ns.Store.NewGuild()
+    ns.Prices.SetSetting(webGuild, "base", 0.483, T0, OFFICER)
+    local web = ns.Prices.Settings(webGuild)
     check(ns.Prices.Price(web, 200, EPIC, "twoHand") == 199, "epgpweb: an epic two-hander of ilvl 200 is 199 GP")
     check(ns.Prices.Price(web, 226, EPIC, "twoHand") == 399, "epgpweb: an epic two-hander of ilvl 226 is 399 GP")
     check(ns.Prices.Price(web, 200, RARE, "twoHand") == 99, "epgpweb: a rare two-hander of ilvl 200 is 99 GP")
@@ -672,11 +674,110 @@ do
 
     check(ns.Prices.ForOutcome(settings, 200, "need") == 200 and ns.Prices.ForOutcome(settings, 200, "offSpec") == 0
         and ns.Prices.ForOutcome(settings, 200, "greed") == 0, "off-spec and greed are free by default")
-    guild.priceSettings = { offSpecPercent = 50, mods = { minor = 0.55 } }
+    ns.Prices.SetSetting(guild, "offSpecPercent", 50, T0, OFFICER)
+    ns.Prices.SetSetting(guild, "mods.minor", 0.55, T0, OFFICER)
     settings = ns.Prices.Settings(guild)
     check(ns.Prices.ForOutcome(settings, 200, "offSpec") == 100 and settings.greedPercent == 0,
         "a set percentage is used, the others keep their default")
     check(settings.mods.minor == 0.55 and settings.mods.major == 1, "a set modifier is used, the others keep theirs")
+    check(guild.priceSettings["mods.minor"].at == T0 and guild.priceSettings["mods.minor"].by == OFFICER,
+        "who changed a setting and when, for sync")
+    check(ns.Prices.ForOutcome(settings, 137, "offSpec") == 69, "with no decimals, an outcome's GP is rounded to the nearest")
+    check(ns.Prices.Share(settings, "offSpec") == 0.5 and ns.Prices.Share(settings, "need") == 1
+        and ns.Prices.Share(settings, "greed") == 0, "an outcome's share, unrounded")
+end
+
+-- GP price settings: decimals, quality offsets, uses ---------------------------------------------------
+
+do
+    local guild = ns.Store.NewGuild()
+    local EPIC, RARE, LEGENDARY = 4, 3, 5
+    local set = function(key, value) return ns.Prices.SetSetting(guild, key, value, T0, OFFICER) end
+    -- Decimals: prices rounded down to them, outcome shares to the nearest.
+    check(set("decimals", 1), "one decimal")
+    local settings = ns.Prices.Settings(guild)
+    check(ns.Prices.Price(settings, 65, EPIC, "major") == 273.2, "an epic chest of ilvl 65 is 273.2 GP with one decimal")
+    check(ns.Prices.Price(settings, 65, EPIC, "minor") == 136.6, "an epic neck of ilvl 65 is 136.6 GP with one decimal (136.61, rounded down)")
+    set("offSpecPercent", 50)
+    settings = ns.Prices.Settings(guild)
+    check(ns.Prices.ForOutcome(settings, 136.5, "offSpec") == 68.3, "half of 136.5 is 68.3 with one decimal")
+    check(set("decimals", 2) and ns.Prices.Price(ns.Prices.Settings(guild), 65, EPIC, "minor") == 136.61,
+        "two decimals")
+    check(select(2, set("decimals", 3)) == "value" and select(2, set("decimals", 1.5)) == "value",
+        "decimals are 0, 1 or 2")
+    set("decimals", nil)
+
+    -- Quality offsets: epgpweb's rarity − 4 by default.
+    settings = ns.Prices.Settings(guild)
+    check(settings.offsets.uncommon == -2 and settings.offsets.rare == -1 and settings.offsets.epic == 0
+        and settings.offsets.legendary == 1, "the quality offsets' defaults")
+    local rare = ns.Prices.Price(settings, 65, RARE, "major")
+    check(set("offsets.rare", -0.5), "a quality's offset is changed")
+    settings = ns.Prices.Settings(guild)
+    check(ns.Prices.Price(settings, 65, RARE, "major") > rare and ns.Prices.Price(settings, 65, EPIC, "major") == 273,
+        "the rare's price follows its offset, the epic's doesn't move")
+    check(ns.Prices.Price(settings, 65, LEGENDARY, "major") == 546, "a legendary is twice an epic by default")
+
+    -- A use turned off: the slot's price for it, and nobody asked about it; the other uses keep theirs.
+    check(set("uses.tank", false), "the tank's prices turned off")
+    settings = ns.Prices.Settings(guild)
+    check(ns.Prices.Modifier(settings, "oneHand", { tank = true }) == 1.5
+        and ns.Prices.Modifier(settings, "shield", { tank = true }) == 0.5, "without it, a tank pays the slot's price")
+    check(ns.Prices.Modifier(settings, "ranged", { hunter = true }) == 1.5
+        and ns.Prices.Modifier(settings, "oneHand", { offHand = true }) == 0.5, "the hunter's and the off-hand's stay")
+    check(ns.Prices.Modifier(settings, "oneHand", { tank = true, offHand = true }) == 0.5,
+        "a tank's one-hander in the off-hand: the off-hand's")
+    local uses = ns.Prices.Uses("oneHand", settings)
+    check(#uses == 2 and uses[1] == "offHand" and uses[2] == "hunter" and #ns.Prices.Uses("oneHand") == 3
+        and #ns.Prices.Uses("shield", settings) == 0, "without it, no tank use is asked")
+    check(ns.Loot.UseOf("shield", "WARRIOR", true, false, "need", settings) == nil
+        and ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "need", settings) == "offHand", "without it, no candidate tanks")
+    check(set("uses.hunter", false) and set("uses.offHand", false), "every use turned off")
+    settings = ns.Prices.Settings(guild)
+    check(ns.Prices.Modifier(settings, "ranged", { hunter = true }) == 0.5 and #ns.Prices.Uses("oneHand", settings) == 0
+        and ns.Loot.UseOf("oneHand", "HUNTER", true, true, "need", settings) == nil, "every slot one price, nobody asked")
+    check(set("uses.hunter", true) and set("uses.tank", true) and set("uses.offHand", true)
+        and guild.priceSettings["uses.tank"].value == nil, "the uses back on, as their default")
+    check(set("mods.offHandWeapon", 0.75) and set("mods.offHandOneHand", 0.25), "the off-hand weapon has its own modifier")
+    settings = ns.Prices.Settings(guild)
+    check(ns.Prices.Modifier(settings, "offHandWeapon") == 0.75, "an off-hand weapon doesn't follow a one-hander's in the off-hand")
+
+    -- Each use its own multipliers: the hunter's first, then the tank's, then the off-hand's.
+    check(set("mods.hunterOneHand", 0.4) and set("mods.tankOneHand", 0.6), "the hunter's and the tank's one-handers apart")
+    settings = ns.Prices.Settings(guild)
+    local modOf = ns.Prices.Modifier
+    check(modOf(settings, "oneHand", { hunter = true }) == 0.4 and modOf(settings, "oneHand", { tank = true }) == 0.6
+        and modOf(settings, "oneHand", { offHand = true }) == 0.25 and modOf(settings, "oneHand") == 1.5,
+        "a one-hander: the hunter's, the tank's, the off-hand's, or the slot's")
+    check(modOf(settings, "mainHand", { hunter = true }) == 0.4 and modOf(settings, "mainHand", { tank = true }) == 0.6
+        and modOf(settings, "mainHand", { offHand = true }) == 1.5, "a main-hand: the hunter's or the tank's, never the off-hand's")
+    check(modOf(settings, "oneHand", { hunter = true, tank = true, offHand = true }) == 0.4, "the hunter's comes first")
+    -- An epic one-hander of item level 65: 273.2 × 0.4, × 0.6, × 0.25, rounded down.
+    local groups = ns.Prices.UsePrices(settings, 65, EPIC, "oneHand")
+    check(#groups == 3 and groups[1].uses[1] == "hunter" and groups[2].uses[1] == "tank"
+        and groups[3].uses[1] == "offHand" and groups[3].gp == 68, "different prices, one group each, hunter first")
+    set("mods.tankOneHand", 0.4)
+    settings = ns.Prices.Settings(guild)
+    groups = ns.Prices.UsePrices(settings, 65, EPIC, "oneHand")
+    check(#groups == 2 and #groups[1].uses == 2 and groups[1].uses[2] == "tank" and groups[2].uses[1] == "offHand",
+        "the same price, one group")
+    check(#ns.Prices.UsePrices(settings, 65, EPIC, "major") == 0, "no use changes an armor's price")
+    check(select(2, set("uses.tank", 1)) == "value" and select(2, set("uses.healer", true)) == "setting",
+        "a use's switch is true or false, for a known use")
+
+    -- Refusals, the default back, and a reset.
+    check(select(2, set("unknown", 1)) == "setting" and select(2, set("mods.unknown", 1)) == "setting"
+        and select(2, set("mods", 1)) == "setting", "an unknown setting is refused")
+    check(select(2, set("base", 0)) == "value" and select(2, set("base", "50")) == "value"
+        and select(2, set("offSpecPercent", 101)) == "value" and select(2, set("mods.twoHand", -1)) == "value",
+        "a value out of its limits is refused")
+    check(set("base", 48.3) and guild.priceSettings.base.value == nil, "the default value is kept as the default")
+    set("base", 60)
+    ns.Prices.ResetSettings(guild, T0 + 1, OTHER)
+    settings = ns.Prices.Settings(guild)
+    check(settings.base == 48.3 and settings.uses.tank and settings.offsets.rare == -1 and settings.offSpecPercent == 0,
+        "a reset puts every setting back")
+    check(guild.priceSettings.base.by == OTHER and guild.priceSettings.base.at == T0 + 1, "a reset is kept, for sync")
 end
 
 -- Awards ---------------------------------------------------------------------------------------------

@@ -29,7 +29,12 @@ Settings.CreateCheckbox(category, Settings.RegisterProxySetting(category, "Prora
     function(value) ns.Launcher.SetCompartmentShown(value) end),
     L["Prorata in the add-on compartment next to the minimap: click to open these settings."])
 
--- One page per subject, under this one: Loot, Permissions.
+-- One page per subject, under this one: GP formula, Loot, Permissions.
+
+-- GP formula: the guild's, a page of its own (UI/FormulaSettings.lua fills it) ------------------------------------
+
+SettingsPanel.FormulaFrame = CreateFrame("Frame")
+Settings.RegisterCanvasLayoutSubcategory(category, SettingsPanel.FormulaFrame, L["GP formula"])
 
 -- Loot -------------------------------------------------------------------------------------------
 

@@ -40,6 +40,7 @@ UI\Launcher.lua
 UI\Tooltip.lua
 UI\Main\Lists.lua
 UI\Dialogs\Dialogs.lua
+UI\FormulaSettings.lua
 UI\Dialogs\Correction.lua
 UI\Dialogs\Decay.lua
 UI\Dialogs\Award.lua

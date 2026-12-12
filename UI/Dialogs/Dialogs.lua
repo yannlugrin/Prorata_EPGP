@@ -131,6 +131,10 @@ local CHECKBOX_SIZE, SKINNED_CHECKBOX_SIZE = 24, 16
 local CHECKBOX_MARGIN = 4
 local SKINNED_CHECKBOX_LABEL_GAP = 6
 
+---A checkbox of UICheckButtonTemplate, its label in Text.
+---@class Prorata.Checkbox : CheckButton
+---@field Text FontString
+
 ---A checkbox of the game's look, its box's left edge at the point given, skinned or not; its label clicks it too.
 ---@param parent Frame
 ---@param text string
@@ -138,7 +142,7 @@ local SKINNED_CHECKBOX_LABEL_GAP = 6
 ---@param relativePoint string
 ---@param x number
 ---@param y number
----@return CheckButton
+---@return Prorata.Checkbox
 function Dialogs.CreateCheckbox(parent, text, relativeTo, relativePoint, x, y)
     local checkbox = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
     checkbox:SetSize(CHECKBOX_SIZE, CHECKBOX_SIZE)

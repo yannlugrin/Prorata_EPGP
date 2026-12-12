@@ -109,11 +109,12 @@ local NO_USE = { greed = true, disenchant = true, bank = true, pass = true }
 ---@param tank boolean?
 ---@param offHand boolean?
 ---@param outcome Prorata.Outcome|Prorata.Response|nil
+---@param settings Prorata.PriceSettings? the guild's: only the uses it turns on
 ---@return Prorata.Use?
-function Loot.UseOf(slot, class, tank, offHand, outcome)
+function Loot.UseOf(slot, class, tank, offHand, outcome, settings)
     if NO_USE[outcome] then return nil end
     local uses = {}
-    for _, use in ipairs(ns.Prices.Uses(slot)) do uses[use] = true end
+    for _, use in ipairs(ns.Prices.Uses(slot, settings)) do uses[use] = true end
     if uses.hunter and class == "HUNTER" then return "hunter" end
     if uses.tank and tank then return "tank" end
     if uses.offHand and offHand then return "offHand" end

@@ -23,8 +23,8 @@ local function addPrice(tooltip)
     local settings = Prices.Settings(guild)
     if settings.offSpecPercent > 0 or settings.greedPercent > 0 then
         tooltip:AddLine(L["Off-spec: %s GP, greed: %s GP"]:format(
-            math.floor(Prices.ForOutcome(settings, price, "offSpec")),
-            math.floor(Prices.ForOutcome(settings, price, "greed"))), HIGHLIGHT_FONT_COLOR:GetRGB())
+            Prices.ForOutcome(settings, price, "offSpec"),
+            Prices.ForOutcome(settings, price, "greed")), HIGHLIGHT_FONT_COLOR:GetRGB())
     end
 end
 
