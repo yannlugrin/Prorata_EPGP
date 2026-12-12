@@ -738,8 +738,9 @@ local function initCandidateRow(row, entry)
                         root:CreateButton(L["Back to their answer: %s"]:format(
                             RESPONSE_TEXTS[answering.answered.response]), function() resetAnswer(guid) end)
                     end
-                    -- How they ask for it, when it changes its price.
+                    -- How they ask for it, when it changes its price: not at greed (always the normal price) or pass.
                     local asks = selected and askable(Current.Guild(), selected.link, guid) or {}
+                    if answering and (answering.response == "greed" or answering.response == "pass") then asks = {} end
                     if asks.tank or asks.offHand then root:CreateDivider() end
                     for _, key in ipairs({ "tank", "offHand" }) do
                         if asks[key] then

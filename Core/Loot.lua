@@ -99,11 +99,11 @@ function Loot.Rank(guild, roster, candidates)
     return list
 end
 
--- The outcomes priced at the item's normal price, whatever the use.
-local NORMAL_PRICE = { greed = true, disenchant = true, bank = true }
+-- The responses and outcomes without a use: at the item's normal price whatever the use, or not wanting it.
+local NO_USE = { greed = true, disenchant = true, bank = true, pass = true }
 
 ---The use that changes the price of an item of this slot: hunter by the class, else tank, else off-hand, as asked;
----none for greed, which is always at the normal price.
+---none for greed, which is always at the normal price, or a pass.
 ---@param slot string
 ---@param class string? the class file name
 ---@param tank boolean?
@@ -111,7 +111,7 @@ local NORMAL_PRICE = { greed = true, disenchant = true, bank = true }
 ---@param outcome Prorata.Outcome|Prorata.Response|nil
 ---@return Prorata.Use?
 function Loot.UseOf(slot, class, tank, offHand, outcome)
-    if NORMAL_PRICE[outcome] then return nil end
+    if NO_USE[outcome] then return nil end
     local uses = {}
     for _, use in ipairs(ns.Prices.Uses(slot)) do uses[use] = true end
     if uses.hunter and class == "HUNTER" then return "hunter" end

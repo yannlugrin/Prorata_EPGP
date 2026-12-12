@@ -744,6 +744,9 @@ do
     check(ns.Loot.UseOf("major", "WARRIOR", true, false) == nil, "armour: no use")
     check(ns.Loot.UseOf("oneHand", "HUNTER", true, true, "greed") == nil
         and ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "greed") == nil, "greed: the normal price, whatever the use")
+    check(ns.Loot.UseOf("oneHand", "HUNTER", true, true, "pass") == nil
+        and ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "pass") == nil, "pass: no use")
+    check(ns.Loot.UseOf("oneHand", "WARRIOR", true, false, nil) == "tank", "no response yet: the use shows")
     check(ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "offSpec") == "tank", "off-spec keeps the use")
     local roll = ns.Loot.Roll()
     check(roll >= 1 and roll <= 100 and roll % 1 == 0, "a roll is 1 to 100")
