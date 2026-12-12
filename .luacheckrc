@@ -19,7 +19,7 @@ read_globals = {
     "UnitGUID", "UnitFullName", "UnitClass", "UnitIsPlayer", "UnitIsUnit", "UnitIsConnected", "UnitIsGroupLeader", "IsInGroup",
     "GetNumLootItems", "GetLootSlotInfo", "GetLootSlotLink", "GetCursorInfo", "ClearCursor", "ChatFrameUtil",
     "ChatEdit_InsertLink", "C_ChatInfo", "hooksecurefunc", "GetLootSourceInfo", "C_PartyInfo", "GetTime",
-    "GREEN_FONT_COLOR", "Item", "Ambiguate", "time", "MinimalSliderWithSteppersMixin", "StaticPopup_ShowGenericConfirmation", "StaticPopup_ShowCustomGenericInputBox", "StaticPopup_ShowCustomGenericConfirmation", "StaticPopup_FindVisible", "GiveMasterLoot", "GetMasterLootCandidate", "UnitName", "GetLootThreshold", "GetGuildInfo", "GuildControlGetNumRanks", "GuildControlGetRankName",
+    "GREEN_FONT_COLOR", "Item", "Ambiguate", "time", "MinimalSliderWithSteppersMixin", "StaticPopup_ShowGenericConfirmation", "StaticPopup_ShowCustomGenericInputBox", "StaticPopup_ShowCustomGenericConfirmation", "MenuResponse", "StaticPopup_FindVisible", "GiveMasterLoot", "GetMasterLootCandidate", "UnitName", "GetLootThreshold", "GetGuildInfo", "GuildControlGetNumRanks", "GuildControlGetRankName",
     "GetRaidRosterInfo", "C_Map", "C_DateAndTime", "C_Timer",
     "UIParent", "UISpecialFrames", "Mixin", "C_ClassColor", "GameTooltip", "GameTooltip_Hide", "GRAY_FONT_COLOR",
     "PanelTemplates_TabResize", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",

@@ -27,7 +27,7 @@ end
 ---@param t number
 ---@return string
 local function when(t)
-    return date("%d/%m %H:%M", t)
+    return ns.Store.FormatDate(t, "noYear", true)
 end
 
 local REASONS = {
@@ -112,6 +112,9 @@ local function describe(guild, entry)
     local target = guild.entries[entry.target]
     return L["Undo: %s"]:format(target and describe(guild, target) or "?")
 end
+-- The History tab says entries as the log does.
+Commands.Describe = describe
+Commands.Names = names
 
 ---The chosen roster, or a message saying how to choose one.
 ---@return Prorata.Guild guild

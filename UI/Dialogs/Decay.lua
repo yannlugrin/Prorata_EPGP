@@ -184,7 +184,7 @@ function dialog:Refresh()
 
     local at, by = ns.Ledger.LastDecay(guild, choice.roster)
     if at then
-        self.LastDecay:SetText(L["Last decay: %s by %s, %s."]:format(date("%d/%m/%Y %H:%M", at),
+        self.LastDecay:SetText(L["Last decay: %s by %s, %s."]:format(ns.Store.FormatDate(at, "long", true),
             by and ns.Characters.Name(guild, by) or "?", daysAgo(at)))
     else
         self.LastDecay:SetText(L["No decay yet on this roster."])

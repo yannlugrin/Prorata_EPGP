@@ -31,6 +31,7 @@ ns.Store = Store
 ---@field launcher { hide: boolean, showInCompartment: boolean, minimapPos: number? } LibDBIcon's own format: the minimap button and the add-on compartment entry
 ---@field loot { threshold: integer, answerTime: integer } the loot window: the lowest item quality it takes from the
 ---game's loot window; the seconds the players have to answer
+---@field dateFormat Prorata.DateFormat how dates are written
 
 Store.DEFAULTS = {
     global = {
@@ -40,8 +41,45 @@ Store.DEFAULTS = {
     profile = {
         launcher = { hide = false, showInCompartment = true },
         loot = { threshold = 4, answerTime = 30 },
+        dateFormat = "dmy",
     },
 }
+
+-- Dates ------------------------------------------------------------------------------------------
+
+---Day first (31/12/2026), month first (12/31/2026) or year first (2026-12-31).
+---@alias Prorata.DateFormat "dmy"|"mdy"|"ymd"
+---With the year (31/12/2026), with its last two digits (31/12/26), or without (31/12).
+---@alias Prorata.DateStyle "long"|"short"|"noYear"
+
+-- In the setting's order.
+Store.DATE_FORMATS = { "dmy", "mdy", "ymd" }
+
+local DATE_PATTERNS = {
+    dmy = { long = "%d/%m/%Y", short = "%d/%m/%y", noYear = "%d/%m" },
+    mdy = { long = "%m/%d/%Y", short = "%m/%d/%y", noYear = "%m/%d" },
+    ymd = { long = "%Y-%m-%d", short = "%y-%m-%d", noYear = "%m-%d" },
+}
+
+---The date() pattern of a date in a format, the setting's without one; the time after it, 24-hour, with `withTime`.
+---@param style Prorata.DateStyle
+---@param withTime boolean?
+---@param format Prorata.DateFormat?
+---@return string
+function Store.DatePattern(style, withTime, format)
+    local patterns = DATE_PATTERNS[format or (ns.settings and ns.settings.dateFormat)] or DATE_PATTERNS.dmy
+    local pattern = patterns[style]
+    return withTime and pattern .. " %H:%M" or pattern
+end
+
+---A time as the setting writes dates.
+---@param t number
+---@param style Prorata.DateStyle
+---@param withTime boolean?
+---@return string
+function Store.FormatDate(t, style, withTime)
+    return date(Store.DatePattern(style, withTime), t)
+end
 
 ---An empty guild data table.
 ---@return Prorata.Guild

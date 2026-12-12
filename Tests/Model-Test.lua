@@ -1028,6 +1028,24 @@ do
     check(Loot.ParseAnswer("x;maybe;0;0") == nil and Loot.ParseAnswer("x;need;0") == nil, "a bad answer is refused")
 end
 
+-- Dates ----------------------------------------------------------------------------------------------
+
+do
+    local Store = ns.Store
+    local t = os.time({ year = 2026, month = 12, day = 31, hour = 21, min = 5 })
+    local function show(style, withTime, format) return os.date(Store.DatePattern(style, withTime, format), t) end
+    check(show("long", true, "dmy") == "31/12/2026 21:05" and show("short", false, "dmy") == "31/12/26"
+        and show("noYear", true, "dmy") == "31/12 21:05", "day first")
+    check(show("long", false, "mdy") == "12/31/2026" and show("noYear", true, "mdy") == "12/31 21:05", "month first")
+    check(show("long", true, "ymd") == "2026-12-31 21:05" and show("short", false, "ymd") == "26-12-31"
+        and show("noYear", false, "ymd") == "12-31", "year first")
+    ns.settings = { dateFormat = "mdy" }
+    check(show("long") == "12/31/2026", "the setting's format without one")
+    ns.settings = { dateFormat = "unknown" }
+    check(show("long") == "31/12/2026", "day first for an unknown format")
+    ns.settings = nil
+end
+
 print(("%d checks, %d failed"):format(checks, failures))
 if failures > 0 then os.exit(1) end
 print("ALL MODEL CHECKS PASSED")

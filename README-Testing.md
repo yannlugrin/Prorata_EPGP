@@ -13,6 +13,7 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - The minimap button: click opens or closes the window; right-click opens a menu with Standings and Settings; its tooltip says so.
 - The add-on compartment entry opens or closes the window.
 - Unchecking *Show minimap button* or *Show in the add-on compartment* hides it, and it stays hidden after `/reload`.
+- *Date format* (General page): three choices with the 31st of December as example, "Day first: 31/12/2026", "Month first: 12/31/2026", "Year first: 2026-12-31"; day first at first. Choose one: the History tab (Time column and tooltips), `/prorata log`, the decay window's last decay and the Rosters tab's joined dates follow at once, the window open or not; it stays after `/reload`. The times stay 24-hour.
 
 ## Item tooltips
 
@@ -46,11 +47,27 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - Both dialogs open and overlapping: the last opened is whole in front; clicking the other brings it whole in front.
 - With either dialog open, a change elsewhere (`/prorata ep 10`) updates its preview at once; archiving the roster closes it.
 
+## Main window: History
+
+Restart the client first: the tab is a new file. On a roster with a session, a few awards, a correction with a note, a decay, and a roster change (`/prorata roster set baseGP 2`).
+
+- The window has four tabs: Standings, Raid, History, Rosters. The History tab's top line: *Roster* (as the other tabs), *All players*, *All kinds*.
+- The list's columns: Time, Entry, Players, Amount, Author; the newest entry first.
+- Entries: session EP "Session EP", "+100 EP", up to two class-coloured names then "and N more"; the start bonus; an award "[item] Need, tank", "+273.2 GP" (decimals kept); disenchant or bank "[item] Disenchant", no amount; a correction "Correction: <note>", "-50 GP"; the decay "Decay: Weekly decay" (or "EP decay", "GP decay"), "Everyone", "-10%"; a roster change "Setting baseGP: 1 to 2", no amount.
+- Hover an entry: the log's line as title, "<date> by <author>", every player when there are more than two, the note; on an undone entry, "Undone by <name> on <date>."; on an entry given twice, "Already counted for <names> by an earlier entry."
+- *All players*: lists everyone in the ledger, class-coloured, by name (scrolls when long); choose one: only their entries, the whole decays too. Back to *All players*.
+- *All kinds*: a checkbox by kind, all ticked; the menu stays open while ticking. Keep only *Items* ticked: the awards only (with GP or not), the dropdown says "Items"; tick *Corrections* too: both, the dropdown says "2 kinds". *Show none*: "No kind", nothing listed; *Show all*: "All kinds", everything back. An award shows while *GP* or *Items* is ticked. The footer counts the entries shown; a filter with none: "No entry matches." Change tab and come back: the kinds are kept until a reload.
+- Click an entry: it's highlighted; click it again: not any more. *Undo* (bottom right) is enabled on an entry that can be undone; disabled on an undo, a roster change or an undone entry. *Undo*: a confirmation with the log's line; *Yes*: "Undone: …" in chat, the entry greyed, an "Undo: …" entry on top with the amount taken back ("-273.2 GP"); the Standings tab shows it. *No*: nothing.
+- Untick *Show undone entries*: the undone entries and their undos leave the list; tick it: they're back.
+- Choose another roster: the player filter goes back to *All players*. No roster chosen: "Choose a roster above to see its history." An empty ledger: "The ledger of this roster is empty."
+- On an archived roster: no *Undo* button. A rank without *Handle EP and GP*: no *Undo* button, the rest works.
+- A change from a command (`/prorata ep 10`) shows at once at the top.
+
 ## Main window: Rosters
 
 Restart the client first: the tab is a new file. In a guild, with *Manage the rosters*.
 
-- The window has three tabs: Standings, Raid, Rosters. The Rosters tab has three columns: *Rosters*, the members, *Settings*.
+- The window has four tabs: Standings, Raid, History, Rosters. The Rosters tab has three columns: *Rosters*, the members, *Settings*.
 - No roster yet: "No roster yet" in the list, "Choose a roster on the left, or create one with New." in the middle, no settings.
 - *New*: the game's popup asks "The new roster's name:"; *Create* with a name: the roster is listed and chosen (highlighted), and the Standings tab shows it. An empty name, or one longer than 40: "A roster name has 1 to 40 characters."; an existing name in another case: "Another roster already has this name."
 - *Rename*: the popup has the current name selected; the new name shows in the list and the Standings dropdown at once.
@@ -198,7 +215,7 @@ Items that leave the loot without Prorata (the friend inside the instance, maste
 
 In a guild. The guild master always has every permission: to see a refusal, play a character of a lower rank, or (as guild master) set a permission to a rank above an alt's and log the alt.
 
-- *Options › AddOns › Prorata*: the General page (minimap button, compartment), then the *GP formula* page, the *Loot* page (*Loot window: items from*, *Answer time*) and the *Permissions* page in the list under it.
+- *Options › AddOns › Prorata*: the General page (minimap button, compartment, date format), then the *GP formula* page, the *Loot* page (*Loot window: items from*, *Answer time*) and the *Permissions* page in the list under it.
 - *Permissions*: the *By guild rank* section, its header tooltip explains it. Four dropdowns, *Change the permissions*, *Change the GP prices*, *Manage the rosters*, *Handle EP and GP*, each on the guild's third rank ("<rank name> and above"); the list shows the guild's own rank names, the first one without "and above". Each tooltip says what it covers.
 - Change one: it stays after `/reload`. With a rank that lacks *Change the permissions*, the four dropdowns are greyed.
 - Below the guild master, *Change the permissions* lists only your own rank and those below it: you can't take it from your own rank. The guild master's list has every rank; the other three dropdowns have every rank for everyone.

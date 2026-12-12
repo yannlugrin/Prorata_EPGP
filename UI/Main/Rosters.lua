@@ -305,7 +305,7 @@ local function initMemberRow(row, entry)
     Lists.SetClassIcon(row.ClassIcon, entry.class)
     row.Name:SetText(Lists.ClassColoredName(entry.name, entry.class))
     row.Rank:SetText(entry.rank or "")
-    row.Joined:SetText(date("%d/%m/%y", entry.joined))
+    row.Joined:SetText(ns.Store.FormatDate(entry.joined, "short"))
 end
 
 panel.MemberInset, panel.MemberList = addList(MEMBERS_LEFT, MEMBERS_RIGHT, LIST_BOTTOM, initMemberRow)

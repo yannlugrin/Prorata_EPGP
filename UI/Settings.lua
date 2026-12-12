@@ -29,6 +29,26 @@ Settings.CreateCheckbox(category, Settings.RegisterProxySetting(category, "Prora
     function(value) ns.Launcher.SetCompartmentShown(value) end),
     L["Prorata in the add-on compartment next to the minimap: click to open these settings."])
 
+local DATE_FORMAT_TEXTS = { dmy = L["Day first: %s"], mdy = L["Month first: %s"], ymd = L["Year first: %s"] }
+Settings.CreateDropdown(category, Settings.RegisterProxySetting(category, "Prorata_DateFormat",
+    Settings.VarType.String, L["Date format"], ns.Store.DEFAULTS.profile.dateFormat,
+    function() return ns.settings.dateFormat end,
+    function(value)
+        ns.settings.dateFormat = value
+        ns.Changed()
+    end),
+    function()
+        local container = Settings.CreateControlTextContainer()
+        -- A day after the 12th, to tell the day from the month.
+        local example = time({ year = tonumber(date("%Y")), month = 12, day = 31, hour = 12 })
+        for _, format in ipairs(ns.Store.DATE_FORMATS) do
+            container:Add(format, DATE_FORMAT_TEXTS[format]:format(date(ns.Store.DatePattern("long", false, format),
+                example)))
+        end
+        return container:GetData()
+    end,
+    L["How dates are written: in the History tab, the log, the last decay and the date a member joined a roster."])
+
 -- One page per subject, under this one: GP formula, Loot, Permissions.
 
 -- GP formula: the guild's, a page of its own (UI/FormulaSettings.lua fills it) ------------------------------------

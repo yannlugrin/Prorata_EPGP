@@ -55,6 +55,7 @@
         "StaticPopup_ShowGenericConfirmation",
         "StaticPopup_ShowCustomGenericInputBox",
         "StaticPopup_ShowCustomGenericConfirmation",
+        "MenuResponse",
         "StaticPopup_FindVisible",
         "CreateScrollBoxLinearView"
     ],

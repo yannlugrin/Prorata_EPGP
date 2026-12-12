@@ -50,4 +50,5 @@ UI\LootPopups.lua
 UI\Main\Window.lua
 UI\Main\Standings.lua
 UI\Main\Raid.lua
+UI\Main\History.lua
 UI\Main\Rosters.lua
