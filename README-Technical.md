@@ -51,7 +51,7 @@ Prorata_EPGP/
 │   ├── Settings.lua               The settings in the game's Options › AddOns: the game's settings list, bound to ns.settings
 │   ├── Launcher.lua               The minimap button and the add-on compartment entry (LibDBIcon), registered on PLAYER_LOGIN
 │   ├── Tooltip.lua                The GP price on item tooltips (TooltipDataProcessor)
-│   ├── Loot.lua                   The loot window: the items from the game's loot window or shift-clicked, the chosen one's candidates ranked, the award to the first, to the disenchanter, the bank or another player; sending items to the group, the answer time, the answers; giving the awarded items by master loot
+│   ├── Loot.lua                   The loot window: the items from the game's loot window or shift-clicked, the chosen one's candidates ranked, the award to the first, to the disenchanter, the bank or another player; sending items to the group, the answer time, the answers; giving the awarded items by master loot; the items that left the loot another way, into your bags (counted against the bags when looted) or elsewhere
 │   ├── LootPopups.lua             The raiders' popups, one per item sent, stacked: each answer's GP, their priority, tank and off-hand, the time left
 │   ├── Dialogs/
 │   │   ├── Dialogs.lua            The dialogs' frame (DefaultPanelFlatTemplate, closes on Escape), labelled lines, inputs, dropdowns, buttons, the player choice (Apply to, from the group, target, name completion)

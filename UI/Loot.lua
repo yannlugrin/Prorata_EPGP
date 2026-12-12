@@ -56,6 +56,8 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field toGive boolean? awarded, to give to its winner by master loot
 ---@field giving integer? the loot slot given, until the game clears it
 ---@field given boolean? given by master loot
+---@field left boolean? gone from its body's loot without Prorata giving it: to someone, or into your bags
+---@field bagBase integer? how many of it your bags held when it was looted, to see it come into them
 
 ---A candidate, as the window knows them.
 ---@class Prorata.LootCandidate: Prorata.Candidate
@@ -184,6 +186,36 @@ local function selectItem(item)
     window:Refresh()
 end
 
+---How many of the item your bags hold.
+---@param link string
+---@return integer
+local function bagCount(link)
+    return C_Item and C_Item.GetItemCount and C_Item.GetItemCount(link) or 0
+end
+
+---Whether the item left its loot into your bags, and is still there.
+---@param item Prorata.LootItem
+---@return boolean
+local function inBags(item)
+    return item.left == true and item.bagBase ~= nil and bagCount(item.link) > item.bagBase
+end
+
+---Whether you have the item to trade to its winner: in your bags, awarded to someone else.
+---@param item Prorata.LootItem
+---@param entry Prorata.Entry? its award
+---@return boolean
+local function toTrade(item, entry)
+    return entry ~= nil and inBags(item) and entry.players[1] ~= Current.Player()
+end
+
+---Whether the awarded item still has to reach its winner through you: by master loot, or by trade.
+---@param item Prorata.LootItem
+---@param entry Prorata.Entry? its award
+---@return boolean
+local function handing(item, entry)
+    return item.toGive == true or toTrade(item, entry)
+end
+
 ---Adds an item, unless already there; chooses it when none is.
 ---@param link string
 ---@param key string
@@ -195,7 +227,7 @@ local function addItem(link, key, source, slot)
         if item.key == key then return false end
     end
     local item = { link = link, key = key, candidates = {}, source = source, slot = slot,
-        drop = ns.Ids.New(Current.Player(), Current.Now()) }
+        drop = ns.Ids.New(Current.Player(), Current.Now()), bagBase = source and bagCount(link) or nil }
     items[#items + 1] = item
     if not selected or awardOf(Current.Guild(), selected) then selected, chosen, award.edited = item, nil, false end
     return true
@@ -267,14 +299,15 @@ local function removeItem(item)
     window:Refresh()
 end
 
----Takes off the awarded items (not those still to give by master loot), or every item: those sent have their answers
+---Takes off the awarded items (not those you still have to hand over), or every item: those sent have their answers
 ---and popups closed. The first item left without a winner is chosen.
 ---@param all boolean
 local function dropItems(all)
     local guild = Current.Guild()
     for i = #items, 1, -1 do
         local item = items[i]
-        if all or (awardOf(guild, item) and not item.toGive) then
+        local entry = awardOf(guild, item)
+        if all or (entry and not handing(item, entry)) then
             withdraw(item)
             table.remove(items, i)
             if selected == item then selected, chosen = nil, nil end
@@ -309,7 +342,8 @@ window.Clear:SetupMenu(function(_, root)
     local guild = Current.Guild()
     local awarded = 0
     for _, item in ipairs(items) do
-        if awardOf(guild, item) and not item.toGive then awarded = awarded + 1 end
+        local entry = awardOf(guild, item)
+        if entry and not handing(item, entry) then awarded = awarded + 1 end
     end
     local open = #items - awarded
     local button = root:CreateButton(L["Remove the awarded items (%d)"]:format(awarded), function() clearItems(false) end)
@@ -352,7 +386,7 @@ window.NoItems:SetWidth(LEFT_WIDTH - 40)
 ---@field Status FontString
 ---@field Selected Texture
 
----Where an item is: its winner, its answers open with the time left, closed, or not sent.
+---Where an item is: its winner, its answers open with the time left, out of the loot, closed, or not sent.
 ---@param guild Prorata.Guild
 ---@param item Prorata.LootItem
 ---@return string
@@ -361,8 +395,15 @@ local function itemStatus(guild, item)
     if entry and item.toGive then
         return NORMAL_FONT_COLOR:WrapTextInColorCode(L["%s, to give"]:format(ns.Characters.Name(guild, entry.players[1])))
     end
+    if entry and toTrade(item, entry) then
+        return NORMAL_FONT_COLOR:WrapTextInColorCode(L["%s, to trade"]:format(ns.Characters.Name(guild, entry.players[1])))
+    end
     if entry then return GREEN_FONT_COLOR:WrapTextInColorCode(ns.Characters.Name(guild, entry.players[1])) end
     if item.open then return NORMAL_FONT_COLOR:WrapTextInColorCode(L["Rolling %s"]:format(timeLeft(item))) end
+    if item.left then
+        return inBags(item) and NORMAL_FONT_COLOR:WrapTextInColorCode(L["In your bags"])
+            or GRAY_FONT_COLOR:WrapTextInColorCode(L["Left the loot"])
+    end
     if item.id then return L["Answers closed"] end
     return GRAY_FONT_COLOR:WrapTextInColorCode(L["Not sent"])
 end
@@ -994,6 +1035,9 @@ end)
 -- The game's loot window is open.
 local lootOpen = false
 
+---@type table<string, true> the bodies in the loot open now, by GUID
+local lootSources = {}
+
 ---The item's slot in the loot open now: its own slot if it still holds it, else the first slot of the same body
 ---holding the same item; nil when its body's loot isn't open.
 ---@param item Prorata.LootItem
@@ -1049,6 +1093,41 @@ local function give(item)
     GiveMasterLoot(slot, index)
 end
 
+---Tells the group, after the award, how an awarded item that left its loot reaches its winner: by trade with you, from
+---your bags, or with whoever has it. Nothing when you won it yourself and have it.
+---@param item Prorata.LootItem
+local function sayHandOver(item)
+    local guild = Current.Guild()
+    local entry = awardOf(guild, item)
+    if not entry then return end
+    local winner = ns.Characters.Name(guild, entry.players[1])
+    local text
+    if toTrade(item, entry) then
+        text = L["%s: %s, trade with %s to get it."]:format(item.link, winner, ns.Characters.Name(guild, Current.Player()))
+    elseif not inBags(item) then
+        text = L["%s: whoever has it, trade it to %s."]:format(item.link, winner)
+    end
+    if not text then return end
+    ns.Print(text)
+    Dialogs.Announce(text)
+end
+
+---An item gone from its body's loot without Prorata giving it: given in the game's own menu, looted into your bags,
+---or given by the game. Awarded and waiting to be given, its winner now gets it by trade.
+---@param item Prorata.LootItem
+local function leaveLoot(item)
+    if item.left or item.given then return end
+    item.left = true
+    if item.toGive then
+        item.toGive = false
+        -- The bags change after the loot: said once they have.
+        C_Timer.After(1, function()
+            sayHandOver(item)
+            if window:IsShown() then window:Refresh() end
+        end)
+    end
+end
+
 ---Awards the chosen item, says it, and goes on to the next item without a winner.
 ---@param guid string
 ---@param outcome Prorata.Outcome
@@ -1066,13 +1145,15 @@ local function awardItem(guid, outcome, amount, use)
     item.entry = id
     withdraw(item)
     -- Looted as master looter: given to the winner now, or once its body's loot is open.
-    if item.source and isMasterLooter() then
+    if item.source and isMasterLooter() and not item.left then
         item.toGive = true
         give(item)
     end
     local text = Dialogs.AwardText(guild, guild.entries[id])
     ns.Print(text)
     Dialogs.Announce(text)
+    -- Out of the loot already: by trade.
+    if item.left then sayHandOver(item) end
     selected, chosen, award.edited = nil, nil, false
     for _, other in ipairs(items) do
         if not awardOf(guild, other) then
@@ -1234,6 +1315,9 @@ function window:Refresh()
     elseif entry and item.toGive then
         self.Status:SetText(L["Awarded: %s"]:format(Dialogs.AwardText(guild, entry)) .. "\n"
             .. L["To give by master loot: open its loot."])
+    elseif toTrade(item, entry) then
+        self.Status:SetText(L["Awarded: %s"]:format(Dialogs.AwardText(guild, entry)) .. "\n"
+            .. L["In your bags: trade it to its winner."])
     elseif entry then
         self.Status:SetText(L["Awarded: %s"]:format(Dialogs.AwardText(guild, entry)))
     elseif candidate and not award.gp then
@@ -1274,25 +1358,43 @@ function LootWindow.Toggle()
     window:Refresh()
 end
 
----Takes the game's loot window's items, of the threshold's quality and better.
+---Reads the game's loot window: the items already listed are found again in it (their slot may have moved), or have
+---left it; with `add`, the new items of the threshold's quality and better are added.
+---@param add boolean
 ---@return boolean added
-local function takeLoot()
+local function takeLoot(add)
     local threshold, found = lootThreshold(), {}
+    lootSources = {}
     for slot = 1, GetNumLootItems() do
         local _, _, _, _, quality = GetLootSlotInfo(slot)
         local link = GetLootSlotLink(slot)
+        local source = GetLootSourceInfo and GetLootSourceInfo(slot) or ""
+        lootSources[source] = true
         if link and quality and quality >= threshold then
-            local source = GetLootSourceInfo and GetLootSourceInfo(slot) or ""
             found[#found + 1] = { link = link, key = ("%s:%d:%s"):format(source, slot, link), source = source, slot = slot }
         end
     end
-    local known = {}
-    for _, item in ipairs(items) do known[item.key] = true end
+    -- The listed items of these bodies that were still in their loot.
+    local waiting = {}
+    for _, item in ipairs(items) do
+        if item.source and lootSources[item.source] and not item.left and not item.given then
+            waiting[#waiting + 1] = item
+        end
+    end
     local new = {}
     for _, loot in ipairs(found) do
-        if not known[loot.key] then new[#new + 1] = loot end
+        local match
+        for i, item in ipairs(waiting) do
+            if item.source == loot.source and item.link == loot.link then
+                match = table.remove(waiting, i)
+                break
+            end
+        end
+        if match then match.slot = loot.slot else new[#new + 1] = loot end
     end
-    if not new[1] then return false end
+    -- Not found again: gone while the loot was closed.
+    for _, item in ipairs(waiting) do leaveLoot(item) end
+    if not add or not new[1] then return false end
     -- A new body's loot: the awarded items before it go.
     dropItems(false)
     for _, loot in ipairs(new) do addItem(loot.link, loot.key, loot.source, loot.slot) end
@@ -1307,19 +1409,23 @@ end)
 window:RegisterEvent("LOOT_OPENED")
 window:RegisterEvent("LOOT_CLOSED")
 window:RegisterEvent("LOOT_SLOT_CLEARED")
+window:RegisterEvent("BAG_UPDATE_DELAYED")
 window:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 window:RegisterEvent("GROUP_ROSTER_UPDATE")
 window:SetScript("OnEvent", function(self, event, ...)
     if event == "LOOT_OPENED" then
         lootOpen = true
-        if not ns.data or not (self:IsShown() or isMasterLooter()) then return end
-        if takeLoot() then
+        if not ns.data then return end
+        if takeLoot(self:IsShown() or isMasterLooter()) then
             if self:IsShown() then self:Refresh() else LootWindow.Toggle() end
+        elseif self:IsShown() then
+            self:Refresh()
         end
         -- The items awarded from this loot, waiting to be given.
         for _, item in ipairs(items) do give(item) end
     elseif event == "LOOT_CLOSED" then
         lootOpen = false
+        lootSources = {}
         -- A give the game didn't do: to try again.
         for _, item in ipairs(items) do item.giving = nil end
         if self:IsShown() then self:Refresh() end
@@ -1328,9 +1434,20 @@ window:SetScript("OnEvent", function(self, event, ...)
         for _, item in ipairs(items) do
             if item.giving == slot then
                 item.giving, item.toGive, item.given = nil, false, true
+            elseif item.slot == slot and item.source and lootSources[item.source] then
+                leaveLoot(item)
             end
         end
         if self:IsShown() then self:Refresh() end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        -- An item that left the loot may have come into the bags, or gone out by trade.
+        if not self:IsShown() then return end
+        for _, item in ipairs(items) do
+            if item.left then
+                self:Refresh()
+                return
+            end
+        end
     elseif self:IsShown() then
         self:Refresh()
     end

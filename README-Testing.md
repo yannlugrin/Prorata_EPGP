@@ -131,6 +131,14 @@ A group (a friend without the add-on is enough) with master loot set to you. As 
 - *Undo last award* on an item given: "[item] was already given to <name>: get it back by trade."; the award is undone in the ledger, the item is back without a winner. On an item not given yet: it's no longer to give.
 - A new body's loot, and *Clear* › *Remove the awarded items*, keep the items still to give; *Remove every item* or right-click › *Remove from the list* removes them.
 
+Items that leave the loot without Prorata (the friend inside the instance, master loot to you):
+
+- Before the award, give an item from the game's own menu (right-click it in the game's loot window, pick your friend): its row shows "Left the loot" (gray). Awarding it: the award line, then "[item]: whoever has it, trade it to <name>.", in your chat and in group chat; the row shows the winner in green.
+- Before the award, click an item in the game's loot window to take it into your bags: the row shows "In your bags" (yellow) within a second. You can still send it to the group and award it. Awarded to your friend: "[item]: <name>, trade with <you> to get it.", in your chat and in group chat (your friend sees it), the row "<name>, to trade" (yellow), the status line "In your bags: trade it to its winner." Trade it: the row turns to the winner in green. Awarded to yourself: no trade line, the winner in green.
+- Award an item with the loot closed ("<name>, to give"), then open the loot and take the item into your bags yourself: after a second, "[item]: <name>, trade with <you> to get it." in group chat, and the row "<name>, to trade".
+- A new body's loot, and *Clear* › *Remove the awarded items*, keep the items still to trade from your bags; once traded, they go like any awarded item.
+- Loot a body with two items, take the first into your bags, close and reopen the loot: the second item isn't added twice.
+
 ## Rosters, sessions and the ledger (commands)
 
 Alone, the group is the player; in a group, try it with a friend too.
