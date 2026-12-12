@@ -84,6 +84,7 @@ dialog.Roster = Dialogs.CreateDropdown(dialog, 200)
 Dialogs.Place(dialog.Roster, dialog, ROSTER_Y)
 dialog.Roster:SetDefaultText(L["No roster chosen"])
 dialog.Roster:SetupMenu(function(_, root)
+    if not ns.data then return end
     local guild = Current.Guild()
     for _, id in ipairs(ns.Rosters.List(guild)) do
         root:CreateRadio(guild.rosters[id].name, function() return state.roster == id end, function()
@@ -194,6 +195,7 @@ dialog.FromGroup = Dialogs.CreateDropdown(dialog, 150)
 dialog.FromGroup:SetPoint("LEFT", nameInput, "RIGHT", 10, 0)
 dialog.FromGroup:SetDefaultText(L["From the group"])
 dialog.FromGroup:SetupMenu(function(_, root)
+    if not ns.data then return end
     for _, player in ipairs(candidates(Current.Guild())) do
         if player.member then
             root:CreateButton(Lists.ClassColoredName(player.name, player.class), function()

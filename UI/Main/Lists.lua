@@ -82,6 +82,7 @@ function Lists.CreateRosterDropdown(panel, chosen, choose)
     dropdown:SetPoint("LEFT", label, "RIGHT", 8, 0)
     dropdown:SetDefaultText(L["No roster chosen"])
     dropdown:SetupMenu(function(_, root)
+        if not ns.data then return end
         local guild, current = Current.Guild(), chosen()
         for _, id in ipairs(ns.Rosters.List(guild, true)) do
             local roster = guild.rosters[id]

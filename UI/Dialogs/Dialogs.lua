@@ -522,6 +522,8 @@ function Dialogs.CreatePlayerChoice(dialog, applyY, addY, nameY, wholeRosterLabe
     choice.ApplyTo = Dialogs.CreateDropdown(dialog, 220)
     Dialogs.Place(choice.ApplyTo, dialog, applyY)
     choice.ApplyTo:SetupMenu(function(_, root)
+        -- SetupMenu builds the menu at once, before ADDON_LOADED; opening it builds it again.
+        if not ns.data then return end
         root:CreateRadio(L["Chosen players"], function() return not choice.wholeRoster end, function()
             choice.wholeRoster = false
             dialog:Refresh()
@@ -538,6 +540,7 @@ function Dialogs.CreatePlayerChoice(dialog, applyY, addY, nameY, wholeRosterLabe
     choice.FromGroup:SetDefaultText(L["From the group"])
     -- The group's players who are the roster's.
     choice.FromGroup:SetupMenu(function(_, root)
+        if not ns.data then return end
         local guild = ns.Current.Guild()
         local inRoster, players = {}, choice:RosterPlayerSet()
         for _, member in ipairs(ns.Current.GroupMembers()) do

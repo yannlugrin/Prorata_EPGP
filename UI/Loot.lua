@@ -143,6 +143,7 @@ window.Roster = Dialogs.CreateDropdown(window, Dialogs.SIDE + LEFT_WIDTH - Dialo
 Dialogs.Place(window.Roster, window, TOP_Y)
 window.Roster:SetDefaultText(L["No roster chosen"])
 window.Roster:SetupMenu(function(_, root)
+    if not ns.data then return end
     local guild = Current.Guild()
     for _, id in ipairs(ns.Rosters.List(guild)) do
         root:CreateRadio(guild.rosters[id].name, function() return roster == id end, function()
@@ -339,6 +340,7 @@ window.Clear = Dialogs.CreateDropdown(window, 90)
 window.Clear:SetPoint("RIGHT", window, "TOPLEFT", Dialogs.SIDE + LEFT_WIDTH, LIST_TOP)
 window.Clear:SetDefaultText(L["Clear"])
 window.Clear:SetupMenu(function(_, root)
+    if not ns.data then return end
     local guild = Current.Guild()
     local awarded = 0
     for _, item in ipairs(items) do
@@ -1188,6 +1190,7 @@ end)
 
 -- Disenchant and bank to their players, chosen the first time; or the item to another player of the group.
 window.Others:SetupMenu(function(_, root)
+    if not ns.data then return end
     local guild = Current.Guild()
     if not selected or awardOf(guild, selected) or not roster then return end
     local members = Current.GroupMembers()
