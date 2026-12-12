@@ -13,6 +13,7 @@ L["%d players, %d got the session EP."] = true
 L["%d players. Click a player to take them off the list."] = true
 L["%d s"] = true
 L["%d. %s: EP %s, GP %s, priority %s"] = true
+L["%s (already counted for %s)"] = true
 L["%s (archived)"] = true
 L["%s (undone)"] = true
 L["%s added to %s."] = true

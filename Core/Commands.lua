@@ -597,12 +597,22 @@ local function log()
         ns.Print(L["The ledger of this roster is empty."])
         return
     end
-    local reverted = ns.Ledger.RevertedSet(guild, roster)
+    local skipped = ns.Ledger.Skipped(guild, roster, ids)
     for i = #ids, math.max(1, #ids - 9), -1 do
         local entry = guild.entries[ids[i]]
         local line = ("%s %s: %s"):format(when(entry.time), ns.Characters.Name(guild, entry.author), describe(guild, entry))
         if entry.note then line = ("%s (%s)"):format(line, entry.note) end
-        ns.Print(reverted[ids[i]] and L["%s (undone)"]:format(line) or line)
+        local skip = skipped[ids[i]]
+        if skip == true then
+            line = L["%s (undone)"]:format(line)
+        elseif skip then
+            -- Given once per player: an earlier entry already counted it for them.
+            local players = {}
+            for guid in pairs(skip) do players[#players + 1] = guid end
+            table.sort(players)
+            line = L["%s (already counted for %s)"]:format(line, names(guild, players))
+        end
+        ns.Print(line)
     end
 end
 

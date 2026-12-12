@@ -230,7 +230,8 @@ function Rosters.AddMember(guild, id, guid, now, author)
     roster.members[guid] = { active = true, at = now, by = author }
     ns.Ledger.RecordChange(guild, id, "add", now, author, { players = { guid } })
     if roster.settings.startingEP > 0 and not ns.Ledger.HasStartingEP(guild, id, guid) then
-        ns.Ledger.AwardEP(guild, id, { guid }, roster.settings.startingEP, "starting", now, author)
+        -- Given once per player, even if two officers add them before sharing their entries.
+        ns.Ledger.AwardEP(guild, id, { guid }, roster.settings.startingEP, "starting", now, author, { unique = "starting" })
     end
     return true
 end

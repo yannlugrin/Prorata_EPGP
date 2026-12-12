@@ -35,6 +35,8 @@ ns.Ledger = Ledger
 ---@field old any? a renamed roster's or a setting's value before
 ---@field new any? its value after
 ---@field note string? the author's words
+---@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>",
+---"drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
 
 ---@param value any
 ---@return boolean
@@ -210,6 +212,42 @@ function Ledger.RevertedSet(guild, roster)
         if entry.kind == "revert" and entry.roster == roster then reverted[entry.target] = true end
     end
     return reverted
+end
+
+---What doesn't count in the roster's replay, by entry ID: true for a reverted entry; for an entry with a uniqueness
+---key, the set of its players an earlier entry with that key, not reverted, already counted for.
+---@param guild Prorata.Guild
+---@param roster string
+---@param ids string[]? the roster's entries in replay order, when already sorted
+---@return table<string, true|table<string, true>>
+function Ledger.Skipped(guild, roster, ids)
+    local skipped, seen = Ledger.RevertedSet(guild, roster), {}
+    for _, id in ipairs(ids or Ledger.Entries(guild, roster)) do
+        local entry = guild.entries[id]
+        if entry.unique and entry.players and not skipped[id] then
+            for _, guid in ipairs(entry.players) do
+                local key = entry.unique .. " " .. guid
+                if seen[key] then
+                    local players = skipped[id] or {}
+                    players[guid] = true
+                    skipped[id] = players
+                else
+                    seen[key] = true
+                end
+            end
+        end
+    end
+    return skipped
+end
+
+---Whether the entry counts for the player, given Ledger.Skipped.
+---@param skipped table<string, true|table<string, true>>
+---@param id string
+---@param guid string
+---@return boolean
+function Ledger.Counts(skipped, id, guid)
+    local s = skipped[id]
+    return s == nil or (s ~= true and not s[guid])
 end
 
 ---Reverts an entry: the standings are replayed without it. A revert can't be reverted.

@@ -20,7 +20,8 @@ ns.Standings = Standings
 ---@field attending boolean in one of the roster's open sessions
 ---@field belowMinEP boolean
 
----Each player's EP and GP in the roster, replaying its ledger in order and skipping the reverted entries.
+---Each player's EP and GP in the roster, replaying its ledger in order: the reverted entries skipped, and an entry with
+---a uniqueness key counted once per player.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@return table<string, Prorata.Balance> by GUID
@@ -34,19 +35,24 @@ function Standings.Balances(guild, roster)
         end
         return b
     end
-    local reverted = ns.Ledger.RevertedSet(guild, roster)
-    for _, id in ipairs(ns.Ledger.Entries(guild, roster)) do
+    local ids = ns.Ledger.Entries(guild, roster)
+    local skipped, counts = ns.Ledger.Skipped(guild, roster, ids), ns.Ledger.Counts
+    for _, id in ipairs(ids) do
         local entry = guild.entries[id]
-        if not reverted[id] then
+        if skipped[id] ~= true then
             if entry.kind == "ep" then
                 for _, guid in ipairs(entry.players) do
-                    local b = balance(guid)
-                    b.ep = b.ep + entry.amount
+                    if counts(skipped, id, guid) then
+                        local b = balance(guid)
+                        b.ep = b.ep + entry.amount
+                    end
                 end
             elseif entry.kind == "gp" then
                 for _, guid in ipairs(entry.players) do
-                    local b = balance(guid)
-                    b.gp = b.gp + entry.amount
+                    if counts(skipped, id, guid) then
+                        local b = balance(guid)
+                        b.gp = b.gp + entry.amount
+                    end
                 end
             elseif entry.kind == "decay" then
                 local factor = 1 - entry.percent / 100

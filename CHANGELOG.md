@@ -18,6 +18,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - Master loot: the loot window takes the items of the group's loot threshold, those master loot holds; an item taken from a body's loot is given to its winner (or the disenchanter, or the bank) as it's awarded, or once that body's loot is open again; until then, the list shows it "to give".
 - In the loot window, the GP typed for an item without a price can be kept as its price (*Keep the GP typed as its price*, ticked by default), as `/prorata item` does.
 - Greed is always at the item's normal price, whatever the use: in the loot window, the award window and `/prorata award`.
+- The starting EP, a session's EP and start bonus, and a loot window award count once per player, even if written twice (two officers before their ledgers are shared); the ledger marks the extra one "already counted for".
 - GP prices on item tooltips, from epgpweb's formula with the guild's settings (base 48.3, doubling every 26 item levels), and the price for a hunter, a tank or an off-hand where it differs.
 
 ## [0.1.0-beta.1] - 2026-12-11

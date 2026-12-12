@@ -192,6 +192,61 @@ do
     check(near(ns.Standings.Balances(guild, main)[P1].ep, 30), "a reverted starting EP is given again")
 end
 
+-- Given once per player: uniqueness keys ---------------------------------------------------------
+
+do
+    local guild, main = fresh({ startingEP = 30 })
+    ns.Rosters.AddMember(guild, main, P1, T0, OFFICER)
+    -- Another officer added them too before the entries were shared: a second starting EP, later.
+    local second = ns.Ledger.AwardEP(guild, main, { P1 }, 50, "starting", T0 + 5, OTHER, { unique = "starting" })
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 30), "a second starting EP doesn't count: the first does")
+    local skipped = ns.Ledger.Skipped(guild, main)
+    check(not ns.Ledger.Counts(skipped, second, P1), "the second starting EP is skipped for the player")
+    -- One written earlier, received later: it takes the first place.
+    ns.Ledger.AwardEP(guild, main, { P1 }, 20, "starting", T0 - 5, OTHER, { unique = "starting" })
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 20), "the earliest starting EP counts, whatever the order received")
+    -- Reverting the one that counts lets the next one count.
+    local first
+    for _, id in ipairs(ns.Ledger.Entries(guild, main)) do
+        if guild.entries[id].amount == 20 then first = id end
+    end
+    ns.Ledger.Revert(guild, first, T0 + 6, OTHER)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 30), "a reverted first starting EP lets the next one count")
+
+    -- Keys count per player: a duplicate session EP counts only for the players it hasn't counted for.
+    ns.Rosters.AddMember(guild, main, P2, T0, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P1 }, 100, "session", T0 + 10, OFFICER, { session = "S", unique = "session:S" })
+    local both = ns.Ledger.AwardEP(guild, main, { P1, P2 }, 100, "session", T0 + 11, OTHER, { session = "S", unique = "session:S" })
+    local balances = ns.Standings.Balances(guild, main)
+    check(near(balances[P1].ep, 130) and near(balances[P2].ep, 130), "a session's EP counts once per player")
+    skipped = ns.Ledger.Skipped(guild, main)
+    check(not ns.Ledger.Counts(skipped, both, P1) and ns.Ledger.Counts(skipped, both, P2),
+        "the duplicate is skipped for the player already counted only")
+    ns.Ledger.AwardEP(guild, main, { P1 }, 100, "session", T0 + 12, OFFICER, { session = "T", unique = "session:T" })
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 230), "another session's EP counts")
+    ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0 + 13, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0 + 14, OFFICER)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 250), "entries without a key all count")
+
+    -- A drop's award counts once.
+    ns.Ledger.Award(guild, main, P2, "[Sword]", "need", 40, T0 + 20, OFFICER, { unique = "drop:D" })
+    ns.Ledger.Award(guild, main, P2, "[Sword]", "need", 40, T0 + 21, OTHER, { unique = "drop:D" })
+    check(near(ns.Standings.Balances(guild, main)[P2].gp, 40), "a drop's award counts once")
+end
+
+do
+    -- Sessions write their keys, and a session's earned EP counts each player once.
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 10, startingEP = 0 })
+    local id = ns.Sessions.Start(guild, main, here(P1, P2), T0, OFFICER, 0, true)
+    local keys = {}
+    for _, entry in pairs(guild.entries) do
+        if entry.unique then keys[entry.unique] = (keys[entry.unique] or 0) + 1 end
+    end
+    check(keys["session:" .. tostring(id)] == 1 and keys["bonus:" .. tostring(id)] == 1, "a session's EP and bonus carry their keys")
+    ns.Ledger.AwardEP(guild, main, { P1 }, 100, "session", T0 + 1, OTHER, { session = id, unique = "session:" .. tostring(id) })
+    check(near(ns.Sessions.Earned(guild, id)[P1], 110), "a session's earned EP counts each player once")
+end
+
 -- Ledger and standings ---------------------------------------------------------------------------
 
 do

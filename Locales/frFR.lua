@@ -13,6 +13,7 @@ L["%d players, %d got the session EP."] = "%d joueurs, %d ont reçu les EP de se
 L["%d players. Click a player to take them off the list."] = "%d joueurs. Cliquez sur un joueur pour le retirer de la liste."
 L["%d s"] = "%d s"
 L["%d. %s: EP %s, GP %s, priority %s"] = "%d. %s : EP %s, GP %s, priorité %s"
+L["%s (already counted for %s)"] = "%s (déjà compté pour %s)"
 L["%s (archived)"] = "%s (archivé)"
 L["%s (undone)"] = "%s (annulé)"
 L["%s added to %s."] = "%s ajouté à %s."

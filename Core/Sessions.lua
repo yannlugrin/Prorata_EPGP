@@ -104,13 +104,15 @@ local function reward(guild, id, players, bonus, now, author)
     if #players == 0 then return end
     local session = guild.sessions[id]
     local sessionEP, startBonusEP = Sessions.Amounts(guild, id)
-    local fields = { session = id }
     for _, guid in ipairs(players) do session.rewarded[guid] = true end
+    -- Given once per player and session, even if written twice.
     if sessionEP > 0 then
-        ns.Ledger.AwardEP(guild, session.roster, players, sessionEP, "session", now, author, fields)
+        ns.Ledger.AwardEP(guild, session.roster, players, sessionEP, "session", now, author,
+            { session = id, unique = "session:" .. id })
     end
     if bonus and startBonusEP > 0 then
-        ns.Ledger.AwardEP(guild, session.roster, players, startBonusEP, "bonus", now, author, fields)
+        ns.Ledger.AwardEP(guild, session.roster, players, startBonusEP, "bonus", now, author,
+            { session = id, unique = "bonus:" .. id })
     end
 end
 
@@ -252,17 +254,19 @@ function Sessions.End(guild, id, now)
     return true
 end
 
----The EP each player got from the session, the reverted entries left out.
+---The EP each player got from the session, as the standings count it.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@return table<string, number> by GUID
 function Sessions.Earned(guild, id)
     local session = guild.sessions[id]
-    local reverted = ns.Ledger.RevertedSet(guild, session.roster)
+    local skipped = ns.Ledger.Skipped(guild, session.roster)
     local earned = {}
     for entryId, entry in pairs(guild.entries) do
-        if entry.session == id and entry.kind == "ep" and not reverted[entryId] then
-            for _, guid in ipairs(entry.players) do earned[guid] = (earned[guid] or 0) + entry.amount end
+        if entry.session == id and entry.kind == "ep" then
+            for _, guid in ipairs(entry.players) do
+                if ns.Ledger.Counts(skipped, entryId, guid) then earned[guid] = (earned[guid] or 0) + entry.amount end
+            end
         end
     end
     return earned

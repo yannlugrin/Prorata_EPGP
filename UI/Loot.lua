@@ -43,6 +43,7 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@class Prorata.LootItem
 ---@field link string
 ---@field key string where it came from, so that looting the same body again doesn't add it twice
+---@field drop string its own ID, so that its award counts once even if written twice
 ---@field candidates Prorata.Candidate[]
 ---@field entry string? its award in the ledger
 ---@field id string? its name in the messages, once sent to the group
@@ -193,7 +194,8 @@ local function addItem(link, key, source, slot)
     for _, item in ipairs(items) do
         if item.key == key then return false end
     end
-    local item = { link = link, key = key, candidates = {}, source = source, slot = slot }
+    local item = { link = link, key = key, candidates = {}, source = source, slot = slot,
+        drop = ns.Ids.New(Current.Player(), Current.Now()) }
     items[#items + 1] = item
     if not selected or awardOf(Current.Guild(), selected) then selected, chosen, award.edited = item, nil, false end
     return true
@@ -1058,7 +1060,8 @@ local function awardItem(guid, outcome, amount, use)
     if not item or not roster then return end
     local candidate = candidateOf(item, guid)
     local id = ns.Ledger.Award(guild, roster, guid, item.link, outcome, amount, Current.Now(), Current.Player(),
-        { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll })
+        { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll,
+            unique = "drop:" .. item.drop })
     if not id then return end
     item.entry = id
     withdraw(item)
