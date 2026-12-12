@@ -2,14 +2,15 @@ local _, ns = ...
 ---@cast ns Prorata.Namespace
 
 -- Items' GP prices, from epgpweb's formula (http://www.epgpweb.com/help/gearpoints):
--- GP = base × 2^(ilvl / ilvl step + quality offset) × slot modifier, rounded down to the guild's decimals; the quality
+-- GP = base × 2^(ilvl / ilvl step + quality offset) × slot modifier, rounded down to the ruleset's decimals; the quality
 -- offset is epgpweb's rarity − 4 by default.
--- One price list for the whole guild, shared by its rosters. The formula only: it never calls the game.
+-- The settings and the prices set by hand are a ruleset's, shared by the rosters that use it. The formula only: it never
+-- calls the game.
 ---@class Prorata.Prices
 local Prices = {}
 ns.Prices = Prices
 
----The guild's price settings; a value not set takes its default.
+---A ruleset's price settings; a value not set takes its default.
 ---@class Prorata.PriceSettings
 ---@field base number the price of an epic of slot modifier 1 at item level 0; epgpweb's 0.483 × 100
 ---@field ilvlStep number the item levels that double a price
@@ -111,10 +112,10 @@ end
 ---@field at number
 ---@field by string GUID
 
----The guild's price settings, the defaults filling what isn't set.
----@param guild Prorata.Guild
+---The ruleset's price settings, the defaults filling what isn't set.
+---@param ruleset Prorata.Ruleset
 ---@return Prorata.PriceSettings
-function Prices.Settings(guild)
+function Prices.Settings(ruleset)
     local settings = {}
     for key, value in pairs(Prices.DEFAULTS) do
         if GROUPS[key] then
@@ -124,7 +125,7 @@ function Prices.Settings(guild)
             settings[key] = value
         end
     end
-    for key, set in pairs(guild.priceSettings or {}) do
+    for key, set in pairs(ruleset.priceSettings or {}) do
         if type(set) == "table" and set.value ~= nil and Prices.Default(key) ~= nil then
             local group, name = key:match("^(%a+)%.(%a+)$")
             if group then settings[group][name] = set.value else settings[key] = set.value end
@@ -145,14 +146,14 @@ local LIMITS = {
 }
 
 ---Changes a price setting, or puts it back to its default without a value.
----@param guild Prorata.Guild
+---@param ruleset Prorata.Ruleset
 ---@param key string "base", "decimals", "mods.twoHand", "offsets.rare", "uses.tank"...
 ---@param value any
 ---@param now number
 ---@param author string
 ---@return boolean ok
 ---@return "setting"|"value"? error
-function Prices.SetSetting(guild, key, value, now, author)
+function Prices.SetSetting(ruleset, key, value, now, author)
     local default = Prices.Default(key)
     if default == nil then return false, "setting" end
     if value ~= nil then
@@ -166,22 +167,22 @@ function Prices.SetSetting(guild, key, value, now, author)
         end
         if value == default then value = nil end
     end
-    guild.priceSettings = guild.priceSettings or {}
-    guild.priceSettings[key] = { value = value, at = now, by = author }
+    ruleset.priceSettings = ruleset.priceSettings or {}
+    ruleset.priceSettings[key] = { value = value, at = now, by = author }
     return true
 end
 
 ---Every price setting back to its default.
----@param guild Prorata.Guild
+---@param ruleset Prorata.Ruleset
 ---@param now number
 ---@param author string
-function Prices.ResetSettings(guild, now, author)
-    for key, set in pairs(guild.priceSettings or {}) do
-        if type(set) == "table" and set.value ~= nil then Prices.SetSetting(guild, key, nil, now, author) end
+function Prices.ResetSettings(ruleset, now, author)
+    for key, set in pairs(ruleset.priceSettings or {}) do
+        if type(set) == "table" and set.value ~= nil then Prices.SetSetting(ruleset, key, nil, now, author) end
     end
 end
 
----A value rounded to the guild's decimals: to the nearest, or down.
+---A value rounded to the ruleset's decimals: to the nearest, or down.
 ---@param settings Prorata.PriceSettings
 ---@param value number
 ---@param down boolean?
@@ -304,28 +305,28 @@ end
 ---@field by string GUID
 
 ---The price set for the item, if any.
----@param guild Prorata.Guild
+---@param ruleset Prorata.Ruleset
 ---@param itemID number
 ---@return number? gp
 ---@return Prorata.ItemPrice? set when and by whom
-function Prices.ItemPrice(guild, itemID)
-    local set = guild.itemPrices and guild.itemPrices[itemID]
+function Prices.ItemPrice(ruleset, itemID)
+    local set = ruleset.itemPrices and ruleset.itemPrices[itemID]
     if set and set.gp then return set.gp, set end
 end
 
 ---Sets an item's price, or puts it back to the formula without one.
----@param guild Prorata.Guild
+---@param ruleset Prorata.Ruleset
 ---@param itemID number
 ---@param gp number? at least 0
 ---@param now number
 ---@param author string
 ---@return boolean ok
 ---@return "item"|"amount"? error
-function Prices.SetItemPrice(guild, itemID, gp, now, author)
+function Prices.SetItemPrice(ruleset, itemID, gp, now, author)
     if type(itemID) ~= "number" then return false, "item" end
     if gp ~= nil and (type(gp) ~= "number" or gp ~= gp or gp < 0 or gp == math.huge) then return false, "amount" end
-    guild.itemPrices = guild.itemPrices or {}
-    guild.itemPrices[itemID] = { gp = gp, at = now, by = author }
+    ruleset.itemPrices = ruleset.itemPrices or {}
+    ruleset.itemPrices[itemID] = { gp = gp, at = now, by = author }
     return true
 end
 

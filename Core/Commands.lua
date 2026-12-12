@@ -102,6 +102,9 @@ local function describe(guild, entry)
         if entry.change == "create" then return L["Roster created: %s"]:format(entry.new) end
         if entry.change == "rename" then return L["Roster renamed from %s to %s"]:format(entry.old, entry.new) end
         if entry.change == "setting" then return L["Setting %s: %s to %s"]:format(entry.key, entry.old, entry.new) end
+        if entry.change == "ruleset" then
+            return L["Ruleset: %s to %s"]:format(Current.RulesetName(guild, entry.old), Current.RulesetName(guild, entry.new))
+        end
         if entry.change == "add" then return L["Member added: %s"]:format(names(guild, entry.players)) end
         if entry.change == "remove" then return L["Member removed: %s"]:format(names(guild, entry.players)) end
         return entry.change == "archive" and L["Roster archived"] or L["Roster brought back"]
@@ -183,6 +186,11 @@ local function listRosters(includeArchived)
             parts[#parts + 1] = ("%s %s"):format(key, settings[key])
         end
         ns.Print(L["Settings: %s"]:format(table.concat(parts, ", ")))
+        -- The ruleset, once there is a choice.
+        if #ns.Rulesets.List(guild) > 1 then
+            local _, ruleset = ns.Rulesets.OfRoster(guild, chosen)
+            ns.Print(L["Ruleset: %s"]:format(Current.RulesetName(guild, ruleset)))
+        end
     end
 end
 
@@ -284,6 +292,31 @@ rosterCommands.set = function(rest)
     end
     local ok = ns.Rosters.SetSetting(guild, roster, key, tonumber(value), Current.Now(), Current.Player())
     ns.Print(ok and L["%s set to %s."]:format(key, value) or L["Not a valid value for %s."]:format(key))
+end
+
+---/prorata roster ruleset <name>: the chosen roster uses that ruleset; without a name, lists the rulesets.
+rosterCommands.ruleset = function(rest)
+    local guild = Current.Guild()
+    if rest == "" then
+        local _, used = ns.Rulesets.OfRoster(guild, Current.Roster())
+        for _, id in ipairs(ns.Rulesets.List(guild)) do
+            local name = Current.RulesetName(guild, id)
+            ns.Print(id == used and Current.Roster() and L["%s (active)"]:format(name) or name)
+        end
+        return
+    end
+    if not permitted("rosters") then return end
+    local roster
+    guild, roster = activeRoster()
+    if not roster then return end
+    local id = ns.Rulesets.FindByName(guild, rest, L["Default"])
+    if not id then
+        ns.Print(L["No ruleset named %s: /prorata roster ruleset lists them."]:format(rest))
+        return
+    end
+    ns.Rosters.SetRuleset(guild, roster, id, Current.Now(), Current.Player())
+    ns.Print(L["%s uses the ruleset %s."]:format(guild.rosters[roster].name, Current.RulesetName(guild, id)))
+    ns.Changed()
 end
 
 ---Adds the player named, the target without a name, or the whole group with "raid".
@@ -466,9 +499,10 @@ local function chargeGP(rest)
 end
 
 ---/prorata item <item link> [GP|reset]: the item's price; with a whole number, sets it in place of the formula's;
----reset puts the formula's back.
+---reset puts the formula's back. In the ruleset of your open session's roster, else of the chosen roster.
 local function itemPrice(rest)
     local guild = Current.Guild()
+    local ruleset, rulesetId = Current.Ruleset(guild)
     local item = rest:match("|c.-|h|r") or rest:match("|H.-|h.-|h")
     local id = Current.ItemID(item)
     local after = item and rest:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$")
@@ -478,24 +512,27 @@ local function itemPrice(rest)
         return
     end
     if after ~= "" and not permitted("config") then return end
+    -- The messages name the item; with several rulesets, the one meant too.
+    local link = item
+    if #ns.Rulesets.List(guild) > 1 then item = ("%s (%s)"):format(item, Current.RulesetName(guild, rulesetId)) end
     if value then
-        ns.Prices.SetItemPrice(guild, id, value, Current.Now(), Current.Player())
+        ns.Prices.SetItemPrice(ruleset, id, value, Current.Now(), Current.Player())
         ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item, value))
         return
     end
     if after ~= "" then
-        ns.Prices.SetItemPrice(guild, id, nil, Current.Now(), Current.Player())
+        ns.Prices.SetItemPrice(ruleset, id, nil, Current.Now(), Current.Player())
         ns.Print(L["%s: back to the formula."]:format(item))
     end
-    local price = Current.Price(guild, item)
-    local _, record = ns.Prices.ItemPrice(guild, id)
+    local price = Current.Price(ruleset, link)
+    local _, record = ns.Prices.ItemPrice(ruleset, id)
     if record then
         ns.Print(L["%s: %s GP, set by %s on %s."]:format(item, price, ns.Characters.Name(guild, record.by),
             when(record.at)))
     elseif price then
-        ns.Print(L["%s: %s, set by the formula."]:format(item, Current.FormulaPriceText(guild, item)))
+        ns.Print(L["%s: %s, set by the formula."]:format(item, Current.FormulaPriceText(ruleset, link)))
     else
-        ns.Print(L["No price for %s: /prorata item %s <GP> sets one."]:format(item, item))
+        ns.Print(L["No price for %s: /prorata item %s <GP> sets one."]:format(item, link))
     end
 end
 
@@ -538,16 +575,17 @@ local function award(rest)
 
     local amount, use
     if outcome ~= "disenchant" and outcome ~= "bank" then
+        local ruleset = ns.Rulesets.OfRoster(guild, roster)
         local info = Current.Item(item)
-        use = info and Current.Use(guild, guid, info.slot, outcome)
-        local price, set = Current.Price(guild, item, use)
+        use = info and Current.Use(guild, ruleset, guid, info.slot, outcome)
+        local price, set = Current.Price(ruleset, item, use)
         if not price then
             ns.Print(L["No price for %s: /prorata item %s <GP> sets one."]:format(item, item))
             return
         end
         -- A price set by hand is the same whatever the use.
         if set then use = nil end
-        amount = ns.Prices.ForOutcome(ns.Prices.Settings(guild), price, outcome)
+        amount = ns.Prices.ForOutcome(ns.Prices.Settings(ruleset), price, outcome)
     end
     local opens = ns.Sessions.Open(guild, roster)
     local open = session or opens[#opens]
@@ -650,6 +688,7 @@ local function help()
         "/prorata roster archive [name] — " .. L["archive a roster, the chosen one without a name, or bring it back"],
         "/prorata roster delete [name] — " .. L["delete an archived roster, the chosen one without a name"],
         "/prorata roster set <setting> <number> — " .. L["change a setting of the chosen roster"],
+        "/prorata roster ruleset [name] — " .. L["the chosen roster uses that ruleset; without a name, the rulesets"],
         "/prorata roster add|remove [name] — " .. L["add or remove a player, the target without a name; add raid adds the group"],
         "/prorata start [nolimit] | end — " .. L["start a session with the group, or end yours; nolimit gives the session EP to players already rewarded today"],
         "/prorata reward [name] — " .. L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"],

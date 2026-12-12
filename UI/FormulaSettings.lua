@@ -5,20 +5,40 @@ local L = ns.L
 local Dialogs = ns.Dialogs
 local Prices = ns.Prices
 
--- The GP formula's page in the game's options: the guild's price settings, changed by the ranks allowed to change the
--- GP prices, read-only for the others. Each value is saved when its field is left.
+-- The GP formula's page in the game's options: a ruleset's price settings, changed by the ranks allowed to change the
+-- GP prices, read-only for the others; the rulesets made, renamed, deleted. Each value is saved when its field is left.
 
 local page = ns.SettingsPanel.FormulaFrame
 
--- Where things go, below the page's top: the game's own pages' header, then lines of ROW.
-local LEFT, TITLE_Y, DIVIDER_Y = 7, -22, -50
-local ROW = 24
-local SECTION_GAP = 8
+-- The header, as the game's own pages have it, with the ruleset's line and the item test under the title; then the
+-- body, which scrolls, in lines of ROW, a gap before each section.
+local LEFT, TITLE_Y = 7, -22
+local RULESET_Y, TEST_Y, DIVIDER_Y = -68, -100, -122
+local ROW = 28
+local GAP = 20 / ROW
+local BODY_WIDTH = 630
 local NUMBER_WIDTH, NUMBER_LETTERS = 56, 9
 -- Two columns: a label, then its field.
-local COLUMNS = { { label = 16, field = 262 }, { label = 340, field = 572 } }
+local COLUMNS = { { label = 16, field = 262 }, { label = 340, field = 560 } }
 
-local function y(row) return DIVIDER_Y - 16 - row * ROW end
+---A line's middle, below the body's top.
+---@param row number
+---@return number
+local function y(row) return -16 - row * ROW end
+
+---@type string? the ID of the ruleset the page shows and changes; the current roster's when first shown
+local shownId
+
+---The ruleset the page shows: the default one once the one shown is gone.
+---@return Prorata.Ruleset
+local function shownRuleset()
+    local ruleset, id = ns.Rulesets.Get(ns.Current.Guild(), shownId)
+    shownId = id
+    return ruleset
+end
+
+-- Refreshes the whole page; set at the end.
+local refresh
 
 -- Header ---------------------------------------------------------------------------------------------------------
 
@@ -35,9 +55,11 @@ page.DefaultsButton:SetSize(96, 22)
 page.DefaultsButton:SetPoint("TOPRIGHT", -36, -16)
 page.DefaultsButton:SetText(L["Defaults"])
 page.DefaultsButton:SetScript("OnClick", function()
-    StaticPopup_ShowGenericConfirmation(L["Put the whole GP formula back to its defaults, for the whole guild?"], function()
+    local name = ns.Current.RulesetName(ns.Current.Guild(), shownId)
+    StaticPopup_ShowGenericConfirmation((L["Put the GP formula of the ruleset %s back to its defaults?"]:format(name)
+        :gsub("%%", "%%%%")), function()
         if not ns.Current.Can("config") then return end
-        Prices.ResetSettings(ns.Current.Guild(), ns.Current.Now(), ns.Current.Player())
+        Prices.ResetSettings(shownRuleset(), ns.Current.Now(), ns.Current.Player())
         ns.Changed()
     end)
 end)
@@ -46,6 +68,19 @@ end)
 page.ReadOnly = page:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
 page.ReadOnly:SetPoint("TOPRIGHT", -36, -22)
 page.ReadOnly:SetText(L["Read-only: your guild rank can't change the GP prices."])
+
+-- The body: it scrolls, its bar shown only when needed ------------------------------------------------------------
+
+page.ScrollBox = CreateFrame("Frame", nil, page, "WowScrollBox")
+page.ScrollBox:SetPoint("TOPLEFT", 0, DIVIDER_Y - 6)
+page.ScrollBox:SetPoint("BOTTOMRIGHT", -24, 0)
+page.ScrollBar = CreateFrame("EventFrame", nil, page, "MinimalScrollBar")
+page.ScrollBar:SetPoint("TOPLEFT", page.ScrollBox, "TOPRIGHT", 6, 0)
+page.ScrollBar:SetPoint("BOTTOMLEFT", page.ScrollBox, "BOTTOMRIGHT", 6, 0)
+-- What scrolls: its height set once everything is on it.
+local body = CreateFrame("Frame", nil, page.ScrollBox)
+body.scrollable = true
+body:SetWidth(BODY_WIDTH)
 
 -- Fields ---------------------------------------------------------------------------------------------------------
 
@@ -75,8 +110,8 @@ end
 ---@param text string
 ---@param row number
 local function addSection(text, row)
-    local header = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge")
-    header:SetPoint("LEFT", page, "TOPLEFT", LEFT, y(row))
+    local header = body:CreateFontString(nil, "ARTWORK", "GameFontHighlightLarge")
+    header:SetPoint("LEFT", body, "TOPLEFT", LEFT, y(row))
     header:SetText(text)
     return header
 end
@@ -87,8 +122,8 @@ end
 ---@param row number
 ---@return FontString
 local function addLabel(text, x, row)
-    local label = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
-    label:SetPoint("LEFT", page, "TOPLEFT", x, y(row))
+    local label = body:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    label:SetPoint("LEFT", body, "TOPLEFT", x, y(row))
     label:SetText(text)
     return label
 end
@@ -107,13 +142,13 @@ local LABEL_GAP = 10
 ---@return EditBox
 local function addNumber(key, text, tooltip, labelX, fieldX, row, suffix)
     local label = addLabel(text, labelX, row)
-    local input = Dialogs.CreateInput(page, NUMBER_WIDTH, NUMBER_LETTERS)
+    local input = Dialogs.CreateInput(body, NUMBER_WIDTH, NUMBER_LETTERS)
     input:SetJustifyH("RIGHT")
     -- The game's field draws its border left of its frame; a skinned one on it.
     local function place(inset)
         input:ClearAllPoints()
         if fieldX then
-            input:SetPoint("LEFT", page, "TOPLEFT", fieldX + inset, y(row))
+            input:SetPoint("LEFT", body, "TOPLEFT", fieldX + inset, y(row))
         else
             input:SetPoint("LEFT", label, "RIGHT", LABEL_GAP + inset, 0)
         end
@@ -121,14 +156,14 @@ local function addNumber(key, text, tooltip, labelX, fieldX, row, suffix)
     place(6)
     ns.Skin.Apply(function() place(0) end)
     if suffix then
-        local after = page:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+        local after = body:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
         after:SetPoint("LEFT", input, "RIGHT", 4, 0)
         after:SetText(suffix)
     end
     addTooltip(input, text, tooltip)
 
     local function show()
-        local value = Prices.Settings(ns.Current.Guild())
+        local value = Prices.Settings(shownRuleset())
         for part in key:gmatch("[^.]+") do value = value[part] end
         input:SetText(showNumber(value))
         input:SetCursorPosition(0)
@@ -137,7 +172,7 @@ local function addNumber(key, text, tooltip, labelX, fieldX, row, suffix)
         if not ns.data or not ns.Current.Can("config") then return show() end
         -- A decimal comma too, as French writes it.
         local value = tonumber((input:GetText():gsub(",", "."):match("^%s*(.-)%s*$")))
-        local ok = value ~= nil and Prices.SetSetting(ns.Current.Guild(), key, value, ns.Current.Now(),
+        local ok = value ~= nil and Prices.SetSetting(shownRuleset(), key, value, ns.Current.Now(),
             ns.Current.Player())
         if not ok then
             ns.Print(L["%s: not a valid value."]:format(text))
@@ -171,9 +206,155 @@ local function addNumber(key, text, tooltip, labelX, fieldX, row, suffix)
     return input
 end
 
--- First, an item's price with these settings ----------------------------------------------------------------------
+-- The rulesets: the one shown, a new one, its name, its deletion -------------------------------------------------
 
-local previewLabel = addLabel(L["Test an item's GP price"], LEFT, 0)
+---A label of the header, under the title.
+---@param text string
+---@param offset number its middle, below the page's top
+---@return FontString
+local function addHeaderLabel(text, offset)
+    local label = page:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+    label:SetPoint("LEFT", page, "TOPLEFT", LEFT, offset)
+    label:SetText(text)
+    return label
+end
+
+local rulesetLabel = addHeaderLabel(L["Ruleset"], RULESET_Y)
+page.Ruleset = Dialogs.CreateDropdown(page, 180)
+page.Ruleset:SetPoint("LEFT", rulesetLabel, "RIGHT", LABEL_GAP, 0)
+page.Ruleset:SetupMenu(function(_, root)
+    if not ns.data then return end
+    local guild = ns.Current.Guild()
+    for _, id in ipairs(ns.Rulesets.List(guild)) do
+        local name = ns.Current.RulesetName(guild, id)
+        -- Renamed, the default one still says it is.
+        if id == ns.Rulesets.DEFAULT and name:lower() ~= L["Default"]:lower() then name = L["%s (default)"]:format(name) end
+        root:CreateRadio(name, function() return id == shownId end, function()
+            shownId = id
+            refresh()
+        end)
+    end
+end)
+
+---The rosters that use the ruleset shown, as text.
+---@return string
+local function usedByText()
+    local guild, names = ns.Current.Guild(), {}
+    for _, roster in ipairs(ns.Rulesets.UsedBy(guild, shownId)) do names[#names + 1] = guild.rosters[roster].name end
+    return #names > 0 and L["Used by: %s."]:format(table.concat(names, ", ")) or L["No roster uses it."]
+end
+
+page.Ruleset:HookScript("OnEnter", function(self)
+    if not ns.data then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L["Ruleset"], 1, 1, 1, 1, true)
+    GameTooltip:AddLine(L["Its GP formula and its prices set by hand, for the rosters that use it: /prorata roster ruleset <name> chooses a roster's."],
+        NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
+    GameTooltip:AddLine(usedByText(), HIGHLIGHT_FONT_COLOR.r, HIGHLIGHT_FONT_COLOR.g, HIGHLIGHT_FONT_COLOR.b, true)
+    GameTooltip:Show()
+end)
+page.Ruleset:HookScript("OnLeave", GameTooltip_Hide)
+
+local RULESET_ERRORS = {
+    name = L["A ruleset name has 1 to 40 characters."],
+    taken = L["Another ruleset already has this name."],
+}
+
+---Asks for a ruleset's name, then calls back with it.
+---@param text string the question, a %s for the name given
+---@param name string? the name given
+---@param accept string the button's text
+---@param callback fun(name: string)
+local function askName(text, name, accept, callback)
+    local data = { text = text, text_arg1 = name, acceptText = accept, maxLetters = 40, callback = callback }
+    StaticPopup_ShowCustomGenericInputBox(data)
+    -- The name to change, ready to type over.
+    local dialog = name and StaticPopup_FindVisible("GENERIC_INPUT_BOX", data)
+    if dialog then
+        dialog:GetEditBox():SetText(name)
+        dialog:GetEditBox():HighlightText()
+    end
+end
+
+---A small button of the game's look, its width from its text.
+local function smallButton(text, x)
+    local button = ns.Lists.CreateButton(page, text)
+    button:SetWidth(button:GetTextWidth() + 24)
+    button:SetPoint("LEFT", page.Ruleset, "RIGHT", x, 0)
+    return button
+end
+
+page.NewRuleset = smallButton(L["New"], 8)
+page.NewRuleset:SetScript("OnClick", function()
+    askName(L["The new ruleset's name, with the default formula:"], nil, L["Create"], function(name)
+        if not ns.Current.Can("config") then return end
+        local id, err = ns.Rulesets.Create(ns.Current.Guild(), name, L["Default"], ns.Current.Now(), ns.Current.Player())
+        if not id then
+            ns.Print(RULESET_ERRORS[err])
+            return
+        end
+        shownId = id
+        ns.Changed()
+    end)
+end)
+
+page.RenameRuleset = smallButton(L["Rename"], 0)
+page.RenameRuleset:SetPoint("LEFT", page.NewRuleset, "RIGHT", 4, 0)
+page.RenameRuleset:SetScript("OnClick", function()
+    local guild = ns.Current.Guild()
+    askName(L["The ruleset %s's new name:"], ns.Current.RulesetName(guild, shownId), L["Rename"], function(name)
+        if not ns.Current.Can("config") then return end
+        local ok, err = ns.Rulesets.Rename(guild, shownId, name, L["Default"], ns.Current.Now(), ns.Current.Player())
+        if not ok then ns.Print(RULESET_ERRORS[err] or L["No such ruleset."]) end
+        ns.Changed()
+    end)
+end)
+
+page.DeleteRuleset = smallButton(L["Delete"], 0)
+page.DeleteRuleset:SetPoint("LEFT", page.RenameRuleset, "RIGHT", 4, 0)
+-- Its tooltip says why it can't, greyed.
+page.DeleteRuleset:SetMotionScriptsWhileDisabled(true)
+page.DeleteRuleset:SetScript("OnClick", function()
+    local guild = ns.Current.Guild()
+    local id, name = shownId, ns.Current.RulesetName(guild, shownId)
+    StaticPopup_ShowGenericConfirmation((L["Delete the ruleset %s, with its formula and its prices set by hand? It can't be undone."]
+        :format(name):gsub("%%", "%%%%")), function()
+        if not ns.Current.Can("config") or not ns.Rulesets.Delete(guild, id, ns.Current.Now(), ns.Current.Player()) then
+            return
+        end
+        shownId = nil
+        ns.Changed()
+    end)
+end)
+page.DeleteRuleset:SetScript("OnEnter", function(self)
+    if not ns.data then return end
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L["Delete"], 1, 1, 1, 1, true)
+    local text = L["Deletes this ruleset, with its formula and its prices set by hand."]
+    if shownId == ns.Rulesets.DEFAULT then
+        text = L["The default ruleset can't be deleted."]
+    elseif #ns.Rulesets.UsedBy(ns.Current.Guild(), shownId) > 0 then
+        text = L["Give its rosters another ruleset first."] .. " " .. usedByText()
+    end
+    GameTooltip:AddLine(text, NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
+    GameTooltip:Show()
+end)
+page.DeleteRuleset:SetScript("OnLeave", GameTooltip_Hide)
+
+fields[#fields + 1] = {
+    Refresh = function(_, enabled)
+        page.Ruleset:GenerateMenu()
+        page.NewRuleset:SetShown(enabled)
+        page.RenameRuleset:SetShown(enabled)
+        page.DeleteRuleset:SetShown(enabled)
+        page.DeleteRuleset:SetEnabled(shownId ~= ns.Rulesets.DEFAULT
+            and #ns.Rulesets.UsedBy(ns.Current.Guild(), shownId) == 0)
+    end,
+}
+
+-- An item's price with the ruleset shown -------------------------------------------------------------------------
+
+local previewLabel = addHeaderLabel(L["Test an item's GP price"], TEST_Y)
 page.LinkInput = CreateFrame("EditBox", nil, page, "InputBoxInstructionsTemplate")
 page.LinkInput:SetSize(240, Dialogs.ROW_HEIGHT)
 -- The game's field draws its border left of its frame; a skinned one on it.
@@ -199,7 +380,7 @@ local function refreshPreview()
         page.Preview:SetText("")
         return
     end
-    local text = ns.Current.FormulaPriceText(ns.Current.Guild(), previewLink)
+    local text = ns.Current.FormulaPriceText(shownRuleset(), previewLink)
     page.Preview:SetText(text or L["No GP price for this item."])
 end
 
@@ -252,10 +433,10 @@ end
 
 -- The formula ----------------------------------------------------------------------------------------------------
 
-local formulaY = 1 + SECTION_GAP / ROW
+local formulaY = 0
 addSection(L["Formula"], formulaY)
-page.Formula = page:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-page.Formula:SetPoint("LEFT", page, "TOPLEFT", COLUMNS[1].label, y(formulaY + 1))
+page.Formula = body:CreateFontString(nil, "ARTWORK", "GameFontDisableSmall")
+page.Formula:SetPoint("LEFT", body, "TOPLEFT", COLUMNS[1].label, y(formulaY + 1))
 page.Formula:SetText(L["GP = base × 2^(item level ÷ item level step + quality offset) × slot multiplier"])
 
 addNumber("base", L["Base"], L["The price of an epic of multiplier 1 at item level 0."], COLUMNS[1].label, nil,
@@ -263,16 +444,16 @@ addNumber("base", L["Base"], L["The price of an epic of multiplier 1 at item lev
 addNumber("ilvlStep", L["Item level step"], L["The item levels that double a price."], 150, nil, formulaY + 2)
 
 local decimalsLabel = addLabel(L["GP decimals"], COLUMNS[2].label, formulaY + 2)
-page.Decimals = Dialogs.CreateDropdown(page, 70)
+page.Decimals = Dialogs.CreateDropdown(body, 70)
 page.Decimals:SetPoint("LEFT", decimalsLabel, "RIGHT", LABEL_GAP, 0)
 page.Decimals:SetupMenu(function(_, root)
     for decimals = 0, 2 do
         -- 0, 0.0, 0.00: how a price shows with them.
         root:CreateRadio(("%." .. decimals .. "f"):format(0), function()
-            return ns.data ~= nil and Prices.Settings(ns.Current.Guild()).decimals == decimals
+            return ns.data ~= nil and Prices.Settings(shownRuleset()).decimals == decimals
         end, function()
             if not ns.Current.Can("config") then return end
-            Prices.SetSetting(ns.Current.Guild(), "decimals", decimals, ns.Current.Now(), ns.Current.Player())
+            Prices.SetSetting(shownRuleset(), "decimals", decimals, ns.Current.Now(), ns.Current.Player())
             ns.Changed()
         end)
     end
@@ -288,9 +469,10 @@ fields[#fields + 1] = {
 
 -- Quality offsets ------------------------------------------------------------------------------------------------
 
-addSection(L["Quality offsets"], formulaY + 3 + SECTION_GAP / ROW)
+local offsetsY = formulaY + 3 + GAP
+addSection(L["Quality offsets"], offsetsY)
 do
-    local row = formulaY + 4 + SECTION_GAP / ROW
+    local row = offsetsY + 1
     -- Four on the line, one each 160 px.
     for quality = 2, 5 do
         local name = _G["ITEM_QUALITY" .. quality .. "_DESC"]
@@ -314,7 +496,7 @@ local SLOTS = {
     { "mods.ranged", L["Ranged weapons"], 2, 5 },
 }
 
-local slotsY = formulaY + 5 + 2 * SECTION_GAP / ROW
+local slotsY = offsetsY + 2 + GAP
 addSection(L["Slot multipliers"], slotsY)
 for _, slot in ipairs(SLOTS) do
     local column = COLUMNS[slot[3]]
@@ -324,7 +506,7 @@ end
 
 -- Multipliers by use ----------------------------------------------------------------------------------------------
 
-local usesY = slotsY + 6 + SECTION_GAP / ROW
+local usesY = slotsY + 6 + GAP
 addSection(L["Multipliers by use"], usesY)
 
 -- Three columns, one per use: its switch, then a multiplier per slot it changes, in place of the slot's. A use turned
@@ -349,13 +531,13 @@ local USES = {
 }
 for i, use in ipairs(USES) do
     local key, x = "uses." .. use[1], USE_COLUMNS[i]
-    local switch = Dialogs.CreateCheckbox(page, use[2], page, "TOPLEFT", x, y(usesY + 1))
+    local switch = Dialogs.CreateCheckbox(body, use[2], body, "TOPLEFT", x, y(usesY + 1))
     switch:SetScript("OnClick", function(self)
         if not ns.Current.Can("config") then
             self:SetChecked(not self:GetChecked())
             return
         end
-        Prices.SetSetting(ns.Current.Guild(), key, self:GetChecked() == true, ns.Current.Now(), ns.Current.Player())
+        Prices.SetSetting(shownRuleset(), key, self:GetChecked() == true, ns.Current.Now(), ns.Current.Player())
         ns.Changed()
     end)
     addTooltip(switch, use[2], use[3] .. "\n\n"
@@ -366,7 +548,7 @@ for i, use in ipairs(USES) do
     end
     fields[#fields + 1] = {
         Refresh = function(_, enabled)
-            local on = ns.data ~= nil and Prices.Settings(ns.Current.Guild()).uses[use[1]]
+            local on = ns.data ~= nil and Prices.Settings(shownRuleset()).uses[use[1]]
             switch:SetChecked(on)
             switch:SetEnabled(enabled)
             switch.Text:SetFontObject(enabled and "GameFontHighlight" or "GameFontDisable")
@@ -381,17 +563,29 @@ end
 
 -- Off-spec and greed ---------------------------------------------------------------------------------------------
 
-local outcomesY = usesY + 5 + SECTION_GAP / ROW
+local outcomesY = usesY + 5 + GAP
 addSection(L["Off-spec and greed"], outcomesY)
 addNumber("offSpecPercent", L["Off-spec costs"], L["The share of the price an off-spec win costs."],
     COLUMNS[1].label, COLUMNS[1].field, outcomesY + 1, "%")
+-- Greed under off-spec.
 addNumber("greedPercent", L["Greed costs"], L["The share of the price a greed win costs."],
-    COLUMNS[2].label, COLUMNS[2].field, outcomesY + 1, "%")
+    COLUMNS[1].label, COLUMNS[1].field, outcomesY + 2, "%")
+
+-- The body's height, down to its last line; then it scrolls.
+body:SetHeight(-y(outcomesY + 2) + ROW)
+local view = CreateScrollBoxLinearView()
+-- A line per notch of the wheel.
+view:SetPanExtent(ROW)
+ScrollUtil.InitScrollBoxWithScrollBar(page.ScrollBox, page.ScrollBar, view)
+ScrollUtil.AddManagedScrollBarVisibilityBehavior(page.ScrollBox, page.ScrollBar)
+ns.Skin.Apply(function(S) S.ScrollBar(page.ScrollBar) end)
 
 -- Refresh --------------------------------------------------------------------------------------------------------
 
-local function refresh()
+refresh = function()
     if not ns.data then return end
+    -- The one shown, the default one once it is gone.
+    shownRuleset()
     local enabled = ns.Current.Can("config")
     page.DefaultsButton:SetShown(enabled)
     page.ReadOnly:SetShown(not enabled)
@@ -399,7 +593,12 @@ local function refresh()
     refreshPreview()
 end
 
-page:SetScript("OnShow", refresh)
+page:SetScript("OnShow", function()
+    if not ns.data then return end
+    -- First shown: the ruleset of your session's roster, else of the chosen roster.
+    if not shownId then shownId = select(2, ns.Current.Ruleset(ns.Current.Guild())) end
+    refresh()
+end)
 ns.OnChange(function()
     if page:IsVisible() then refresh() end
 end)

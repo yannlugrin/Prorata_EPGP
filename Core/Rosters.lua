@@ -25,6 +25,7 @@ ns.Rosters = Rosters
 ---@field createdBy string GUID
 ---@field archived boolean?
 ---@field settings Prorata.RosterSettings
+---@field ruleset string? the ID of the ruleset it uses; the default one without
 ---@field members table<string, Prorata.Membership> by GUID
 
 ---A new roster's settings.
@@ -187,6 +188,27 @@ function Rosters.SetSetting(guild, id, key, value, now, author)
     if roster.settings[key] ~= value then
         ns.Ledger.RecordChange(guild, id, "setting", now, author, { key = key, old = roster.settings[key], new = value })
         roster.settings[key] = value
+    end
+    return true
+end
+
+---Chooses the ruleset the roster uses.
+---@param guild Prorata.Guild
+---@param id string
+---@param ruleset string a ruleset's ID
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "roster"|"archived"|"ruleset"? error
+function Rosters.SetRuleset(guild, id, ruleset, now, author)
+    local roster = guild.rosters[id]
+    if not roster then return false, "roster" end
+    if roster.archived then return false, "archived" end
+    if not ns.Rulesets.All(guild)[ruleset] then return false, "ruleset" end
+    local _, old = ns.Rulesets.OfRoster(guild, id)
+    if old ~= ruleset then
+        ns.Ledger.RecordChange(guild, id, "ruleset", now, author, { old = old, new = ruleset })
+        roster.ruleset = ruleset
     end
     return true
 end

@@ -369,6 +369,13 @@ dialog.Status:SetWordWrap(false)
 
 -- The award --------------------------------------------------------------------------------------
 
+---The ruleset of the roster chosen: its prices and uses.
+---@param guild Prorata.Guild
+---@return Prorata.Ruleset
+local function rulesetOf(guild)
+    return (ns.Rulesets.OfRoster(guild, state.roster))
+end
+
 ---The uses of the item's slot that change its price, as a set.
 ---@param guild Prorata.Guild
 ---@param slot string?
@@ -376,7 +383,7 @@ dialog.Status:SetWordWrap(false)
 local function slotUses(guild, slot)
     local uses = {}
     if slot then
-        for _, use in ipairs(Prices.Uses(slot, Prices.Settings(guild))) do uses[use] = true end
+        for _, use in ipairs(Prices.Uses(slot, Prices.Settings(rulesetOf(guild)))) do uses[use] = true end
     end
     return uses
 end
@@ -412,7 +419,7 @@ local function pending(guild)
     if not NO_GP[state.outcome] and not state.gp then return nil end
     local item = Current.Item(state.link)
     local use = chosenUse(guild, item and item.slot)
-    local _, set = Current.Price(guild, state.link, use)
+    local _, set = Current.Price(rulesetOf(guild), state.link, use)
     -- A price set by hand, or typed, is the same whatever the use.
     if set or state.edited then use = nil end
     return { item = state.link, players = { state.winner }, outcome = state.outcome, use = use,
@@ -481,7 +488,7 @@ function dialog:Refresh()
 
     -- The use, for the items whose price it changes; not for a price set by hand, nor greed, nor without GP.
     local noGP = NO_GP[state.outcome]
-    local _, setPrice = Current.Price(guild, state.link)
+    local _, setPrice = Current.Price(rulesetOf(guild), state.link)
     local uses = (item and not setPrice and not noGP and state.outcome ~= "greed") and slotUses(guild, item.slot) or {}
     local hunter = uses.hunter == true and winnerIsHunter(guild)
     self.Hunter:SetShown(hunter)
@@ -492,12 +499,12 @@ function dialog:Refresh()
     self.UseLabel:SetShown(hunter or uses.tank or uses.offHand or false)
 
     -- Each outcome's share and GP, for the use; greed at the normal price.
-    local settings = Prices.Settings(guild)
+    local settings = Prices.Settings(rulesetOf(guild))
     local use = chosenUse(guild, item and item.slot)
     local price
-    price, setPrice = Current.Price(guild, state.link, use)
+    price, setPrice = Current.Price(rulesetOf(guild), state.link, use)
     for _, outcome in ipairs(OUTCOMES) do
-        local outcomePrice = Current.Price(guild, state.link, chosenUse(guild, item and item.slot, outcome.key))
+        local outcomePrice = Current.Price(rulesetOf(guild), state.link, chosenUse(guild, item and item.slot, outcome.key))
         local row = self.OutcomeRows[outcome.key]
         row.Selected:SetShown(state.outcome == outcome.key)
         if NO_GP[outcome.key] then

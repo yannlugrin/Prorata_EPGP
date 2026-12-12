@@ -76,6 +76,13 @@ local selected
 local chosen
 ---@type string? the roster the items go to
 local roster
+
+---The ruleset of the loot window's roster: its prices and uses.
+---@param guild Prorata.Guild
+---@return Prorata.Ruleset
+local function rulesetOf(guild)
+    return (ns.Rulesets.OfRoster(guild, roster))
+end
 ---@type { gp: number?, edited: boolean } the GP for the chosen candidate, typed or not
 local award = { edited = false }
 ---@type { disenchant: string?, bank: string? } who gets disenchant and bank outside a session, until logout
@@ -463,7 +470,7 @@ local function initItemRow(row, item)
     local parts = {}
     if quality then parts[#parts + 1] = _G["ITEM_QUALITY" .. quality .. "_DESC"] end
     if equipLoc and equipLoc ~= "" and _G[equipLoc] then parts[#parts + 1] = _G[equipLoc] end
-    local price = Current.Price(guild, item.link)
+    local price = Current.Price(rulesetOf(guild), item.link)
     if price then parts[#parts + 1] = L["%s GP"]:format(price) end
     row.Detail:SetText(table.concat(parts, " · "))
     local entry = awardOf(guild, item)
@@ -652,10 +659,10 @@ end
 ---@return Prorata.Use?
 local function useOf(guild, link, guid, tank, offHand, outcome)
     local item = Current.Item(link)
-    local _, set = Current.Price(guild, link)
+    local _, set = Current.Price(rulesetOf(guild), link)
     if not item or set then return nil end
     local character = guild.characters[guid]
-    return Loot.UseOf(item.slot, character and character.class, tank, offHand, outcome, Prices.Settings(guild))
+    return Loot.UseOf(item.slot, character and character.class, tank, offHand, outcome, Prices.Settings(rulesetOf(guild)))
 end
 
 ---The uses of the item's slot asked by hand (tank, off-hand), for a player who isn't a hunter on it; none for an item
@@ -666,10 +673,10 @@ end
 ---@return { tank: boolean?, offHand: boolean? }
 local function askable(guild, link, guid)
     local item = Current.Item(link)
-    local _, set = Current.Price(guild, link)
+    local _, set = Current.Price(rulesetOf(guild), link)
     if not item or set or useOf(guild, link, guid) == "hunter" then return {} end
     local uses = {}
-    for _, use in ipairs(Prices.Uses(item.slot, Prices.Settings(guild))) do uses[use] = true end
+    for _, use in ipairs(Prices.Uses(item.slot, Prices.Settings(rulesetOf(guild)))) do uses[use] = true end
     return { tank = uses.tank, offHand = uses.offHand }
 end
 
@@ -877,9 +884,9 @@ window.Status:SetMaxLines(2)
 ---@return number? gp
 ---@return boolean? set a price set by hand, the same whatever the use
 local function gpFor(guild, link, outcome, use)
-    local price, set = Current.Price(guild, link, use)
+    local price, set = Current.Price(rulesetOf(guild), link, use)
     if not price then return nil end
-    return Prices.ForOutcome(Prices.Settings(guild), price, outcome), set
+    return Prices.ForOutcome(Prices.Settings(rulesetOf(guild)), price, outcome), set
 end
 
 -- Sending ----------------------------------------------------------------------------------------
@@ -892,9 +899,9 @@ local function gpsOf(guild, link)
     local gps = {}
     local uses = { "" }
     local item = Current.Item(link)
-    local _, set = Current.Price(guild, link)
+    local _, set = Current.Price(rulesetOf(guild), link)
     if item and not set then
-        for _, use in ipairs(Prices.Uses(item.slot, Prices.Settings(guild))) do uses[#uses + 1] = use end
+        for _, use in ipairs(Prices.Uses(item.slot, Prices.Settings(rulesetOf(guild)))) do uses[#uses + 1] = use end
     end
     for _, use in ipairs(uses) do
         local asked = use ~= "" and use or nil
@@ -1177,14 +1184,14 @@ window.AwardButton:SetScript("OnClick", function()
     if award.edited then use = nil end
     local item, gp, outcome = selected, award.gp, candidate.response --[[@as Prorata.Outcome]]
     -- Without a price: the price this GP is the share of, to keep.
-    local settings = Prices.Settings(guild)
+    local settings = Prices.Settings(rulesetOf(guild))
     local share = Prices.Share(settings, outcome)
     local keep = keepPrice and window.KeepPrice:IsShown() and Current.Can("config") and share > 0
         and Prices.Round(settings, gp / share) or nil
     awardItem(candidate.guid, outcome, gp, use)
     local id = Current.ItemID(item.link)
     if keep and id and awardOf(guild, item)
-        and ns.Prices.SetItemPrice(guild, id, keep, Current.Now(), Current.Player()) then
+        and ns.Prices.SetItemPrice(rulesetOf(guild), id, keep, Current.Now(), Current.Player()) then
         ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item.link, keep))
         ns.Changed()
     end
@@ -1310,10 +1317,10 @@ function window:Refresh()
     self.GP:SetEnabled(candidate ~= nil and not entry)
     -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
     if item ~= keepPriceItem then keepPrice, keepPriceItem = true, item end
-    local noPrice = item ~= nil and not entry and roster ~= nil and Current.Price(guild, item.link) == nil
+    local noPrice = item ~= nil and not entry and roster ~= nil and Current.Price(rulesetOf(guild), item.link) == nil
     self.KeepPrice:SetChecked(keepPrice)
     local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
-    Lists.SetAllowed(self.KeepPrice, "config", outcome and Prices.Share(Prices.Settings(guild), outcome) > 0 or false,
+    Lists.SetAllowed(self.KeepPrice, "config", outcome and Prices.Share(Prices.Settings(rulesetOf(guild)), outcome) > 0 or false,
         noPrice and canHandle)
     Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry)
     Dialogs.ShowLastAward(self.LastAward, guild, roster)

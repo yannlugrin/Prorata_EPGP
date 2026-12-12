@@ -11,7 +11,7 @@ ns.Ledger = Ledger
 ---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"roster"|"loot"
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
----@alias Prorata.RosterChange "create"|"rename"|"setting"|"add"|"remove"|"archive"|"unarchive"
+---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
 ---@class Prorata.Entry

@@ -28,6 +28,7 @@ Core\Rosters.lua
 Core\Sessions.lua
 Core\Standings.lua
 Core\Prices.lua
+Core\Rulesets.lua
 Core\Permissions.lua
 Core\Loot.lua
 Core\Current.lua

@@ -215,19 +215,40 @@ function Current.ItemID(link)
     return (C_Item.GetItemInfoInstant(link))
 end
 
+---The ruleset the prices come from outside an award: your open session's roster's, else the chosen roster's, else the
+---default one.
+---@param guild Prorata.Guild
+---@return Prorata.Ruleset ruleset
+---@return string id
+function Current.Ruleset(guild)
+    local session = ns.Sessions.OpenBy(guild, Current.Player())
+    return ns.Rulesets.OfRoster(guild, session and guild.sessions[session].roster or Current.Roster())
+end
+
+---A ruleset's name: the default one's in the player's language while it has none of its own.
+---@param guild Prorata.Guild
+---@param id string
+---@return string
+function Current.RulesetName(guild, id)
+    local ruleset = ns.Rulesets.All(guild)[id]
+    if not ruleset then return ns.L["a deleted ruleset"] end
+    return ruleset.name or ns.L["Default"]
+end
+
 ---An item's price: the one set by hand, else the formula's for this use; nil without either, or while its data isn't
 ---loaded.
----@param guild Prorata.Guild
+---@param ruleset Prorata.Ruleset
 ---@param link string?
 ---@param use Prorata.Use?
 ---@return number? gp
 ---@return boolean? set the price set by hand
-function Current.Price(guild, link, use)
-    local set = ns.Prices.ItemPrice(guild, Current.ItemID(link) or 0)
+function Current.Price(ruleset, link, use)
+    local set = ns.Prices.ItemPrice(ruleset, Current.ItemID(link) or 0)
     if set then return set, true end
     local item = Current.Item(link)
     if not item then return nil end
-    return ns.Prices.Price(ns.Prices.Settings(guild), item.ilvl, item.quality, item.slot, use and { [use] = true }), false
+    return ns.Prices.Price(ns.Prices.Settings(ruleset), item.ilvl, item.quality, item.slot, use and { [use] = true }),
+        false
 end
 
 -- The uses as the price's brackets name them.
@@ -261,13 +282,13 @@ end
 
 ---The formula's price as text, with the uses' prices in brackets: "94 GP (hunter or tank: 31, off-hand: 47)"; nil
 ---without one.
----@param guild Prorata.Guild
+---@param ruleset Prorata.Ruleset
 ---@param link string?
 ---@return string?
-function Current.FormulaPriceText(guild, link)
+function Current.FormulaPriceText(ruleset, link)
     local item = Current.Item(link)
     if not item then return nil end
-    local settings = ns.Prices.Settings(guild)
+    local settings = ns.Prices.Settings(ruleset)
     local price = ns.Prices.Price(settings, item.ilvl, item.quality, item.slot)
     if not price then return nil end
     local groups = ns.Prices.UsePrices(settings, item.ilvl, item.quality, item.slot)
@@ -290,14 +311,15 @@ end
 ---How the player would use an item of this slot, when it changes its price: as a hunter by their class, as a tank by
 ---their group role. Off-hand is never guessed; greed is always at the normal price.
 ---@param guild Prorata.Guild
+---@param ruleset Prorata.Ruleset the uses it turns on
 ---@param guid string
 ---@param slot string
 ---@param outcome Prorata.Outcome?
 ---@return Prorata.Use?
-function Current.Use(guild, guid, slot, outcome)
+function Current.Use(guild, ruleset, guid, slot, outcome)
     if outcome == "greed" then return nil end
     local uses = {}
-    for _, use in ipairs(ns.Prices.Uses(slot, ns.Prices.Settings(guild))) do uses[use] = true end
+    for _, use in ipairs(ns.Prices.Uses(slot, ns.Prices.Settings(ruleset))) do uses[use] = true end
     local character = guild.characters[guid]
     if uses.hunter and character and character.class == "HUNTER" then return "hunter" end
     if uses.tank then

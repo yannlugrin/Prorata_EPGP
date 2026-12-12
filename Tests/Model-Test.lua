@@ -8,7 +8,7 @@ local root = (arg and arg[1]) or "."
 local ns = {}
 for _, file in ipairs({
     "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/Rosters.lua", "Core/Sessions.lua",
-    "Core/Standings.lua", "Core/Prices.lua", "Core/Loot.lua", "Core/Permissions.lua",
+    "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua", "Core/Permissions.lua",
 }) do
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
@@ -634,7 +634,8 @@ end
 
 do
     local guild = ns.Store.NewGuild()
-    local settings = ns.Prices.Settings(guild)
+    local ruleset = ns.Rulesets.Get(guild)
+    local settings = ns.Prices.Settings(ruleset)
     local EPIC, RARE, COMMON = 4, 3, 1
     -- epgpweb's own examples, with its constant 0.483.
     local webGuild = ns.Store.NewGuild()
@@ -674,13 +675,13 @@ do
 
     check(ns.Prices.ForOutcome(settings, 200, "need") == 200 and ns.Prices.ForOutcome(settings, 200, "offSpec") == 0
         and ns.Prices.ForOutcome(settings, 200, "greed") == 0, "off-spec and greed are free by default")
-    ns.Prices.SetSetting(guild, "offSpecPercent", 50, T0, OFFICER)
-    ns.Prices.SetSetting(guild, "mods.minor", 0.55, T0, OFFICER)
-    settings = ns.Prices.Settings(guild)
+    ns.Prices.SetSetting(ruleset, "offSpecPercent", 50, T0, OFFICER)
+    ns.Prices.SetSetting(ruleset, "mods.minor", 0.55, T0, OFFICER)
+    settings = ns.Prices.Settings(ruleset)
     check(ns.Prices.ForOutcome(settings, 200, "offSpec") == 100 and settings.greedPercent == 0,
         "a set percentage is used, the others keep their default")
     check(settings.mods.minor == 0.55 and settings.mods.major == 1, "a set modifier is used, the others keep theirs")
-    check(guild.priceSettings["mods.minor"].at == T0 and guild.priceSettings["mods.minor"].by == OFFICER,
+    check(ruleset.priceSettings["mods.minor"].at == T0 and ruleset.priceSettings["mods.minor"].by == OFFICER,
         "who changed a setting and when, for sync")
     check(ns.Prices.ForOutcome(settings, 137, "offSpec") == 69, "with no decimals, an outcome's GP is rounded to the nearest")
     check(ns.Prices.Share(settings, "offSpec") == 0.5 and ns.Prices.Share(settings, "need") == 1
@@ -691,36 +692,37 @@ end
 
 do
     local guild = ns.Store.NewGuild()
+    local ruleset = ns.Rulesets.Get(guild)
     local EPIC, RARE, LEGENDARY = 4, 3, 5
-    local set = function(key, value) return ns.Prices.SetSetting(guild, key, value, T0, OFFICER) end
+    local set = function(key, value) return ns.Prices.SetSetting(ruleset, key, value, T0, OFFICER) end
     -- Decimals: prices rounded down to them, outcome shares to the nearest.
     check(set("decimals", 1), "one decimal")
-    local settings = ns.Prices.Settings(guild)
+    local settings = ns.Prices.Settings(ruleset)
     check(ns.Prices.Price(settings, 65, EPIC, "major") == 273.2, "an epic chest of ilvl 65 is 273.2 GP with one decimal")
     check(ns.Prices.Price(settings, 65, EPIC, "minor") == 136.6, "an epic neck of ilvl 65 is 136.6 GP with one decimal (136.61, rounded down)")
     set("offSpecPercent", 50)
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     check(ns.Prices.ForOutcome(settings, 136.5, "offSpec") == 68.3, "half of 136.5 is 68.3 with one decimal")
-    check(set("decimals", 2) and ns.Prices.Price(ns.Prices.Settings(guild), 65, EPIC, "minor") == 136.61,
+    check(set("decimals", 2) and ns.Prices.Price(ns.Prices.Settings(ruleset), 65, EPIC, "minor") == 136.61,
         "two decimals")
     check(select(2, set("decimals", 3)) == "value" and select(2, set("decimals", 1.5)) == "value",
         "decimals are 0, 1 or 2")
     set("decimals", nil)
 
     -- Quality offsets: epgpweb's rarity − 4 by default.
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     check(settings.offsets.uncommon == -2 and settings.offsets.rare == -1 and settings.offsets.epic == 0
         and settings.offsets.legendary == 1, "the quality offsets' defaults")
     local rare = ns.Prices.Price(settings, 65, RARE, "major")
     check(set("offsets.rare", -0.5), "a quality's offset is changed")
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     check(ns.Prices.Price(settings, 65, RARE, "major") > rare and ns.Prices.Price(settings, 65, EPIC, "major") == 273,
         "the rare's price follows its offset, the epic's doesn't move")
     check(ns.Prices.Price(settings, 65, LEGENDARY, "major") == 546, "a legendary is twice an epic by default")
 
     -- A use turned off: the slot's price for it, and nobody asked about it; the other uses keep theirs.
     check(set("uses.tank", false), "the tank's prices turned off")
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     check(ns.Prices.Modifier(settings, "oneHand", { tank = true }) == 1.5
         and ns.Prices.Modifier(settings, "shield", { tank = true }) == 0.5, "without it, a tank pays the slot's price")
     check(ns.Prices.Modifier(settings, "ranged", { hunter = true }) == 1.5
@@ -733,18 +735,18 @@ do
     check(ns.Loot.UseOf("shield", "WARRIOR", true, false, "need", settings) == nil
         and ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "need", settings) == "offHand", "without it, no candidate tanks")
     check(set("uses.hunter", false) and set("uses.offHand", false), "every use turned off")
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     check(ns.Prices.Modifier(settings, "ranged", { hunter = true }) == 0.5 and #ns.Prices.Uses("oneHand", settings) == 0
         and ns.Loot.UseOf("oneHand", "HUNTER", true, true, "need", settings) == nil, "every slot one price, nobody asked")
     check(set("uses.hunter", true) and set("uses.tank", true) and set("uses.offHand", true)
-        and guild.priceSettings["uses.tank"].value == nil, "the uses back on, as their default")
+        and ruleset.priceSettings["uses.tank"].value == nil, "the uses back on, as their default")
     check(set("mods.offHandWeapon", 0.75) and set("mods.offHandOneHand", 0.25), "the off-hand weapon has its own modifier")
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     check(ns.Prices.Modifier(settings, "offHandWeapon") == 0.75, "an off-hand weapon doesn't follow a one-hander's in the off-hand")
 
     -- Each use its own multipliers: the hunter's first, then the tank's, then the off-hand's.
     check(set("mods.hunterOneHand", 0.4) and set("mods.tankOneHand", 0.6), "the hunter's and the tank's one-handers apart")
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     local modOf = ns.Prices.Modifier
     check(modOf(settings, "oneHand", { hunter = true }) == 0.4 and modOf(settings, "oneHand", { tank = true }) == 0.6
         and modOf(settings, "oneHand", { offHand = true }) == 0.25 and modOf(settings, "oneHand") == 1.5,
@@ -757,7 +759,7 @@ do
     check(#groups == 3 and groups[1].uses[1] == "hunter" and groups[2].uses[1] == "tank"
         and groups[3].uses[1] == "offHand" and groups[3].gp == 68, "different prices, one group each, hunter first")
     set("mods.tankOneHand", 0.4)
-    settings = ns.Prices.Settings(guild)
+    settings = ns.Prices.Settings(ruleset)
     groups = ns.Prices.UsePrices(settings, 65, EPIC, "oneHand")
     check(#groups == 2 and #groups[1].uses == 2 and groups[1].uses[2] == "tank" and groups[2].uses[1] == "offHand",
         "the same price, one group")
@@ -771,13 +773,13 @@ do
     check(select(2, set("base", 0)) == "value" and select(2, set("base", "50")) == "value"
         and select(2, set("offSpecPercent", 101)) == "value" and select(2, set("mods.twoHand", -1)) == "value",
         "a value out of its limits is refused")
-    check(set("base", 48.3) and guild.priceSettings.base.value == nil, "the default value is kept as the default")
+    check(set("base", 48.3) and ruleset.priceSettings.base.value == nil, "the default value is kept as the default")
     set("base", 60)
-    ns.Prices.ResetSettings(guild, T0 + 1, OTHER)
-    settings = ns.Prices.Settings(guild)
+    ns.Prices.ResetSettings(ruleset, T0 + 1, OTHER)
+    settings = ns.Prices.Settings(ruleset)
     check(settings.base == 48.3 and settings.uses.tank and settings.offsets.rare == -1 and settings.offSpecPercent == 0,
         "a reset puts every setting back")
-    check(guild.priceSettings.base.by == OTHER and guild.priceSettings.base.at == T0 + 1, "a reset is kept, for sync")
+    check(ruleset.priceSettings.base.by == OTHER and ruleset.priceSettings.base.at == T0 + 1, "a reset is kept, for sync")
 end
 
 -- Awards ---------------------------------------------------------------------------------------------
@@ -824,17 +826,89 @@ end
 
 do
     local guild = ns.Store.NewGuild()
-    check(ns.Prices.ItemPrice(guild, 1234) == nil, "no item has a set price at first")
-    check(select(2, ns.Prices.SetItemPrice(guild, 1234, -1, T0, OFFICER)) == "amount", "a price can't be negative")
-    check(select(2, ns.Prices.SetItemPrice(guild, "1234", 10, T0, OFFICER)) == "item", "an item is its ID")
-    check(ns.Prices.SetItemPrice(guild, 1234, 300, T0, OFFICER), "a price is set")
-    local gp, set = ns.Prices.ItemPrice(guild, 1234)
+    local ruleset = ns.Rulesets.Get(guild)
+    check(ns.Prices.ItemPrice(ruleset, 1234) == nil, "no item has a set price at first")
+    check(select(2, ns.Prices.SetItemPrice(ruleset, 1234, -1, T0, OFFICER)) == "amount", "a price can't be negative")
+    check(select(2, ns.Prices.SetItemPrice(ruleset, "1234", 10, T0, OFFICER)) == "item", "an item is its ID")
+    check(ns.Prices.SetItemPrice(ruleset, 1234, 300, T0, OFFICER), "a price is set")
+    local gp, set = ns.Prices.ItemPrice(ruleset, 1234)
     check(gp == 300 and set.by == OFFICER and set.at == T0, "the set price, by whom and when")
-    check(ns.Prices.SetItemPrice(guild, 1234, 0, T0 + 1, OFFICER) and ns.Prices.ItemPrice(guild, 1234) == 0,
+    check(ns.Prices.SetItemPrice(ruleset, 1234, 0, T0 + 1, OFFICER) and ns.Prices.ItemPrice(ruleset, 1234) == 0,
         "an item can be set free")
-    ns.Prices.SetItemPrice(guild, 1234, nil, T0 + 2, OTHER)
-    check(ns.Prices.ItemPrice(guild, 1234) == nil and guild.itemPrices[1234].by == OTHER,
+    ns.Prices.SetItemPrice(ruleset, 1234, nil, T0 + 2, OTHER)
+    check(ns.Prices.ItemPrice(ruleset, 1234) == nil and ruleset.itemPrices[1234].by == OTHER,
         "set back to the formula, who did it is kept")
+end
+
+-- Rulesets -------------------------------------------------------------------------------------------
+
+do
+    local guild = ns.Store.NewGuild()
+    local R = ns.Rulesets
+    local DEFAULT_NAME = "Default"
+    -- Price settings and item prices kept guild-wide before rulesets.
+    guild.priceSettings = { base = { value = 60, at = T0, by = OFFICER } }
+    guild.itemPrices = { [1234] = { gp = 300, at = T0, by = OFFICER } }
+    local default, defaultId = R.Get(guild)
+    check(defaultId == R.DEFAULT and default.name == nil, "a guild has a default ruleset, without a name of its own")
+    check(ns.Prices.Settings(default).base == 60 and ns.Prices.ItemPrice(default, 1234) == 300
+        and guild.priceSettings == nil and guild.itemPrices == nil, "the guild-wide prices move to the default ruleset")
+    check(#R.List(guild) == 1, "one ruleset at first")
+
+    local raid10, err = R.Create(guild, "  Raid   10 ", DEFAULT_NAME, T0 + 1, OFFICER)
+    check(raid10 and not err and guild.rulesets[raid10].name == "Raid 10", "a ruleset is created, its name cleaned")
+    check(ns.Prices.Settings(guild.rulesets[raid10]).base == 48.3, "a new ruleset starts from the default formula")
+    check(select(2, R.Create(guild, "raid 10", DEFAULT_NAME, T0, OFFICER)) == "taken"
+        and select(2, R.Create(guild, "DEFAULT", DEFAULT_NAME, T0, OFFICER)) == "taken"
+        and select(2, R.Create(guild, " ", DEFAULT_NAME, T0, OFFICER)) == "name"
+        and select(2, R.Create(guild, ("x"):rep(41), DEFAULT_NAME, T0, OFFICER)) == "name",
+        "a name is 1 to 40 characters, not taken, the default one's included")
+    local alpha = R.Create(guild, "Alpha", DEFAULT_NAME, T0 + 2, OFFICER)
+    local list = R.List(guild)
+    check(#list == 3 and list[1] == R.DEFAULT and list[2] == alpha and list[3] == raid10,
+        "the default one first, then by name")
+    check(R.FindByName(guild, "RAID 10", DEFAULT_NAME) == raid10 and R.FindByName(guild, "default", DEFAULT_NAME) == R.DEFAULT,
+        "found by name, any case")
+
+    -- Each ruleset its own prices.
+    ns.Prices.SetSetting(guild.rulesets[raid10], "base", 30, T0, OFFICER)
+    ns.Prices.SetItemPrice(guild.rulesets[raid10], 1234, 100, T0, OFFICER)
+    check(ns.Prices.Settings(default).base == 60 and ns.Prices.ItemPrice(default, 1234) == 300
+        and ns.Prices.Settings(guild.rulesets[raid10]).base == 30 and ns.Prices.ItemPrice(guild.rulesets[raid10], 1234) == 100,
+        "each ruleset has its own formula and prices")
+
+    -- Renamed, the default one too.
+    check(R.Rename(guild, R.DEFAULT, "Raid 25", DEFAULT_NAME, T0 + 3, OTHER) and default.name == "Raid 25"
+        and default.by == OTHER and default.at == T0 + 3, "the default ruleset can be renamed, who and when kept")
+    check(select(2, R.Rename(guild, alpha, "raid 25", DEFAULT_NAME, T0, OFFICER)) == "taken"
+        and R.Rename(guild, alpha, "ALPHA", DEFAULT_NAME, T0, OFFICER), "another's name is taken, its own isn't")
+    check(R.FindByName(guild, DEFAULT_NAME, DEFAULT_NAME) == nil, "renamed, the default one has its own name only")
+    check(R.Rename(guild, R.DEFAULT, "default", DEFAULT_NAME, T0 + 4, OTHER) and default.name == nil
+        and R.FindByName(guild, DEFAULT_NAME, DEFAULT_NAME) == R.DEFAULT, "given its default name back, it has none of its own")
+    check(R.Rename(guild, alpha, "default", DEFAULT_NAME, T0, OFFICER) == false, "then that name is taken again")
+    R.Rename(guild, R.DEFAULT, "Raid 25", DEFAULT_NAME, T0 + 5, OTHER)
+
+    -- Rosters choose theirs.
+    local roster = ns.Rosters.Create(guild, "Main", T0, OFFICER)
+    check(select(2, R.OfRoster(guild, roster)) == R.DEFAULT, "a roster uses the default ruleset without a choice")
+    check(ns.Rosters.SetRuleset(guild, roster, raid10, T0 + 4, OFFICER) and select(2, R.OfRoster(guild, roster)) == raid10,
+        "a roster chooses its ruleset")
+    local logged
+    for _, entry in pairs(guild.entries) do
+        if entry.change == "ruleset" then logged = entry end
+    end
+    check(logged and logged.old == R.DEFAULT and logged.new == raid10, "the choice is in the roster's ledger")
+    check(select(2, ns.Rosters.SetRuleset(guild, roster, "nope", T0, OFFICER)) == "ruleset", "an unknown ruleset is refused")
+    local used = R.UsedBy(guild, raid10)
+    check(#used == 1 and used[1] == roster and #R.UsedBy(guild, R.DEFAULT) == 0, "a ruleset knows its rosters")
+
+    -- Deleted: not the default one, nor one a roster uses, archived or not.
+    check(select(2, R.Delete(guild, R.DEFAULT, T0, OFFICER)) == "default", "the default ruleset stays")
+    ns.Rosters.SetArchived(guild, roster, true, T0 + 5, OFFICER)
+    check(select(2, R.Delete(guild, raid10, T0, OFFICER)) == "used", "not while a roster uses it, even archived")
+    check(R.Delete(guild, alpha, T0 + 6, OTHER) and guild.rulesets[alpha] == nil
+        and guild.deletedRulesets[alpha].by == OTHER, "deleted, its ID kept for sync")
+    check(select(2, R.Get(guild, alpha)) == R.DEFAULT, "a deleted ruleset reads as the default one")
 end
 
 -- Loot ranking ---------------------------------------------------------------------------------------

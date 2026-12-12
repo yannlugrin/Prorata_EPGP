@@ -143,7 +143,7 @@ Items that leave the loot without Prorata (the friend inside the instance, maste
 
 *Options › AddOns › Prorata › GP formula*, between General and Loot.
 
-- The title, *Defaults* at the top right, *Test an item's GP price* and its field, then the *Formula* section: the formula line, *Base* 48.3, *Item level step* 26, *GP decimals* 0; *Quality offsets*: Uncommon −2, Rare −1, Epic 0, Legendary 1; *Slot multipliers*: head, chest, legs 1, shoulders… 0.75, neck… 0.5, two-handers 2, one-handers 1.5, off-hand weapons 0.5, shields 0.5, ranged 0.5; *Multipliers by use*: three columns, each headed by a ticked checkbox: *Hunter* (two-handers 1, one-handers 0.5, ranged weapons 1.5), *Tank* (one-handers 0.5, shields 1.5), *Off-hand* (one-handers 0.5); *Off-spec costs* 0 %, *Greed costs* 0 %. Hovering a field explains it (the neck line lists its slots).
+- The header: the title, *Defaults* at the top right, the *Ruleset* line, *Test an item's GP price* and its field, then the divider. Below it, the sections scroll (mouse wheel, or the bar at the right, shown only when the page doesn't fit), with a gap before each: *Formula*, the formula line in grey, *Base* 48.3, *Item level step* 26, *GP decimals* 0; *Quality offsets*: Uncommon −2, Rare −1, Epic 0, Legendary 1; *Slot multipliers*: head, chest, legs 1, shoulders… 0.75, neck… 0.5, two-handers 2, one-handers 1.5, off-hand weapons 0.5, shields 0.5, ranged 0.5; *Multipliers by use*: three columns, each headed by a ticked checkbox: *Hunter* (two-handers 1, one-handers 0.5, ranged weapons 1.5), *Tank* (one-handers 0.5, shields 1.5), *Off-hand* (one-handers 0.5); *Off-spec costs* 0 %, *Greed costs* 0 %. Hovering a field explains it (the neck line lists its slots).
 - Shift-click an epic chest of item level 65 into *Test an item's GP price* (click the field first): "273 GP". A one-hander shows its price for a hunter, a tank or an off-hand in brackets. An item ID and Enter works too. Hovering the field shows the item's tooltip below it, with its Prorata line; shift-clicking another item while hovering switches the tooltip.
 - *Base* 50, Enter: the preview and the item tooltips follow at once (282 for that chest). Type `abc` and leave the field: "Base: not a valid value." in chat, back to 50. Escape while typing: back to the saved value. `0,5` in a multiplier is taken as 0.5.
 - *GP decimals* 1: the chest at 273.2 with base 48.3; prices with decimals in the tooltips.
@@ -156,6 +156,19 @@ Items that leave the loot without Prorata (the friend inside the instance, maste
 - *Off-spec costs* 50: the tooltips add "Off-spec: N GP, greed: 0 GP".
 - *Defaults*, confirm: every value back, the switch ticked. `/reload`: changes stay.
 - A rank without *Change the GP prices*: no *Defaults* button, "Read-only: your guild rank can't change the GP prices." in its place, every field and the switch greyed; the item preview still works.
+
+## Rulesets
+
+- *GP formula* page: *Ruleset* shows "Default" ("Par défaut") and *New*, *Rename*, *Delete*; *Delete* is greyed, its tooltip says the default ruleset can't be deleted. The dropdown's tooltip says which rosters use it.
+- *New*, "Raid 10": the page shows Raid 10 with the default formula. *New* again with "raid 10" or "default": "Another ruleset already has this name." in chat.
+- Change *Base* in Raid 10 to 30; switch the dropdown to Default: its base hasn't moved.
+- `/prorata roster ruleset`: both rulesets listed, the chosen roster's marked "(active)" ("(actif)"). `/prorata roster ruleset raid 10`: "<roster> uses the ruleset Raid 10."; `/prorata roster` adds "Ruleset: Raid 10"; `/prorata log` shows "Ruleset: Default to Raid 10".
+- Item tooltips now say "Prorata (Raid 10): N GP", at the lower price. Award window and loot window on that roster: the same price. A roster still on Default: the default price.
+- `/prorata item <link> 300`: "<item> (Raid 10): price set to 300 GP…"; Default's price for it unchanged.
+- *Delete* on Raid 10 while the roster uses it: greyed, the tooltip names the roster. `/prorata roster ruleset default`, then *Delete*, confirm: gone, the page shows Default; the tooltips lose the ruleset name.
+- *Rename* on Default: the name is ready to type over; "Raid 25": shown everywhere, as "Raid 25 (par défaut)" in the page's dropdown, and "Default" is then a free name. *Rename* it "par défaut" (any case): back to no name of its own, "Par défaut" alone in the dropdown, "Default" for an English client.
+- Closing and reopening the options keeps the ruleset shown; after `/reload`, the page opens on your session's or chosen roster's ruleset.
+- A rank without *Change the GP prices*: no *New*, *Rename*, *Delete*, the dropdown still switches; `/prorata roster ruleset <name>` needs *Manage the rosters*.
 
 ## Permissions
 

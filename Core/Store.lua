@@ -17,8 +17,12 @@ ns.Store = Store
 ---@field entries table<string, Prorata.Entry> the ledger, by entry ID: append-only
 ---@field sessions table<string, Prorata.Session> by session ID
 ---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom, so a deletion can be shared
----@field priceSettings table? the GP price settings changed from Prices.DEFAULTS, shared by the rosters
----@field itemPrices table<number, Prorata.ItemPrice>? the prices set by hand, by item ID, in place of the formula's
+---@field rulesets table<string, Prorata.Ruleset>? by ruleset ID, the default one under Rulesets.DEFAULT: read them with
+---Rulesets.All, which makes it
+---@field deletedRulesets table<string, { at: number, by: string }>? by ruleset ID: when and by whom, so a deletion can be
+---shared
+---@field priceSettings table? before rulesets: moved to the default ruleset
+---@field itemPrices table<number, Prorata.ItemPrice>? before rulesets: moved to the default ruleset
 ---@field permissions table<Prorata.Permission, Prorata.PermissionSetting>? the lowest rank allowed for each permission
 ---changed from Permissions.DEFAULT_RANK
 

@@ -19,6 +19,7 @@ local addonName, ns = ...
 ---@field Sessions Prorata.Sessions
 ---@field Standings Prorata.Standings
 ---@field Prices Prorata.Prices
+---@field Rulesets Prorata.Rulesets
 ---@field Permissions Prorata.Permissions
 ---@field Current Prorata.Current
 ---@field Commands Prorata.Commands
