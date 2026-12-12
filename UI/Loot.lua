@@ -7,6 +7,7 @@ local Dialogs = ns.Dialogs
 local Current = ns.Current
 local Prices = ns.Prices
 local Loot = ns.Loot
+local Comm = ns.Comm
 
 -- The loot window: the items to award, from the game's loot window or shift-clicked, and for the one chosen, its
 -- candidates ranked by response, priority and roll. The master looter awards it to the first, or to the disenchanter,
@@ -29,6 +30,8 @@ local RIGHT_LEFT = Dialogs.SIDE + LEFT_WIDTH + 24
 -- The line between the two sides, halfway between the item list's right edge and the candidates' left edge.
 local DIVIDER_X = Dialogs.SIDE + LEFT_WIDTH + 12
 local AWARD_Y = 54
+-- The seconds after sending before everyone can have answered: the players' "received" come within this time.
+local RECEIVED_WAIT = 2
 
 local RESPONSE_TEXTS = { need = L["Need"], offSpec = L["Off-spec"], greed = L["Greed"], pass = L["Pass"] }
 local RESPONSES = { "need", "offSpec", "greed", "pass" }
@@ -42,9 +45,23 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field key string where it came from, so that looting the same body again doesn't add it twice
 ---@field candidates Prorata.Candidate[]
 ---@field entry string? its award in the ledger
+---@field id string? its name in the messages, once sent to the group
+---@field ends number? GetTime() when its answers close
+---@field open boolean? its answers are open
+---@field sentAt number? GetTime() when it was sent
+---@field receivedAll boolean? the "received" have had time to come
+
+---A candidate, as the window knows them.
+---@class Prorata.LootCandidate: Prorata.Candidate
+---@field addon boolean? the add-on answered for them: received, or their answer
+---@field byHand boolean? their response set by the master looter
+---@field answered { response: Prorata.Response, tank: boolean?, offHand: boolean? }? their own answer, by the add-on
 
 ---@type Prorata.LootItem[]
 local items = {}
+---@type integer? the answer time typed for this loot, until the window closes
+local answerSeconds
+local sentCount = 0
 ---@type Prorata.LootItem?
 local selected
 ---@type string? the candidate chosen, by GUID; the first one by default
@@ -95,7 +112,8 @@ local window = Dialogs.Create("ProrataLootWindow", L["Loot"], WIDTH, HEIGHT)
 -- Roster -----------------------------------------------------------------------------------------
 
 Dialogs.AddLabel(window, L["Roster"], TOP_Y)
-window.Roster = Dialogs.CreateDropdown(window, 200)
+-- Its right edge on the Clear menu's, at the item list's.
+window.Roster = Dialogs.CreateDropdown(window, Dialogs.SIDE + LEFT_WIDTH - Dialogs.CONTROL_LEFT)
 Dialogs.Place(window.Roster, window, TOP_Y)
 window.Roster:SetDefaultText(L["No roster chosen"])
 window.Roster:SetupMenu(function(_, root)
@@ -110,9 +128,28 @@ end)
 -- While your session is open: its roster, which can't be changed.
 window.Session = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
 window.Session:SetPoint("LEFT", window.Roster, "RIGHT", 10, 0)
-window.Threshold = window:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-window.Threshold:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, TOP_Y)
-window.Threshold:SetJustifyH("RIGHT")
+
+-- The answer time, for this loot: the setting's again once the window closes. Then sending every item.
+window.RollAll = Dialogs.CreateButton(window, L["Roll all"])
+window.RollAll:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, TOP_Y)
+window.AnswerUnit = window:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+window.AnswerUnit:SetPoint("RIGHT", window.RollAll, "LEFT", -12, 0)
+window.AnswerUnit:SetText(L["s, this loot only"])
+window.AnswerTime = Dialogs.CreateInput(window, 36, 3, true)
+window.AnswerTime:SetPoint("RIGHT", window.AnswerUnit, "LEFT", -6, 0)
+window.AnswerTime:SetJustifyH("RIGHT")
+window.AnswerTime:SetScript("OnTextChanged", function(self, userInput)
+    if not userInput then return end
+    local seconds = tonumber(self:GetText())
+    answerSeconds = (seconds and seconds >= 5) and math.floor(seconds) or nil
+end)
+window.AnswerLabel = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+window.AnswerLabel:SetPoint("RIGHT", window.AnswerTime, "LEFT", -10, 0)
+window.AnswerLabel:SetText(L["Answer time"])
+window:HookScript("OnHide", function()
+    answerSeconds = nil
+    window.AnswerTime:SetText(tostring(ns.settings.loot.answerTime))
+end)
 
 -- Items ------------------------------------------------------------------------------------------
 
@@ -137,8 +174,62 @@ local function addItem(link, key)
     return true
 end
 
+---The time left to answer for an item, "0:18".
+---@param item Prorata.LootItem
+---@return string
+local function timeLeft(item)
+    local left = math.max(0, (item.ends or 0) - GetTime())
+    return ("%d:%02d"):format(math.floor(math.ceil(left) / 60), math.ceil(left) % 60)
+end
+
+---Closes an item's answers: the players without a response pass, with their roll.
+---@param item Prorata.LootItem
+local function closeAnswers(item)
+    if not item.open then return end
+    item.open = false
+    for _, candidate in ipairs(item.candidates) do
+        if candidate.response == nil then
+            candidate.response = "pass"
+            candidate.roll = candidate.roll or Loot.Roll()
+        end
+    end
+    Comm.Send("C;" .. item.id)
+end
+
+---Closes an item's answers once everyone who received it has answered; waits first for the "received" still coming.
+---The players without the add-on aren't waited for.
+---@param item Prorata.LootItem
+local function closeIfAllAnswered(item)
+    if not item.open then return end
+    local any = false
+    for _, candidate in ipairs(item.candidates) do
+        ---@cast candidate Prorata.LootCandidate
+        if candidate.addon then
+            if candidate.response == nil then return end
+            any = true
+        end
+    end
+    if not any then return end
+    local wait = item.sentAt + RECEIVED_WAIT - GetTime()
+    if wait > 0 then
+        C_Timer.After(wait, function() closeIfAllAnswered(item) end)
+        return
+    end
+    closeAnswers(item)
+    if window:IsShown() then window:Refresh() end
+end
+
+---Tells the group an item sent is gone: its popups close.
+---@param item Prorata.LootItem
+local function withdraw(item)
+    if not item.id then return end
+    closeAnswers(item)
+    Comm.Send("X;" .. item.id)
+end
+
 ---@param item Prorata.LootItem
 local function removeItem(item)
+    withdraw(item)
     for i, other in ipairs(items) do
         if other == item then
             table.remove(items, i)
@@ -149,7 +240,62 @@ local function removeItem(item)
     window:Refresh()
 end
 
+---Takes off the awarded items, or every item: those sent have their answers and popups closed. The first item left
+---without a winner is chosen.
+---@param all boolean
+local function dropItems(all)
+    local guild = Current.Guild()
+    for i = #items, 1, -1 do
+        local item = items[i]
+        if all or awardOf(guild, item) then
+            withdraw(item)
+            table.remove(items, i)
+            if selected == item then selected, chosen = nil, nil end
+        end
+    end
+    if not selected then
+        for _, item in ipairs(items) do
+            if not awardOf(guild, item) then
+                selected = item
+                break
+            end
+        end
+        selected = selected or items[1]
+        award.edited = false
+    end
+end
+
+---Removes the awarded items, or every item, and shows the list.
+---@param all boolean
+local function clearItems(all)
+    dropItems(all)
+    window:Refresh()
+end
+
 window.ItemsLabel = Dialogs.AddLabel(window, "", LIST_TOP)
+
+-- Clearing the list: the awarded items, or all, asked first when some have no winner yet.
+window.Clear = Dialogs.CreateDropdown(window, 90)
+window.Clear:SetPoint("RIGHT", window, "TOPLEFT", Dialogs.SIDE + LEFT_WIDTH, LIST_TOP)
+window.Clear:SetDefaultText(L["Clear"])
+window.Clear:SetupMenu(function(_, root)
+    local guild = Current.Guild()
+    local awarded = 0
+    for _, item in ipairs(items) do
+        if awardOf(guild, item) then awarded = awarded + 1 end
+    end
+    local open = #items - awarded
+    local button = root:CreateButton(L["Remove the awarded items (%d)"]:format(awarded), function() clearItems(false) end)
+    button:SetEnabled(awarded > 0)
+    root:CreateButton(L["Remove every item (%d)"]:format(#items), function()
+        if open == 0 then
+            clearItems(true)
+            return
+        end
+        StaticPopup_ShowGenericConfirmation(L["Remove every item from the loot window? %d have no winner yet."]:format(open),
+            function() clearItems(true) end)
+    end)
+end)
 
 local itemsInset = CreateFrame("Frame", nil, window, "InsetFrameTemplate")
 itemsInset:SetPoint("TOPLEFT", Dialogs.SIDE - 4, LIST_TOP - 14)
@@ -170,7 +316,6 @@ end)
 window.NoItems = itemsInset:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 window.NoItems:SetPoint("CENTER")
 window.NoItems:SetWidth(LEFT_WIDTH - 40)
-window.NoItems:SetText(L["No item yet: loot one, or shift-click one into the field below."])
 
 ---@class Prorata.LootItemRow: Button
 ---@field item Prorata.LootItem
@@ -179,6 +324,18 @@ window.NoItems:SetText(L["No item yet: loot one, or shift-click one into the fie
 ---@field Detail FontString
 ---@field Status FontString
 ---@field Selected Texture
+
+---Where an item is: its winner, its answers open with the time left, closed, or not sent.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+---@return string
+local function itemStatus(guild, item)
+    local entry = awardOf(guild, item)
+    if entry then return GREEN_FONT_COLOR:WrapTextInColorCode(ns.Characters.Name(guild, entry.players[1])) end
+    if item.open then return NORMAL_FONT_COLOR:WrapTextInColorCode(L["Rolling %s"]:format(timeLeft(item))) end
+    if item.id then return L["Answers closed"] end
+    return GRAY_FONT_COLOR:WrapTextInColorCode(L["Not sent"])
+end
 
 ---@param row Prorata.LootItemRow
 ---@param item Prorata.LootItem
@@ -237,11 +394,7 @@ local function initItemRow(row, item)
     if price then parts[#parts + 1] = L["%s GP"]:format(price) end
     row.Detail:SetText(table.concat(parts, " · "))
     local entry = awardOf(guild, item)
-    if entry then
-        row.Status:SetText(GREEN_FONT_COLOR:WrapTextInColorCode(ns.Characters.Name(guild, entry.players[1])))
-    else
-        row.Status:SetText("")
-    end
+    row.Status:SetText(itemStatus(guild, item))
     row:SetAlpha(entry and 0.6 or 1)
     row.Selected:SetShown(item == selected)
 end
@@ -316,10 +469,10 @@ window.Divider:SetPoint("BOTTOM", window, "BOTTOMLEFT", DIVIDER_X, AWARD_Y - 16)
 -- From right to left.
 local COLUMNS = {
     { key = "note", width = 170, label = L["Note"] },
-    { key = "roll", width = 50, label = L["Roll"], justify = "CENTER" },
-    { key = "priority", width = 70, label = L["Priority"], justify = "RIGHT" },
-    { key = "use", width = 80, label = L["Use"] },
-    { key = "response", width = 90, label = L["Response"] },
+    { key = "roll", width = 40, label = L["Roll"], justify = "CENTER" },
+    { key = "priority", width = 60, label = L["Priority"], justify = "RIGHT" },
+    { key = "use", width = 64, label = L["Use"] },
+    { key = "response", width = 80, label = L["Response"] },
 }
 local columnsWidth = Lists.LayOut(COLUMNS)
 local columnByKey = {}
@@ -328,28 +481,57 @@ local RANK_WIDTH = 20
 
 ---@param item Prorata.LootItem
 ---@param guid string
----@return Prorata.Candidate?
+---@return Prorata.LootCandidate?
 local function candidateOf(item, guid)
     for _, candidate in ipairs(item.candidates) do
-        if candidate.guid == guid then return candidate end
+        if candidate.guid == guid then return candidate --[[@as Prorata.LootCandidate]] end
     end
 end
 
----Adds a player to the chosen item's candidates, as a tank when that's their group role, or changes their response.
+---An item's candidate, added when new: as a tank when that's their group role; their roll comes with their response.
+---@param item Prorata.LootItem
+---@param guid string
+---@return Prorata.LootCandidate
+local function addCandidate(item, guid)
+    local candidate = candidateOf(item, guid)
+    if candidate then return candidate end
+    local member = groupMember(guid)
+    candidate = { guid = guid, tank = member ~= nil and member.tank, offHand = false }
+    item.candidates[#item.candidates + 1] = candidate
+    return candidate
+end
+
+---The group's players as an item's candidates: those who join added without a response, those who leave without one
+---taken off. An awarded item stays as it was.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+local function fillCandidates(guild, item)
+    if awardOf(guild, item) then return end
+    local inGroup = {}
+    for _, member in ipairs(Current.GroupMembers()) do
+        inGroup[member.guid] = true
+        if not candidateOf(item, member.guid) then
+            Current.Record(guild, { member })
+            addCandidate(item, member.guid)
+        end
+    end
+    for i = #item.candidates, 1, -1 do
+        local candidate = item.candidates[i]
+        if not inGroup[candidate.guid] and candidate.response == nil then table.remove(item.candidates, i) end
+    end
+end
+
+---Changes a candidate's response, by hand.
 ---@param guid string
 ---@param response Prorata.Response?
 local function setResponse(guid, response)
     if not selected then return end
-    local candidate = candidateOf(selected, guid)
-    if candidate then
-        candidate.response = response
-    else
-        local member = groupMember(guid)
-        selected.candidates[#selected.candidates + 1] = { guid = guid, response = response, roll = Loot.Roll(),
-            tank = member ~= nil and member.tank, offHand = false }
-    end
+    local candidate = addCandidate(selected, guid)
+    candidate.response, candidate.byHand = response, true
+    candidate.roll = candidate.roll or Loot.Roll()
     award.edited = false
     window:Refresh()
+    closeIfAllAnswered(selected)
 end
 
 ---Changes how a candidate asks for the item: as a tank, in the off-hand.
@@ -360,24 +542,47 @@ local function setAsked(guid, key, value)
     local candidate = selected and candidateOf(selected, guid)
     if not candidate then return end
     candidate[key] = value
+    if candidate.answered then candidate.byHand = true end
+    award.edited = false
+    window:Refresh()
+end
+
+---Whether the master looter changed a candidate's answer: their response, or how they asked for it.
+---@param candidate Prorata.LootCandidate
+---@return boolean
+local function changedByHand(candidate)
+    local answered = candidate.answered
+    return answered ~= nil and (candidate.response ~= answered.response or candidate.tank ~= answered.tank
+        or candidate.offHand ~= answered.offHand)
+end
+
+---Puts back a candidate's own answer, as the add-on gave it.
+---@param guid string
+local function resetAnswer(guid)
+    local candidate = selected and candidateOf(selected, guid)
+    local answered = candidate and candidate.answered
+    if not candidate or not answered then return end
+    candidate.response, candidate.tank, candidate.offHand = answered.response, answered.tank, answered.offHand
+    candidate.byHand = false
     award.edited = false
     window:Refresh()
 end
 
 ---The use that changes the item's price for a player: hunter by class, else tank, else off-hand, as asked; nil for an
----item with a price set by hand.
+---item with a price set by hand, and for greed.
 ---@param guild Prorata.Guild
 ---@param link string
 ---@param guid string
 ---@param tank boolean?
 ---@param offHand boolean?
+---@param outcome Prorata.Outcome|Prorata.Response|nil
 ---@return Prorata.Use?
-local function useOf(guild, link, guid, tank, offHand)
+local function useOf(guild, link, guid, tank, offHand, outcome)
     local item = Current.Item(link)
     local _, set = Current.Price(guild, link)
     if not item or set then return nil end
     local character = guild.characters[guid]
-    return Loot.UseOf(item.slot, character and character.class, tank, offHand)
+    return Loot.UseOf(item.slot, character and character.class, tank, offHand, outcome)
 end
 
 ---The uses of the item's slot asked by hand (tank, off-hand), for a player who isn't a hunter on it; none for an item
@@ -393,19 +598,6 @@ local function askable(guild, link, guid)
     local uses = {}
     for _, use in ipairs(Prices.Uses(item.slot)) do uses[use] = true end
     return { tank = uses.tank, offHand = uses.offHand }
-end
-
----@param guid string
-local function removeCandidate(guid)
-    if not selected then return end
-    for i, candidate in ipairs(selected.candidates) do
-        if candidate.guid == guid then
-            table.remove(selected.candidates, i)
-            break
-        end
-    end
-    if chosen == guid then chosen = nil end
-    window:Refresh()
 end
 
 ---Chooses the candidate the award goes to; the GP follows.
@@ -424,6 +616,21 @@ end
 ---@field priority FontString
 ---@field roll FontString
 ---@field note FontString
+
+---A candidate's response; without one: nothing before the item is sent, then waiting for it, or no add-on to answer
+---with (once the "received" had time to come), or no answer (joined the group once the answers closed).
+---@param entry Prorata.RankedCandidate
+---@return string
+local function responseText(entry)
+    if entry.response then return RESPONSE_TEXTS[entry.response] end
+    local item = selected
+    local candidate = item and candidateOf(item, entry.guid)
+    if item and item.open then
+        if (candidate and candidate.addon) or GetTime() < item.sentAt + RECEIVED_WAIT then return L["Waiting"] end
+        return L["No add-on"]
+    end
+    return item and item.id and L["No answer"] or ""
+end
 
 ---@param row Prorata.CandidateRow
 ---@param entry Prorata.RankedCandidate
@@ -453,6 +660,13 @@ local function initCandidateRow(row, entry)
                             return candidate ~= nil and candidate.response == response
                         end, function() setResponse(guid, response) end)
                     end
+                    -- Their own answer back, once changed.
+                    local answering = selected and candidateOf(selected, guid)
+                    if answering and changedByHand(answering) then
+                        root:CreateDivider()
+                        root:CreateButton(L["Back to their answer: %s"]:format(
+                            RESPONSE_TEXTS[answering.answered.response]), function() resetAnswer(guid) end)
+                    end
                     -- How they ask for it, when it changes its price.
                     local asks = selected and askable(Current.Guild(), selected.link, guid) or {}
                     if asks.tank or asks.offHand then root:CreateDivider() end
@@ -467,8 +681,6 @@ local function initCandidateRow(row, entry)
                             end)
                         end
                     end
-                    root:CreateDivider()
-                    root:CreateButton(L["Remove from the candidates"], function() removeCandidate(guid) end)
                 end)
             elseif Loot.CanWin(self.entry.response) then
                 choose(guid)
@@ -487,16 +699,22 @@ local function initCandidateRow(row, entry)
     row.Rank:SetText(entry.rank and tostring(entry.rank) or "–")
     Lists.SetClassIcon(row.ClassIcon, class)
     row.Name:SetText(Lists.ClassColoredName(ns.Characters.Name(guild, entry.guid), class))
-    row.response:SetText(entry.response and RESPONSE_TEXTS[entry.response] or L["No answer"])
-    local use = selected and useOf(guild, selected.link, entry.guid, entry.tank, entry.offHand)
+    row.response:SetText(responseText(entry))
+    local use = selected and useOf(guild, selected.link, entry.guid, entry.tank, entry.offHand, entry.response)
     row.use:SetText(use and USE_LABELS[use] or "")
     row.priority:SetText(("%.2f"):format(entry.priority))
-    row.roll:SetText(tostring(entry.roll))
+    row.roll:SetText(entry.roll and tostring(entry.roll) or "")
     local notes = {}
     if entry.tie == "won" then notes[#notes + 1] = L["Tie, won the roll"] end
     if entry.tie == "lost" then notes[#notes + 1] = L["Tie, lost the roll"] end
     if entry.belowMinEP then notes[#notes + 1] = L["Below min EP"] end
     if not entry.member then notes[#notes + 1] = L["Guest"] end
+    local candidate = selected and candidateOf(selected, entry.guid)
+    if candidate and candidate.answered then
+        if changedByHand(candidate) then notes[#notes + 1] = L["Changed by you"] end
+    elseif candidate and candidate.byHand then
+        notes[#notes + 1] = L["Set by you"]
+    end
     row.note:SetText(table.concat(notes, ", "))
     row:SetAlpha((entry.rank and not entry.belowMinEP) and 1 or 0.6)
     row.Selected:SetShown(entry.guid == chosen)
@@ -512,30 +730,11 @@ window.NoCandidates = candidatesInset:CreateFontString(nil, "OVERLAY", "GameFont
 window.NoCandidates:SetPoint("CENTER")
 window.NoCandidates:SetWidth(WIDTH - RIGHT_LEFT - 80)
 
--- Add a player -----------------------------------------------------------------------------------
-
-window.AddPlayer = Dialogs.CreateDropdown(window, 200)
--- Above the candidates, on the item list's label line.
-window.AddPlayer:SetPoint("LEFT", window, "TOPLEFT", RIGHT_LEFT, LIST_TOP)
-window.AddPlayer:SetDefaultText(L["Add a player of the group"])
--- The group's players not yet candidates, each with the responses.
-window.AddPlayer:SetupMenu(function(_, root)
-    if not selected then return end
-    local any = false
-    for _, member in ipairs(Current.GroupMembers()) do
-        if not candidateOf(selected, member.guid) then
-            any = true
-            local player = root:CreateButton(Lists.ClassColoredName(member.name, member.class))
-            for _, response in ipairs(RESPONSES) do
-                player:CreateButton(RESPONSE_TEXTS[response], function()
-                    Current.Record(Current.Guild(), { member })
-                    setResponse(member.guid, response)
-                end)
-            end
-        end
-    end
-    if not any then root:CreateTitle(L["Everyone in the group is a candidate."]) end
-end)
+-- The chosen item's answers: sending it, the time left, closing them now.
+window.SendButton = Dialogs.CreateButton(window, L["Send to the group"])
+window.SendButton:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, LIST_TOP)
+window.Answers = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+window.Answers:SetPoint("RIGHT", window.SendButton, "LEFT", -10, 0)
 
 -- The award --------------------------------------------------------------------------------------
 
@@ -563,21 +762,16 @@ window.Others:SetPoint("LEFT", window.AwardButton, "RIGHT", 8, 0)
 window.Others:SetDefaultText(L["Other award"])
 
 -- Your last award in the roster, from this window or elsewhere: its undo; the item comes back without a winner.
-window.LastAward = Dialogs.CreateLastAward(window)
-window.LastAward.UndoButton:SetPoint("BOTTOMRIGHT", -Dialogs.SIDE, Dialogs.BOTTOM)
-window.LastAward:SetPoint("LEFT", window, "BOTTOMLEFT", RIGHT_LEFT, Dialogs.BOTTOM + 11)
-window.LastAward.UndoButton:SetScript("OnClick", function()
-    local guild = Current.Guild()
-    local undone = Dialogs.UndoLastAward(guild, roster)
-    if not undone then return end
+window.LastAward = Dialogs.CreateLastAward(window, function() return roster end, function(undone)
     for _, item in ipairs(items) do
         if item.entry == undone then
             selected, chosen, award.edited = item, nil, false
             break
         end
     end
-    ns.Changed()
 end)
+window.LastAward.UndoButton:SetPoint("BOTTOMRIGHT", -Dialogs.SIDE, Dialogs.BOTTOM)
+window.LastAward:SetPoint("LEFT", window, "BOTTOMLEFT", RIGHT_LEFT, Dialogs.BOTTOM + 11)
 
 -- Below the item list, on two lines.
 window.Status = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -600,6 +794,157 @@ local function gpFor(guild, link, outcome, use)
     return math.floor(Prices.ForOutcome(Prices.Settings(guild), price, outcome) + 0.5), set
 end
 
+-- Sending ----------------------------------------------------------------------------------------
+
+---An item's GPs for each answer, by use: none, then those of its slot; only none for a price set by hand.
+---@param guild Prorata.Guild
+---@param link string
+---@return Prorata.LootGPs
+local function gpsOf(guild, link)
+    local gps = {}
+    local uses = { "" }
+    local item = Current.Item(link)
+    local _, set = Current.Price(guild, link)
+    if item and not set then
+        for _, use in ipairs(Prices.Uses(item.slot)) do uses[#uses + 1] = use end
+    end
+    for _, use in ipairs(uses) do
+        local asked = use ~= "" and use or nil
+        local need = gpFor(guild, link, "need", asked)
+        if need then
+            gps[use] = { need = need, offSpec = gpFor(guild, link, "offSpec", asked) or 0,
+                greed = gpFor(guild, link, "greed", asked) or 0 }
+        end
+    end
+    return gps
+end
+
+---The group's priorities in the roster, ranked as candidates who'd all need it; no rank for a guest.
+---@param guild Prorata.Guild
+---@return Prorata.LootPriority[]
+local function groupPriorities(guild)
+    local members, names = {}, {}
+    for _, member in ipairs(Current.GroupMembers()) do
+        members[#members + 1] = { guid = member.guid, response = "need", roll = 0 }
+        names[member.guid] = member.name
+    end
+    local list = {}
+    for _, c in ipairs(Loot.Rank(guild, roster, members)) do
+        list[#list + 1] = { name = names[c.guid], priority = c.priority, rank = c.member and c.rank or nil }
+    end
+    return list
+end
+
+---The answer time for this loot: typed, else the setting's.
+---@return integer
+local function answerTime()
+    return answerSeconds or ns.settings.loot.answerTime
+end
+
+local ticker
+
+---Each second while answers are open: the time left, and the answers closing when it's up.
+local function tick()
+    local open = false
+    for _, item in ipairs(items) do
+        if item.open and GetTime() >= item.ends then
+            closeAnswers(item)
+            if window:IsShown() then window:Refresh() end
+        elseif item.open and not item.receivedAll and GetTime() >= item.sentAt + RECEIVED_WAIT then
+            -- Those who haven't said "received" have no add-on.
+            item.receivedAll = true
+            if window:IsShown() and item == selected then window:Refresh() end
+        end
+        open = open or item.open == true
+    end
+    if window:IsShown() then window:ShowTimes() end
+    if not open and ticker then
+        ticker:Cancel()
+        ticker = nil
+    end
+end
+
+---Sends items to the group, the group's priorities first; each one's answers open for the answer time. An item sent
+---again starts without candidates.
+---@param list Prorata.LootItem[]
+local function send(list)
+    local guild = Current.Guild()
+    if not roster or not list[1] then return end
+    for _, message in ipairs(Loot.PriorityMessages(groupPriorities(guild))) do Comm.Send(message) end
+    local seconds = answerTime()
+    for _, item in ipairs(list) do
+        if item.id then
+            item.candidates = {}
+            fillCandidates(guild, item)
+            if item == selected then chosen, award.edited = nil, false end
+        end
+        sentCount = sentCount + 1
+        item.id = ("%x-%d"):format(time(), sentCount)
+        item.sentAt, item.ends, item.open, item.receivedAll = GetTime(), GetTime() + seconds, true, false
+        Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link))
+    end
+    if not ticker then ticker = C_Timer.NewTicker(1, tick) end
+    window:Refresh()
+end
+
+---The items that can be sent: without a winner, not sent yet.
+---@return Prorata.LootItem[]
+local function unsent()
+    local guild, list = Current.Guild(), {}
+    for _, item in ipairs(items) do
+        if not item.id and not awardOf(guild, item) then list[#list + 1] = item end
+    end
+    return list
+end
+
+window.RollAll:SetScript("OnClick", function() send(unsent()) end)
+
+-- Not sent: sends it. Open: closes its answers. Closed: sends it again, its answers cleared.
+window.SendButton:SetScript("OnClick", function()
+    local item = selected
+    if not item then return end
+    if item.open then
+        closeAnswers(item)
+        window:Refresh()
+    else
+        send({ item })
+    end
+end)
+
+-- The players' messages: an item received, an answer.
+Comm.On("K", function(body, sender)
+    for _, id in ipairs(Loot.Split(body, ",")) do
+        for _, item in ipairs(items) do
+            if item.id == id and item.open then
+                Current.Record(Current.Guild(), { sender })
+                addCandidate(item, sender.guid).addon = true
+            end
+        end
+    end
+    if window:IsShown() then window:Refresh() end
+end)
+
+Comm.On("A", function(body, sender)
+    local id, response, tank, offHand = Loot.ParseAnswer(body)
+    if not id then return end
+    for _, item in ipairs(items) do
+        if item.id == id and item.open then
+            Current.Record(Current.Guild(), { sender })
+            local candidate = addCandidate(item, sender.guid)
+            candidate.addon, candidate.byHand = true, false
+            -- Need as a tank by their group role; off-spec as a tank as they say; the off-hand as they say.
+            if response == "need" then tank = sender.tank end
+            candidate.response, candidate.tank, candidate.offHand = response, tank, offHand
+            candidate.answered = { response = response, tank = tank, offHand = offHand }
+            candidate.roll = candidate.roll or Loot.Roll()
+            if item == selected then award.edited = false end
+            if window:IsShown() then window:Refresh() end
+            closeIfAllAnswered(item)
+            return
+        end
+    end
+end)
+
 ---Awards the chosen item, says it, and goes on to the next item without a winner.
 ---@param guid string
 ---@param outcome Prorata.Outcome
@@ -614,6 +959,7 @@ local function awardItem(guid, outcome, amount, use)
         { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll })
     if not id then return end
     item.entry = id
+    withdraw(item)
     local text = Dialogs.AwardText(guild, guild.entries[id])
     ns.Print(text)
     Dialogs.Announce(text)
@@ -632,7 +978,7 @@ window.AwardButton:SetScript("OnClick", function()
     local candidate = selected and chosen and candidateOf(selected, chosen)
     if not candidate or not Loot.CanWin(candidate.response) or not award.gp then return end
     ---@cast selected Prorata.LootItem
-    local use = useOf(guild, selected.link, candidate.guid, candidate.tank, candidate.offHand)
+    local use = useOf(guild, selected.link, candidate.guid, candidate.tank, candidate.offHand, candidate.response)
     -- A GP typed is the same whatever the use.
     if award.edited then use = nil end
     awardItem(candidate.guid, candidate.response --[[@as Prorata.Outcome]], award.gp, use)
@@ -674,7 +1020,7 @@ window.Others:SetupMenu(function(_, root)
         for _, outcome in ipairs(WINNING) do
             local defaultGP
             for i, way in ipairs(ways) do
-                local use = useOf(guild, selected.link, member.guid, way.tank, way.offHand)
+                local use = useOf(guild, selected.link, member.guid, way.tank, way.offHand, outcome)
                 local gp = gpFor(guild, selected.link, outcome, use)
                 if i == 1 then defaultGP = gp end
                 -- Another way only when its GP differs: not for an outcome at 0%.
@@ -706,17 +1052,18 @@ function window:Refresh()
         or "")
     self.Roster:GenerateMenu()
     self.Others:GenerateMenu()
-    self.AddPlayer:GenerateMenu()
-    local threshold = ns.settings.loot.threshold
-    self.Threshold:SetText(L["Takes the %s items and better from the game's loot window."]:format(
-        _G["ITEM_QUALITY" .. threshold .. "_DESC"] or ""))
+    self.RollAll:SetEnabled(roster ~= nil and unsent()[1] ~= nil)
+    self.Clear:SetEnabled(items[1] ~= nil)
 
     -- The items.
     self.ItemsLabel:SetText(L["Items (%d)"]:format(#items))
     itemsBox:SetDataProvider(CreateDataProvider(items), ScrollBoxConstants.RetainScrollPosition)
     self.NoItems:SetShown(items[1] == nil)
+    self.NoItems:SetText(L["No item yet: loot one (%s and better), or shift-click one into the field below."]:format(
+        _G["ITEM_QUALITY" .. ns.settings.loot.threshold .. "_DESC"] or ""))
 
-    -- The chosen item and its candidates.
+    -- The chosen item and its candidates: the group's players.
+    for _, other in ipairs(items) do fillCandidates(guild, other) end
     local item = selected
     local entry = item and awardOf(guild, item)
     local ranked = (item and roster) and Loot.Rank(guild, roster, item.candidates) or {}
@@ -727,17 +1074,19 @@ function window:Refresh()
     if not chosen and ranked[1] and ranked[1].rank then chosen = ranked[1].guid end
     candidatesBox:SetDataProvider(CreateDataProvider(ranked), ScrollBoxConstants.RetainScrollPosition)
     self.NoCandidates:SetShown(ranked[1] == nil)
-    self.NoCandidates:SetText(not item and L["Choose an item on the left."]
-        or not roster and L["Choose the roster."]
-        or L["No candidate yet: add the players of the group above, with their response."])
-    self.AddPlayer:SetEnabled(item ~= nil and roster ~= nil and not entry)
+    self.NoCandidates:SetText(not item and L["Choose an item on the left."] or not roster and L["Choose the roster."] or "")
+    self.SendButton:SetText(item and item.open and L["Close answers now"]
+        or item and item.id and L["Send again"] or L["Send to the group"])
+    Dialogs.FitButton(self.SendButton)
+    self.SendButton:SetEnabled(item ~= nil and roster ~= nil and not entry)
+    self:ShowTimes()
 
     -- The GP for the chosen candidate: their response, as they use it.
     local candidate = item and chosen and candidateOf(item, chosen)
     if not award.edited then
         award.gp = nil
         if candidate and item then
-            local use = useOf(guild, item.link, candidate.guid, candidate.tank, candidate.offHand)
+            local use = useOf(guild, item.link, candidate.guid, candidate.tank, candidate.offHand, candidate.response)
             award.gp = gpFor(guild, item.link, candidate.response --[[@as Prorata.Outcome]], use)
         end
         self.GP:SetText(award.gp and tostring(award.gp) or "")
@@ -764,6 +1113,23 @@ function window:Refresh()
     end
 end
 
+---The time left to answer: on each item's row, and over the chosen item's candidates.
+function window:ShowTimes()
+    local guild = Current.Guild()
+    itemsBox:ForEachFrame(function(row)
+        ---@cast row Prorata.LootItemRow
+        row.Status:SetText(itemStatus(guild, row.item))
+    end)
+    local item = selected
+    if item and item.open then
+        self.Answers:SetText(L["Answers close in %s"]:format(timeLeft(item)))
+    elseif item and item.id and not awardOf(guild, item) then
+        self.Answers:SetText(L["Answers closed"])
+    else
+        self.Answers:SetText("")
+    end
+end
+
 -- Opening ----------------------------------------------------------------------------------------
 
 ---Opens the window, or closes it.
@@ -773,6 +1139,7 @@ function LootWindow.Toggle()
         return
     end
     roster = roster or Current.AwardRoster(Current.Guild())
+    window.AnswerTime:SetText(tostring(answerTime()))
     window:Show()
     window:Refresh()
 end
@@ -790,16 +1157,26 @@ end
 ---Takes the game's loot window's items, of the quality set and better.
 ---@return boolean added
 local function takeLoot()
-    local threshold, added = ns.settings.loot.threshold, false
+    local threshold, found = ns.settings.loot.threshold, {}
     for slot = 1, GetNumLootItems() do
         local _, _, _, _, quality = GetLootSlotInfo(slot)
         local link = GetLootSlotLink(slot)
         if link and quality and quality >= threshold then
             local source = GetLootSourceInfo and GetLootSourceInfo(slot) or ""
-            if addItem(link, ("%s:%d:%s"):format(source, slot, link)) then added = true end
+            found[#found + 1] = { link = link, key = ("%s:%d:%s"):format(source, slot, link) }
         end
     end
-    return added
+    local known = {}
+    for _, item in ipairs(items) do known[item.key] = true end
+    local new = {}
+    for _, loot in ipairs(found) do
+        if not known[loot.key] then new[#new + 1] = loot end
+    end
+    if not new[1] then return false end
+    -- A new body's loot: the awarded items before it go.
+    dropItems(false)
+    for _, loot in ipairs(new) do addItem(loot.link, loot.key) end
+    return true
 end
 
 ns.OnChange(function()

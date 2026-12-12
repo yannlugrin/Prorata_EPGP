@@ -31,6 +31,8 @@ local addonName, ns = ...
 ---@field AwardDialog Prorata.AwardDialog
 ---@field Loot Prorata.Loot
 ---@field LootWindow Prorata.LootWindow
+---@field LootPopups Prorata.LootPopups
+---@field Comm Prorata.Comm
 ---@field Main Prorata.Main
 ---@field StandingsTab Frame
 

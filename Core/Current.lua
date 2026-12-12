@@ -250,12 +250,14 @@ function Current.FormulaPriceText(guild, link)
 end
 
 ---How the player would use an item of this slot, when it changes its price: as a hunter by their class, as a tank by
----their group role. Off-hand is never guessed.
+---their group role. Off-hand is never guessed; greed is always at the normal price.
 ---@param guild Prorata.Guild
 ---@param guid string
 ---@param slot string
+---@param outcome Prorata.Outcome?
 ---@return Prorata.Use?
-function Current.Use(guild, guid, slot)
+function Current.Use(guild, guid, slot, outcome)
+    if outcome == "greed" then return nil end
     local uses = {}
     for _, use in ipairs(ns.Prices.Uses(slot)) do uses[use] = true end
     local character = guild.characters[guid]

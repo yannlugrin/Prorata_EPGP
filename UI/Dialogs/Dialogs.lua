@@ -255,10 +255,12 @@ end
 ---Undoes your last award in the roster, and says so in chat and to the group.
 ---@param guild Prorata.Guild
 ---@param roster string?
+---@param expected string? the award meant: nothing is undone when the last one is another
 ---@return string? id the award undone
-function Dialogs.UndoLastAward(guild, roster)
+function Dialogs.UndoLastAward(guild, roster, expected)
     local Current = ns.Current
     local last = roster and ns.Ledger.LastAward(guild, roster, Current.Player())
+    if expected and last ~= expected then return nil end
     if not last or not ns.Ledger.Revert(guild, last, Current.Now(), Current.Player()) then return nil end
     local text = L["Award undone: %s"]:format(Dialogs.AwardText(guild, guild.entries[last]))
     ns.Print(text)
@@ -272,12 +274,28 @@ end
 ---@field UndoButton Button
 ---@field link string? the item of the award shown
 
----The last award's lines and their Undo button: place the button, then the lines' left; the button's OnClick is yours.
+---The last award's lines and their Undo button, which asks first: place the button, then the lines' left.
 ---@param parent Frame
+---@param getRoster fun(): string? the roster whose last award it is
+---@param onUndone fun(id: string)? after the undo
 ---@return Prorata.LastAward
-function Dialogs.CreateLastAward(parent)
+function Dialogs.CreateLastAward(parent, getRoster, onUndone)
     local last = CreateFrame("Frame", nil, parent) --[[@as Prorata.LastAward]]
     last.UndoButton = Dialogs.CreateButton(parent, L["Undo last award"])
+    last.UndoButton:SetScript("OnClick", function()
+        local guild, roster = ns.Current.Guild(), getRoster()
+        local id = roster and ns.Ledger.LastAward(guild, roster, ns.Current.Player())
+        if not id then return end
+        -- The question is shown as a format: its % doubled.
+        local question = L["Undo your last award? %s"]:format(Dialogs.AwardText(guild, guild.entries[id]))
+        StaticPopup_ShowGenericConfirmation((question:gsub("%%", "%%%%")), function()
+            -- The same award, still the last.
+            if Dialogs.UndoLastAward(ns.Current.Guild(), roster, id) then
+                if onUndone then onUndone(id) end
+                ns.Changed()
+            end
+        end)
+    end)
     last:SetPoint("RIGHT", last.UndoButton, "LEFT", -10, 0)
     last:SetHeight(28)
     last.Text = last:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")

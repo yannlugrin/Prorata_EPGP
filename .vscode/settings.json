@@ -50,7 +50,9 @@
         "ChatEdit_InsertLink",
         "ChatFrameUtil",
         "ITEM_QUALITY_COLORS",
-        "CLOSE"
+        "CLOSE",
+        "MinimalSliderWithSteppersMixin",
+        "StaticPopup_ShowGenericConfirmation"
     ],
     "Lua.type.weakUnionCheck": true
 }

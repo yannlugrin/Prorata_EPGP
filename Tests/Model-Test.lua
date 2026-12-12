@@ -687,8 +687,63 @@ do
     check(ns.Loot.UseOf("mainHand", "ROGUE", false, true) == nil, "a main-hand weapon is never in the off-hand")
     check(ns.Loot.UseOf("shield", "HUNTER", false, false) == nil, "a hunter's shield: no use")
     check(ns.Loot.UseOf("major", "WARRIOR", true, false) == nil, "armour: no use")
+    check(ns.Loot.UseOf("oneHand", "HUNTER", true, true, "greed") == nil
+        and ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "greed") == nil, "greed: the normal price, whatever the use")
+    check(ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "offSpec") == "tank", "off-spec keeps the use")
     local roll = ns.Loot.Roll()
     check(roll >= 1 and roll <= 100 and roll % 1 == 0, "a roll is 1 to 100")
+end
+
+-- Loot messages --------------------------------------------------------------------------------------
+
+do
+    local Loot = ns.Loot
+    local link = "|cffa335ee|Hitem:19137::::::::60:::::|h[Onslaught; Girdle]|h|r"
+    local gps = { [""] = { need = 417, offSpec = 0, greed = 104.4 }, tank = { need = 139, offSpec = 0, greed = 35 } }
+    local message = Loot.RollMessage("1a2b-3", 30, gps, "Main; raid", link)
+    check(message == "R;1a2b-3;30;d=417/0/104,t=139/0/35;Main, raid;" .. link, "roll message: " .. message)
+    local roll = Loot.ParseRoll(message:sub(3))
+    check(roll ~= nil and roll.id == "1a2b-3" and roll.seconds == 30 and roll.roster == "Main, raid"
+        and roll.link == link, "roll parsed, the link whole with its ;")
+    check(roll ~= nil and roll.gps[""].need == 417 and roll.gps[""].greed == 104 and roll.gps.tank.need == 139
+        and roll.gps.hunter == nil, "roll GPs parsed")
+    local noPrice = Loot.ParseRoll(Loot.RollMessage("x", 20, {}, "R", link):sub(3))
+    check(noPrice ~= nil and next(noPrice.gps) == nil, "a roll without a price")
+    check(Loot.ParseRoll("x;20;;R;not a link") == nil and Loot.ParseRoll("x;soon;;R;" .. link) == nil,
+        "a bad roll is refused")
+    local long = Loot.RollMessage("x", 30, gps, ("A very long roster name "):rep(20), link)
+    check(#long <= Loot.MAX_MESSAGE and Loot.ParseRoll(long:sub(3)).link == link, "a long roster name is cut")
+
+    local list = {}
+    for i = 1, 40 do
+        list[i] = { name = ("Player%02d Surname"):format(i), priority = i / 7, rank = i % 10 ~= 0 and i or nil }
+    end
+    local messages = Loot.PriorityMessages(list)
+    local all, fits, players = {}, true, nil
+    for _, m in ipairs(messages) do
+        if #m > Loot.MAX_MESSAGE then fits = false end
+        local n, part = Loot.ParsePriorities(m:sub(3))
+        players = n
+        for _, p in ipairs(part) do all[#all + 1] = p end
+    end
+    check(#messages > 1 and fits, ("40 priorities: %d messages, each short enough"):format(#messages))
+    check(players == 40 and #all == 40, "every priority comes back")
+    check(all[7].name == "Player07 Surname" and all[7].priority == 1 and all[7].rank == 7 and all[10].rank == nil,
+        "a priority: name, value to 2 decimals, rank, none for a guest")
+
+    local ids = {}
+    for i = 1, 60 do ids[i] = ("%x-%d"):format(1700000000, i) end
+    local received = Loot.ReceivedMessages(ids)
+    local back = {}
+    for _, m in ipairs(received) do
+        check(#m <= Loot.MAX_MESSAGE, "received message short enough")
+        for _, id in ipairs(Loot.Split(m:sub(3), ",")) do back[#back + 1] = id end
+    end
+    check(#back == 60 and back[60] == ids[60], "every item received comes back")
+
+    local id, response, tank, offHand = Loot.ParseAnswer(Loot.AnswerMessage("1a2b-3", "offSpec", true, false):sub(3))
+    check(id == "1a2b-3" and response == "offSpec" and tank == true and offHand == false, "answer round trip")
+    check(Loot.ParseAnswer("x;maybe;0;0") == nil and Loot.ParseAnswer("x;need;0") == nil, "a bad answer is refused")
 end
 
 print(("%d checks, %d failed"):format(checks, failures))

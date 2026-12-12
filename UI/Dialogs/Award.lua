@@ -346,7 +346,7 @@ dialog.Preview:SetWordWrap(false)
 
 -- Last award -------------------------------------------------------------------------------------
 
-dialog.LastAward = Dialogs.CreateLastAward(dialog)
+dialog.LastAward = Dialogs.CreateLastAward(dialog, function() return state.roster end)
 dialog.LastAward.UndoButton:SetPoint("RIGHT", dialog, "TOPRIGHT", -Dialogs.SIDE, LAST_Y)
 dialog.LastAward:SetPoint("LEFT", dialog, "TOPLEFT", Dialogs.SIDE, LAST_Y)
 
@@ -386,12 +386,15 @@ local function winnerIsHunter(guild)
     return character ~= nil and character.class == "HUNTER"
 end
 
----How the winner uses the item, among the uses that change its price: hunter by class, then tank, then off-hand.
+---How the winner uses the item, among the uses that change its price: hunter by class, then tank, then off-hand; none
+---for greed, always at the normal price, nor without GP.
 ---@param guild Prorata.Guild
 ---@param slot string?
+---@param outcome Prorata.Outcome? the chosen one by default
 ---@return Prorata.Use?
-local function chosenUse(guild, slot)
-    if NO_GP[state.outcome] then return nil end
+local function chosenUse(guild, slot, outcome)
+    outcome = outcome or state.outcome
+    if NO_GP[outcome] or outcome == "greed" then return nil end
     local uses = slotUses(slot)
     if uses.hunter and winnerIsHunter(guild) then return "hunter" end
     if uses.tank and state.tank then return "tank" end
@@ -429,10 +432,6 @@ dialog.AwardButton:SetScript("OnClick", function()
     dialog.LinkInput:SetText("")
     nameInput:SetText("")
     ns.Changed()
-end)
-
-dialog.LastAward.UndoButton:SetScript("OnClick", function()
-    if Dialogs.UndoLastAward(Current.Guild(), state.roster) then ns.Changed() end
 end)
 
 -- Refresh ----------------------------------------------------------------------------------------
@@ -477,10 +476,10 @@ function dialog:Refresh()
     end
     self.Standing:SetText(standing)
 
-    -- The use, for the items whose price it changes; not for a price set by hand, nor without GP.
+    -- The use, for the items whose price it changes; not for a price set by hand, nor greed, nor without GP.
     local noGP = NO_GP[state.outcome]
     local _, setPrice = Current.Price(guild, state.link)
-    local uses = (item and not setPrice and not noGP) and slotUses(item.slot) or {}
+    local uses = (item and not setPrice and not noGP and state.outcome ~= "greed") and slotUses(item.slot) or {}
     local hunter = uses.hunter == true and winnerIsHunter(guild)
     self.Hunter:SetShown(hunter)
     self.Tank:SetShown(uses.tank == true and not hunter)
@@ -489,12 +488,13 @@ function dialog:Refresh()
     self.OffHand:SetChecked(state.offHand)
     self.UseLabel:SetShown(hunter or uses.tank or uses.offHand or false)
 
-    -- Each outcome's share and GP, for the use.
+    -- Each outcome's share and GP, for the use; greed at the normal price.
     local settings = Prices.Settings(guild)
     local use = chosenUse(guild, item and item.slot)
     local price
     price, setPrice = Current.Price(guild, state.link, use)
     for _, outcome in ipairs(OUTCOMES) do
+        local outcomePrice = Current.Price(guild, state.link, chosenUse(guild, item and item.slot, outcome.key))
         local row = self.OutcomeRows[outcome.key]
         row.Selected:SetShown(state.outcome == outcome.key)
         if NO_GP[outcome.key] then
@@ -504,8 +504,8 @@ function dialog:Refresh()
             local percent = outcome.key == "need" and 100
                 or outcome.key == "offSpec" and settings.offSpecPercent or settings.greedPercent
             row.share:SetText(("%s%%"):format(percent))
-            row.gp:SetText(price and L["%s GP"]:format(math.floor(Prices.ForOutcome(settings, price, outcome.key) + 0.5))
-                or "–")
+            row.gp:SetText(outcomePrice and L["%s GP"]:format(
+                math.floor(Prices.ForOutcome(settings, outcomePrice, outcome.key) + 0.5)) or "–")
         end
     end
 

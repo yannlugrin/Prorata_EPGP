@@ -517,7 +517,7 @@ local function award(rest)
     local amount, use
     if outcome ~= "disenchant" and outcome ~= "bank" then
         local info = Current.Item(item)
-        use = info and Current.Use(guild, guid, info.slot)
+        use = info and Current.Use(guild, guid, info.slot, outcome)
         local price, set = Current.Price(guild, item, use)
         if not price then
             ns.Print(L["No price for %s: /prorata item %s <GP> sets one."]:format(item, item))
