@@ -15,9 +15,10 @@ local window = Main.Window
 
 local TITLE_MIDDLE = -44
 local LIST_TOP = -58
--- Under the lists: a line, then two lines of buttons.
-local LIST_BOTTOM = 84
-local LINE_1, LINE_2, LINE_3 = 70, 42, 16
+-- Under the lists, the middles of: a line, then two lines of buttons, the last one clear of the window's bottom
+-- border as the other tabs' footers are.
+local LIST_BOTTOM = 98
+local LINE_1, LINE_2, LINE_3 = 82, 52, 24
 local ROW_HEIGHT = 20
 local EMPTY_TEXT_WIDTH = 220
 -- The three columns.
@@ -143,6 +144,9 @@ panel.NoRosters:SetWidth(ROSTERS_WIDTH - 20)
 panel.NoRosters:SetText(L["No roster yet"])
 
 panel.ShowArchived = Dialogs.CreateCheckbox(panel, L["Show archived rosters"], panel, "BOTTOMLEFT", ROSTERS_LEFT, LINE_1)
+-- Small, to stay in its column.
+panel.ShowArchived.Text:SetFontObject("GameFontHighlightSmall")
+Lists.ClickableLabel(panel.ShowArchived)
 panel.ShowArchived:SetScript("OnClick", function(self)
     showArchived = self:GetChecked()
     panel:Refresh()
@@ -442,7 +446,7 @@ for i, setting in ipairs(SETTINGS) do
     label:SetPoint("LEFT", panel.SettingsInset, "TOPLEFT", 10, y)
     label:SetText(setting.label)
     local input = Dialogs.CreateInput(panel.SettingsInset, SETTING_WIDTH, 7)
-    input:SetJustifyH("RIGHT")
+    Dialogs.AlignRight(input)
     input:SetPoint("RIGHT", panel.SettingsInset, "TOPRIGHT", -10, y)
     input:SetScript("OnTextChanged", function(self, userInput)
         if not userInput then return end

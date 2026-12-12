@@ -143,7 +143,7 @@ local LABEL_GAP = 10
 local function addNumber(key, text, tooltip, labelX, fieldX, row, suffix)
     local label = addLabel(text, labelX, row)
     local input = Dialogs.CreateInput(body, NUMBER_WIDTH, NUMBER_LETTERS)
-    input:SetJustifyH("RIGHT")
+    Dialogs.AlignRight(input)
     -- The game's field draws its border left of its frame; a skinned one on it.
     local function place(inset)
         input:ClearAllPoints()

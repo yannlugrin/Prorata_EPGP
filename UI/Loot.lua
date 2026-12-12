@@ -171,7 +171,7 @@ window.AnswerUnit:SetPoint("RIGHT", window.RollAll, "LEFT", -12, 0)
 window.AnswerUnit:SetText(L["s, this loot only"])
 window.AnswerTime = Dialogs.CreateInput(window, 36, 3, true)
 window.AnswerTime:SetPoint("RIGHT", window.AnswerUnit, "LEFT", -6, 0)
-window.AnswerTime:SetJustifyH("RIGHT")
+Dialogs.AlignRight(window.AnswerTime)
 window.AnswerTime:SetScript("OnTextChanged", function(self, userInput)
     if not userInput then return end
     local seconds = tonumber(self:GetText())

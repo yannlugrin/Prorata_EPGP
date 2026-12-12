@@ -103,6 +103,25 @@ function Dialogs.CreateInput(parent, width, maxLetters, numeric)
     return input
 end
 
+-- The game's field draws its border 5 pixels left of its text, but its right border on its right edge: a number
+-- aligned right gets as much room as on the left.
+local RIGHT_TEXT_INSET = 6
+
+---Aligns a field's text right, a margin before the game's right border; skinned, the skin's own margins.
+---@param input EditBox
+function Dialogs.AlignRight(input)
+    input:SetJustifyH("RIGHT")
+    local skinned = false
+    -- At once when the skin is already handed over, after the field's own skin otherwise.
+    ns.Skin.Apply(function()
+        skinned = true
+        -- Left alone if the skin set margins of its own.
+        local left, right, top, bottom = input:GetTextInsets()
+        if left == 0 and right == RIGHT_TEXT_INSET and top == 0 and bottom == 0 then input:SetTextInsets(0, 0, 0, 0) end
+    end)
+    if not skinned then input:SetTextInsets(0, RIGHT_TEXT_INSET, 0, 0) end
+end
+
 local NOTE_LETTERS = 100
 
 ---The Note line, required: the dialog refreshes as it is typed, to enable its button.
