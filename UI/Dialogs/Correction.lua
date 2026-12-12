@@ -191,7 +191,7 @@ function dialog:Refresh()
 
     -- A note is required.
     local hasNote = Dialogs.NoteText(self.Note) ~= ""
-    self.ApplyButton:SetEnabled(entries[1] ~= nil and state.amount > 0 and hasNote)
+    ns.Lists.SetAllowed(self.ApplyButton, "epgp", entries[1] ~= nil and state.amount > 0 and hasNote)
     if entries[1] and not hasNote then
         self.Status:SetText(L["A note is required."])
     else

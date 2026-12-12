@@ -186,10 +186,20 @@ local function listRosters(includeArchived)
     end
 end
 
+---Whether the player's guild rank has the permission; else says so.
+---@param key Prorata.Permission
+---@return boolean
+local function permitted(key)
+    if Current.Can(key) then return true end
+    ns.Print(Current.Denied(key))
+    return false
+end
+
 rosterCommands[""] = function() listRosters(false) end
 rosterCommands.all = function() listRosters(true) end
 
 rosterCommands.create = function(rest)
+    if not permitted("rosters") then return end
     local guild = Current.Guild()
     local id, err = ns.Rosters.Create(guild, rest, Current.Now(), Current.Player())
     if not id then
@@ -212,6 +222,7 @@ rosterCommands.use = function(rest)
 end
 
 rosterCommands.rename = function(rest)
+    if not permitted("rosters") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local ok, err = ns.Rosters.Rename(guild, roster, rest, Current.Now(), Current.Player())
@@ -220,6 +231,7 @@ end
 
 ---/prorata roster archive [name]: archives the roster named, the chosen one without a name, or brings it back.
 rosterCommands.archive = function(rest)
+    if not permitted("rosters") then return end
     local guild, roster = namedOrChosenRoster(rest)
     if not roster then return end
     local archived = not guild.rosters[roster].archived
@@ -233,6 +245,7 @@ end
 ---/prorata roster delete [name] says what deleting the roster named, the chosen one without a name, removes;
 ---/prorata roster delete [name] confirm deletes it. Only an archived roster.
 rosterCommands.delete = function(rest)
+    if not permitted("rosters") then return end
     -- "confirm" alone, or as the last word after the name.
     local lower = rest:lower()
     local confirm = lower == "confirm" or lower:sub(-8) == " confirm"
@@ -257,6 +270,7 @@ rosterCommands.delete = function(rest)
 end
 
 rosterCommands.set = function(rest)
+    if not permitted("rosters") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local typed, value = rest:match("^(%S+)%s+(%S+)$")
@@ -274,6 +288,7 @@ end
 
 ---Adds the player named, the target without a name, or the whole group with "raid".
 rosterCommands.add = function(rest)
+    if not permitted("rosters") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local players
@@ -298,6 +313,7 @@ rosterCommands.add = function(rest)
 end
 
 rosterCommands.remove = function(rest)
+    if not permitted("rosters") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local guid = Current.FindPlayer(guild, rest)
@@ -332,6 +348,7 @@ end
 ---/prorata start [nolimit]: opens a session on the chosen roster with the group. The session EP goes once a day to each
 ---player, unless "nolimit".
 local function startSession(rest)
+    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster or not leaderOnly() then return end
     local members = Current.GroupMembers()
@@ -358,6 +375,7 @@ end
 
 ---/prorata reward [name]: gives the session EP of this player's open session, on any roster, to a player it skipped.
 local function rewardPlayer(rest)
+    if not permitted("epgp") then return end
     if not leaderOnly() then return end
     local guild, me = Current.Guild(), Current.Player()
     local id = ns.Sessions.OpenBy(guild, me)
@@ -398,6 +416,7 @@ end
 
 ---/prorata ep <amount> [name|raid]: EP to a player, the target, or the whole group; negative to take some away.
 local function giveEP(rest)
+    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local amount, who = rest:match("^(%-?%d+)%s*(.-)%s*$")
@@ -424,6 +443,7 @@ end
 ---/prorata gp <amount> [name]: a GP correction for a player or the target, negative to take some away. Items are
 ---awarded with /prorata award.
 local function chargeGP(rest)
+    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     if rest:find("|H", 1, true) then
@@ -457,6 +477,7 @@ local function itemPrice(rest)
         ns.Print(L["Usage: /prorata item <item link> [GP, or reset for the formula's]"])
         return
     end
+    if after ~= "" and not permitted("config") then return end
     if value then
         ns.Prices.SetItemPrice(guild, id, value, Current.Now(), Current.Player())
         ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item, value))
@@ -495,6 +516,7 @@ local function award(rest)
     local word, who = after:match("^(%S*)%s*(.-)$")
     local outcome = OUTCOME_WORDS[word:lower()]
     if not outcome then outcome, who = "need", after end
+    if not permitted("epgp") then return end
     if who == "" then
         ns.AwardDialog.Open(item, outcome)
         return
@@ -550,12 +572,14 @@ local function decay(rest)
             data.name, last and when(last) or L["never"], percent))
         return
     end
+    if not permitted("epgp") then return end
     local id = ns.Ledger.Decay(guild, roster, percent, Current.Now(), Current.Player())
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
 ---Reverts the last entry this player wrote in the chosen roster.
 local function undo()
+    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local last = ns.Ledger.LastByAuthor(guild, roster, Current.Player())

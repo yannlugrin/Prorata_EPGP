@@ -326,7 +326,8 @@ function Dialogs.ShowLastAward(last, guild, roster)
         last.Text:SetText(L["No award of yours in this roster yet."])
     end
     last.link = entry and entry.item or nil
-    last.UndoButton:SetEnabled(entry ~= nil)
+    -- Only for a guild rank that handles EP and GP.
+    last:SetShown(ns.Lists.SetAllowed(last.UndoButton, "epgp", entry ~= nil))
 end
 
 ---Says it in raid or party chat, after "Prorata: "; nothing alone.

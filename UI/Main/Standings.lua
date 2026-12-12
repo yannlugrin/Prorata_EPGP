@@ -322,9 +322,9 @@ function panel:Refresh()
     self.Counts:SetText(counts)
 
     local editable = not guild.rosters[roster].archived
-    self.AwardButton:SetShown(editable)
-    self.CorrectionButton:SetShown(editable)
-    self.DecayButton:SetShown(editable)
+    for _, button in ipairs({ self.AwardButton, self.CorrectionButton, self.DecayButton }) do
+        Lists.SetAllowed(button, "epgp", nil, editable)
+    end
 end
 
 panel:SetScript("OnShow", panel.Refresh)

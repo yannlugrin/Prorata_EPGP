@@ -29,10 +29,12 @@ Settings.CreateCheckbox(category, Settings.RegisterProxySetting(category, "Prora
     function(value) ns.Launcher.SetCompartmentShown(value) end),
     L["Prorata in the add-on compartment next to the minimap: click to open these settings."])
 
+-- One page per subject, under this one: Loot, Permissions.
+
 -- Loot -------------------------------------------------------------------------------------------
 
-addSectionHeader(L["Loot"])
-Settings.CreateDropdown(category, Settings.RegisterProxySetting(category, "Prorata_LootThreshold",
+local lootCategory = Settings.RegisterVerticalLayoutSubcategory(category, L["Loot"])
+Settings.CreateDropdown(lootCategory, Settings.RegisterProxySetting(lootCategory, "Prorata_LootThreshold",
     Settings.VarType.Number, L["Loot window: items from"], ns.Store.DEFAULTS.profile.loot.threshold,
     function() return ns.settings.loot.threshold end,
     function(value) ns.settings.loot.threshold = value end),
@@ -49,12 +51,68 @@ local answerOptions = Settings.CreateSliderOptions(10, 120, 5)
 answerOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
     return L["%d s"]:format(value)
 end)
-Settings.CreateSlider(category, Settings.RegisterProxySetting(category, "Prorata_LootAnswerTime",
+Settings.CreateSlider(lootCategory, Settings.RegisterProxySetting(lootCategory, "Prorata_LootAnswerTime",
     Settings.VarType.Number, L["Answer time"], ns.Store.DEFAULTS.profile.loot.answerTime,
     function() return ns.settings.loot.answerTime end,
     function(value) ns.settings.loot.answerTime = value end),
     answerOptions,
     L["The seconds the players have to answer for an item sent from the loot window; no answer is a pass. The loot window can change it for one loot."])
+
+-- Permissions: the guild's, shared by its officers ------------------------------------------------
+
+local guildCategory, guildLayout = Settings.RegisterVerticalLayoutSubcategory(category, L["Permissions"])
+
+guildLayout:AddInitializer(CreateSettingsListSectionHeaderInitializer(L["By guild rank"],
+    L["Each permission goes to a guild rank and every rank above it. The guild master always has them all. Outside a guild, everything is allowed."]))
+
+local PERMISSION_TEXTS = {
+    permissions = { L["Change the permissions"], L["The lowest guild rank that can change these permissions."] },
+    config = { L["Change the GP prices"], L["The lowest guild rank that can change the GP formula and set an item's price."] },
+    rosters = { L["Manage the rosters"], L["The lowest guild rank that can create, rename, archive and delete rosters, change their settings, and add or remove their members."] },
+    epgp = { L["Handle EP and GP"], L["The lowest guild rank that can give EP, charge GP, award items, decay, undo, and run sessions as the group's leader."] },
+}
+
+---The guild's ranks a permission can go to, as choices, "Officer and above", by rank index; numbered when the game
+---doesn't give their names. The permission to change the permissions: not above the player's own rank.
+---@param key Prorata.Permission
+---@return table
+local function rankOptions(key)
+    local container = Settings.CreateControlTextContainer()
+    local count = IsInGuild() and GuildControlGetNumRanks and GuildControlGetNumRanks() or 0
+    if count == 0 then count = 10 end
+    for index = ns.Permissions.HighestRank(key, ns.Current.RankIndex()), count - 1 do
+        local name = IsInGuild() and GuildControlGetRankName and GuildControlGetRankName(index + 1)
+        if not name or name == "" then name = L["Rank %d"]:format(index) end
+        container:Add(index, index == 0 and name or L["%s and above"]:format(name))
+    end
+    return container:GetData()
+end
+
+---Whether the player may change the permissions: in a guild, with the permission.
+---@return boolean
+local function canSetPermissions()
+    return ns.data ~= nil and ns.Current.GuildKey() ~= "none" and ns.Current.Can("permissions")
+end
+
+for _, key in ipairs(ns.Permissions.KEYS) do
+    local texts = PERMISSION_TEXTS[key]
+    local initializer = Settings.CreateDropdown(guildCategory, Settings.RegisterProxySetting(guildCategory,
+        "Prorata_Permission_" .. key, Settings.VarType.Number, texts[1], ns.Permissions.DEFAULT_RANK,
+        function()
+            if not ns.data then return ns.Permissions.DEFAULT_RANK end
+            return ns.Permissions.Rank(ns.Current.Guild(), key)
+        end,
+        function(value)
+            if not canSetPermissions() then return end
+            local guild = ns.Current.Guild()
+            local _, err = ns.Permissions.Set(guild, key, value, ns.Current.Now(), ns.Current.Player(),
+                ns.Current.RankIndex())
+            if err == "own" then ns.Print(L["You can't take the permission to change the permissions from your own rank."]) end
+            ns.Changed()
+        end),
+        function() return rankOptions(key) end, texts[2])
+    initializer:AddModifyPredicate(canSetPermissions)
+end
 
 Settings.RegisterAddOnCategory(category)
 

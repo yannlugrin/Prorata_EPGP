@@ -37,6 +37,39 @@ function Current.IsLeader()
     return not IsInGroup() or UnitIsGroupLeader("player")
 end
 
+---The player's guild rank index, 0 for the guild master; nil outside a guild or before the game knows it.
+---@return integer?
+function Current.RankIndex()
+    if not IsInGuild() then return nil end
+    local _, _, rankIndex = GetGuildInfo("player")
+    return rankIndex
+end
+
+---Whether the player's guild rank has the permission. Outside a guild, everything is allowed; in a guild whose rank
+---the game doesn't give yet, nothing.
+---@param key Prorata.Permission
+---@return boolean
+function Current.Can(key)
+    if Current.GuildKey() == "none" then return true end
+    local rank = Current.RankIndex()
+    return rank ~= nil and ns.Permissions.Allows(Current.Guild(), key, rank)
+end
+
+-- What a rank without the permission is told.
+local DENIED = {
+    permissions = ns.L["Your guild rank can't change the permissions."],
+    config = ns.L["Your guild rank can't change the guild's GP prices."],
+    rosters = ns.L["Your guild rank can't manage the rosters."],
+    epgp = ns.L["Your guild rank can't handle EP and GP."],
+}
+
+---Why the player can't, for a permission their guild rank doesn't have.
+---@param key Prorata.Permission
+---@return string
+function Current.Denied(key)
+    return DENIED[key]
+end
+
 ---@return string
 function Current.Player()
     return UnitGUID("player")
@@ -274,6 +307,8 @@ end
 function Current.CheckSessions()
     if not ns.data then return end
     local guild, me = Current.Guild(), Current.Player()
+    -- Without the permission, the session gives no more EP; the leader can still end it.
+    if not Current.Can("epgp") then return end
     local mine = {}
     for _, id in ipairs(ns.Sessions.Open(guild)) do
         if guild.sessions[id].startedBy == me then mine[#mine + 1] = id end

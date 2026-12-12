@@ -108,6 +108,20 @@ function Lists.CreateButton(parent, text)
     return button
 end
 
+---Shows a control that changes the guild's data only to a guild rank with the permission, and only when `shown` (true
+---when not given); enables it when `enabled`.
+---@param control table a Button, a CheckButton, a dropdown, an edit box
+---@param key Prorata.Permission
+---@param enabled boolean?
+---@param shown boolean?
+---@return boolean shown
+function Lists.SetAllowed(control, key, enabled, shown)
+    local visible = shown ~= false and ns.Current.Can(key)
+    control:SetShown(visible)
+    if enabled ~= nil then control:SetEnabled(enabled) end
+    return visible
+end
+
 -- Columns ----------------------------------------------------------------------------------------
 
 ---A column right of a list's name, which takes the space left of them.

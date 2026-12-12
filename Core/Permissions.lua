@@ -1,0 +1,78 @@
+local _, ns = ...
+---@cast ns Prorata.Namespace
+
+---Who may do what in the guild: each permission goes to a guild rank and every rank above it (a lower rank index). The
+---guild master (rank 0) always may, so a wrong setting can always be fixed. Outside a guild, everything is allowed.
+---@class Prorata.Permissions
+local Permissions = {}
+ns.Permissions = Permissions
+
+---@alias Prorata.Permission "permissions"|"config"|"rosters"|"epgp"
+
+---The permissions, in the order shown: change the permissions; change the guild's config (GP formula, item prices);
+---manage the rosters (create, rename, archive, delete, settings, members); handle EP and GP (give, charge, award, decay,
+---undo, sessions).
+---@type Prorata.Permission[]
+Permissions.KEYS = { "permissions", "config", "rosters", "epgp" }
+
+---The lowest rank allowed by default: ranks 0 to 2.
+Permissions.DEFAULT_RANK = 2
+
+-- The highest rank index the game has: ten ranks, 0 to 9.
+local MAX_RANK = 9
+
+local KNOWN = {}
+for _, key in ipairs(Permissions.KEYS) do KNOWN[key] = true end
+
+---A permission's lowest rank allowed, and who set it when, so that sync keeps the last change.
+---@class Prorata.PermissionSetting
+---@field rank integer the lowest rank allowed, by rank index (0 = guild master)
+---@field at number
+---@field by string the GUID of who set it
+
+---The lowest rank allowed: the rank index given and every rank above it.
+---@param guild Prorata.Guild
+---@param key Prorata.Permission
+---@return integer
+function Permissions.Rank(guild, key)
+    local set = guild.permissions and guild.permissions[key]
+    return set and set.rank or Permissions.DEFAULT_RANK
+end
+
+---Whether a player of that rank index has the permission; the guild master always has.
+---@param guild Prorata.Guild
+---@param key Prorata.Permission
+---@param rankIndex integer
+---@return boolean
+function Permissions.Allows(guild, key, rankIndex)
+    return rankIndex == 0 or rankIndex <= Permissions.Rank(guild, key)
+end
+
+---The highest rank the author can give the permission to change the permissions: not above their own, so that they
+---can't take it from their own rank. Any rank for the guild master, or when the author's rank isn't known.
+---@param key Prorata.Permission
+---@param authorRank integer?
+---@return integer
+function Permissions.HighestRank(key, authorRank)
+    if key ~= "permissions" or not authorRank then return 0 end
+    return authorRank
+end
+
+---Sets a permission's lowest rank allowed. The permission to change the permissions can't go above the author's own
+---rank: no one takes it from their own rank (the guild master always keeps it).
+---@param guild Prorata.Guild
+---@param key Prorata.Permission
+---@param rank integer a rank index, 0 to 9
+---@param now number
+---@param author string
+---@param authorRank integer? the author's rank index; nil when not known
+---@return boolean ok
+---@return "permission"|"rank"|"own"? error
+function Permissions.Set(guild, key, rank, now, author, authorRank)
+    if not KNOWN[key] then return false, "permission" end
+    if type(rank) ~= "number" or rank ~= math.floor(rank) or rank < 0 or rank > MAX_RANK then return false, "rank" end
+    if rank < Permissions.HighestRank(key, authorRank) then return false, "own" end
+    guild.permissions = guild.permissions or {}
+    guild.permissions[key] = { rank = rank, at = now, by = author }
+    return true
+end

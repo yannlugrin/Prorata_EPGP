@@ -19,6 +19,8 @@ ns.Store = Store
 ---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom, so a deletion can be shared
 ---@field priceSettings table? the GP price settings changed from Prices.DEFAULTS, shared by the rosters
 ---@field itemPrices table<number, Prorata.ItemPrice>? the prices set by hand, by item ID, in place of the formula's
+---@field permissions table<Prorata.Permission, Prorata.PermissionSetting>? the lowest rank allowed for each permission
+---changed from Permissions.DEFAULT_RANK
 
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings

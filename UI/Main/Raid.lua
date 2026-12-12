@@ -198,7 +198,7 @@ local choices = {}
 local onceADay = true
 ---@type { sessionEP: number?, startBonusEP: number? } the amounts the leader typed; the roster's settings when nil
 local amounts = {}
----@type boolean the player may start a session: the group's leader
+---@type boolean the player may start a session: the group's leader, whose guild rank handles EP and GP
 local canStart = false
 
 function resetChoices()
@@ -393,7 +393,8 @@ local function initAttendeeRow(row, entry)
     else
         -- What a click gives: the session EP; the start bonus is given at the start only.
         local sessionEP = Sessions.Amounts(guild, shownSession)
-        setAmount(row.Amount, sessionEP, false, canManage and L["Click: give the EP to this player."] or nil)
+        setAmount(row.Amount, sessionEP, false,
+            canManage and Current.Can("epgp") and L["Click: give the EP to this player."] or nil)
     end
 end
 
@@ -466,7 +467,7 @@ panel.Empty.Heading:SetPoint("BOTTOM", panel.Empty.Text, "TOP", 0, 12)
 ---@param guild Prorata.Guild
 ---@param roster string
 local function showStart(guild, roster)
-    canStart = Current.IsLeader()
+    canStart = Current.IsLeader() and Current.Can("epgp")
     local members = Current.GroupMembers()
     local skipped = Sessions.Preview(guild, roster, members, Current.DayStart(), onceADay)
     local entries, ticked = {}, 0
@@ -491,7 +492,7 @@ local function showStart(guild, roster)
         panel.Info:SetText(L["Session EP %s, start bonus %s"]:format(whole(sessionEP), whole(startBonusEP)))
     end
     panel.Summary:SetText(canStart and L["%d of %d players get the EP."]:format(ticked, #members)
-        or L["Only the group's leader starts a session."])
+        or (Current.IsLeader() and Current.Denied("epgp") or L["Only the group's leader starts a session."]))
     panel.StartButton:SetShown(canStart)
 end
 
@@ -540,7 +541,8 @@ function panel:Refresh()
     local guild = Current.Guild()
     local session = Sessions.OpenBy(guild, Current.Player())
     local roster = session and guild.sessions[session].roster or nextRoster(guild)
-    local leader = Current.IsLeader()
+    -- A leader whose guild rank doesn't handle EP and GP sees the start as the others do.
+    local leader = Current.IsLeader() and Current.Can("epgp")
     if roster ~= choicesRoster then
         resetChoices()
         choicesRoster = roster

@@ -19,6 +19,7 @@ local addonName, ns = ...
 ---@field Sessions Prorata.Sessions
 ---@field Standings Prorata.Standings
 ---@field Prices Prorata.Prices
+---@field Permissions Prorata.Permissions
 ---@field Current Prorata.Current
 ---@field Commands Prorata.Commands
 ---@field Skin Prorata.Skin
@@ -71,6 +72,9 @@ local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
 frame:RegisterEvent("GROUP_ROSTER_UPDATE")
+-- A new guild rank, or the guild's ranks changed: the permissions follow.
+frame:RegisterEvent("PLAYER_GUILD_UPDATE")
+frame:RegisterEvent("GUILD_RANKS_UPDATE")
 
 frame:SetScript("OnEvent", function(_, event, ...)
     local arg1 = ...
@@ -82,6 +86,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
         C_Timer.NewTicker(10, ns.Current.CheckSessions)
     elseif event == "GROUP_ROSTER_UPDATE" then
         ns.Current.CheckSessions()
+    elseif ns.data then
+        ns.Changed()
     end
 end)
 

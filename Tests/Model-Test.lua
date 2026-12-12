@@ -8,7 +8,7 @@ local root = (arg and arg[1]) or "."
 local ns = {}
 for _, file in ipairs({
     "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/Rosters.lua", "Core/Sessions.lua",
-    "Core/Standings.lua", "Core/Prices.lua", "Core/Loot.lua",
+    "Core/Standings.lua", "Core/Prices.lua", "Core/Loot.lua", "Core/Permissions.lua",
 }) do
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
@@ -245,6 +245,39 @@ do
     check(keys["session:" .. tostring(id)] == 1 and keys["bonus:" .. tostring(id)] == 1, "a session's EP and bonus carry their keys")
     ns.Ledger.AwardEP(guild, main, { P1 }, 100, "session", T0 + 1, OTHER, { session = id, unique = "session:" .. tostring(id) })
     check(near(ns.Sessions.Earned(guild, id)[P1], 110), "a session's earned EP counts each player once")
+end
+
+-- Permissions ------------------------------------------------------------------------------------
+
+do
+    local guild = { characters = {}, rosters = {}, entries = {}, sessions = {} }
+    local P = ns.Permissions
+    for _, key in ipairs(P.KEYS) do
+        check(P.Rank(guild, key) == 2, "by default, " .. key .. " goes to ranks 0 to 2")
+    end
+    check(P.Allows(guild, "epgp", 0) and P.Allows(guild, "epgp", 2) and not P.Allows(guild, "epgp", 3),
+        "a rank and every rank above it")
+    check(P.Set(guild, "epgp", 4, T0, OFFICER) and P.Rank(guild, "epgp") == 4, "lowering the rank allowed")
+    check(P.Allows(guild, "epgp", 4) and not P.Allows(guild, "epgp", 5), "the new lowest rank")
+    check(guild.permissions.epgp.at == T0 and guild.permissions.epgp.by == OFFICER, "who set it and when, for sync")
+    check(P.Set(guild, "permissions", 1, T0, OFFICER) and not P.Allows(guild, "permissions", 2), "raising the rank allowed")
+    P.Set(guild, "config", 0, T0, OFFICER)
+    check(P.Allows(guild, "config", 0) and not P.Allows(guild, "config", 1), "the guild master alone")
+    check(select(2, P.Set(guild, "loot", 1, T0, OFFICER)) == "permission", "an unknown permission is refused")
+    check(select(2, P.Set(guild, "epgp", -1, T0, OFFICER)) == "rank"
+        and select(2, P.Set(guild, "epgp", 10, T0, OFFICER)) == "rank"
+        and select(2, P.Set(guild, "epgp", 1.5, T0, OFFICER)) == "rank", "a rank is 0 to 9")
+    check(P.Rank(guild, "epgp") == 4, "a refused change changes nothing")
+
+    -- No one takes the permission to change the permissions from their own rank.
+    P.Set(guild, "permissions", 3, T0, OFFICER)
+    check(select(2, P.Set(guild, "permissions", 1, T0, OFFICER, 2)) == "own" and P.Rank(guild, "permissions") == 3,
+        "a rank 2 can't give the permissions to ranks above it only")
+    check(P.Set(guild, "permissions", 2, T0, OFFICER, 2), "a rank 2 can keep it to its own rank")
+    check(P.Set(guild, "permissions", 0, T0, OFFICER, 0) and P.Rank(guild, "permissions") == 0,
+        "the guild master can keep it for themselves")
+    check(P.Set(guild, "epgp", 0, T0, OFFICER, 2), "the other permissions have no such limit")
+    check(P.Set(guild, "permissions", 1, T0, OFFICER), "an author of unknown rank isn't limited")
 end
 
 -- Ledger and standings ---------------------------------------------------------------------------

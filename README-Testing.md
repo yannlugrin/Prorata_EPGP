@@ -85,7 +85,7 @@ Some items in your bags help; a few players in a group, a hunter among them, are
 
 ## Loot window
 
-Some items in your bags help; a group of a few players, a hunter among them, is best. Lower *Loot window: items from* (Options › AddOns › Prorata) to Uncommon to try it on green items.
+Some items in your bags help; a group of a few players, a hunter among them, is best. Lower *Loot window: items from* (Options › AddOns › Prorata › Loot) to Uncommon to try it on green items.
 
 - `/prorata loot` opens and closes it; Escape and × close it. At the top right: *Answer time* (the setting's, 30 s by default), "s, this loot only", *Roll all*.
 - With your session open: the roster is the session's, the roster menu is disabled, and "Your session is open on <roster>." beside it; starting or ending the session with the window open switches it at once. Without a session: the chosen roster, which can be changed.
@@ -107,7 +107,7 @@ Some items in your bags help; a group of a few players, a hunter among them, is 
 
 Alone, the messages come back to you: you get the popups yourself and answer them as a raider would. In a group, everyone with Prorata gets them; a friend with the add-on is best.
 
-- Options › AddOns › Prorata: *Answer time*, 10 to 120 s by 5, 30 by default.
+- Options › AddOns › Prorata › Loot: *Answer time*, 10 to 120 s by 5, 30 by default.
 - Loot window, a few items in the list, a roster chosen: *Roll all* sends every item without a winner not sent yet; each row shows "Rolling 0:30" counting down. *Send to the group* (top right of the candidates) sends the chosen item alone.
 - Typing 15 in *Answer time* before sending: 15 s for that loot; closing and opening the window puts the setting's time back.
 - A popup per item, stacked at the top of the screen ("Loot 1 of 3"), its title drags the stack: icon (its tooltip), link, quality · slot · item level · roster, "Your priority 1.23 (#2 of 5)" (or "(guest)"), the buttons Need, Off-spec, Greed, Pass (names only, no GP). On a one-hander, a shield or a main-hand weapon: *Off-spec as a tank*, unticked; *In the off-hand* on a one-hander, unticked. A hunter on a weapon: no boxes (the hunter's price comes from the class). An item with a price set by hand: no boxes.
@@ -138,6 +138,24 @@ Items that leave the loot without Prorata (the friend inside the instance, maste
 - Award an item with the loot closed ("<name>, to give"), then open the loot and take the item into your bags yourself: after a second, "[item]: <name>, trade with <you> to get it." in group chat, and the row "<name>, to trade".
 - A new body's loot, and *Clear* › *Remove the awarded items*, keep the items still to trade from your bags; once traded, they go like any awarded item.
 - Loot a body with two items, take the first into your bags, close and reopen the loot: the second item isn't added twice.
+
+## Permissions
+
+In a guild. The guild master always has every permission: to see a refusal, play a character of a lower rank, or (as guild master) set a permission to a rank above an alt's and log the alt.
+
+- *Options › AddOns › Prorata*: the General page (minimap button, compartment), then the *Loot* page (*Loot window: items from*, *Answer time*) and the *Permissions* page in the list under it.
+- *Permissions*: the *By guild rank* section, its header tooltip explains it. Four dropdowns, *Change the permissions*, *Change the GP prices*, *Manage the rosters*, *Handle EP and GP*, each on the guild's third rank ("<rank name> and above"); the list shows the guild's own rank names, the first one without "and above". Each tooltip says what it covers.
+- Change one: it stays after `/reload`. With a rank that lacks *Change the permissions*, the four dropdowns are greyed.
+- Below the guild master, *Change the permissions* lists only your own rank and those below it: you can't take it from your own rank. The guild master's list has every rank; the other three dropdowns have every rank for everyone.
+- Outside a guild: the dropdowns are greyed, and everything else is allowed.
+- A rank without *Handle EP and GP*:
+    - Standings tab: no *Award*, *EP/GP correction* or *Decay* button. `/prorata award <item>` says "Your guild rank can't handle EP and GP." and opens nothing. A window already open when the rank changes hides its *Award*, *Apply*, *Decay* button, and the last award with *Undo last award*.
+    - Raid tab as group leader: the start shows as the other players see it, with "Your guild rank can't handle EP and GP." instead of the summary; no amount can be clicked. A session already open can still be ended; its late players no longer get the EP by themselves.
+    - Loot window: no *Answer time*, *Roll all*, *Send to the group*, *GP*, *Award to*, *Other award*, *Keep the GP typed as its price*, last award or *Undo*: the items, their candidates and *Clear* still show and work.
+    - `/prorata ep 10`, `gp 10`, `award`, `award <item> need <name>`, `decay confirm`, `undo`, `start`, `reward`: the message, nothing written. `/prorata award` refuses too; `/prorata decay` still shows the last decay; `/prorata end` still ends your session.
+- A rank without *Manage the rosters*: `/prorata roster create|rename|archive|delete|set|add|remove` say "Your guild rank can't manage the rosters."; `/prorata roster` and `roster use` still work.
+- A rank without *Change the GP prices*: `/prorata item <item> 120` and `reset` refuse; `/prorata item <item>` still shows the price. In the loot window, *Keep the GP typed as its price* isn't shown, and the award keeps no price.
+- Promote or demote the character in the guild: the buttons follow at once, without `/reload`.
 
 ## Rosters, sessions and the ledger (commands)
 

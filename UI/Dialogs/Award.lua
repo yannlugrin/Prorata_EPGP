@@ -541,7 +541,7 @@ function dialog:Refresh()
     -- The last award, to undo.
     Dialogs.ShowLastAward(self.LastAward, guild, state.roster)
 
-    self.AwardButton:SetEnabled(award ~= nil)
+    ns.Lists.SetAllowed(self.AwardButton, "epgp", award ~= nil)
     if not state.roster then
         self.Status:SetText(L["Choose the roster."])
     elseif not state.link then

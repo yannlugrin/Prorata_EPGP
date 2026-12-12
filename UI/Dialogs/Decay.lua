@@ -214,7 +214,7 @@ function dialog:Refresh()
     Dialogs.FitButton(self.DecayButton)
     -- A note is required.
     local hasNote = Dialogs.NoteText(self.Note) ~= ""
-    self.DecayButton:SetEnabled(valid and hasNote)
+    ns.Lists.SetAllowed(self.DecayButton, "epgp", valid and hasNote)
     if entries[1] and not hasNote then
         self.Status:SetText(L["A note is required."])
     else

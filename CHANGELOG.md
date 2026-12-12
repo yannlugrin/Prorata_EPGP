@@ -20,6 +20,8 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - In the loot window, the GP typed for an item without a price can be kept as its price (*Keep the GP typed as its price*, ticked by default), as `/prorata item` does.
 - Greed is always at the item's normal price, whatever the use: in the loot window, the award window and `/prorata award`.
 - The starting EP, a session's EP and start bonus, and a loot window award count once per player, even if written twice (two officers before their ledgers are shared); the ledger marks the extra one "already counted for".
+- Permissions by guild rank, in *Options › AddOns › Prorata › Permissions*: change the permissions, change the GP prices, manage the rosters, handle EP and GP; each to a rank and the ranks above it (ranks 0 to 2 by default), the guild master always. Without one, its buttons are hidden and its commands refuse.
+- The settings are one page per subject under Options › AddOns › Prorata: General, Loot, Permissions.
 - GP prices on item tooltips, from epgpweb's formula with the guild's settings (base 48.3, doubling every 26 item levels), and the price for a hunter, a tank or an off-hand where it differs.
 
 ## [0.1.0-beta.1] - 2026-12-11
