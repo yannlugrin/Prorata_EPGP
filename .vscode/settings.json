@@ -54,6 +54,7 @@
         "MinimalSliderWithSteppersMixin",
         "StaticPopup_ShowGenericConfirmation",
         "StaticPopup_ShowCustomGenericInputBox",
+        "StaticPopup_ShowCustomGenericConfirmation",
         "StaticPopup_FindVisible",
         "CreateScrollBoxLinearView"
     ],

@@ -306,12 +306,23 @@ rosterCommands.ruleset = function(rest)
         return
     end
     if not permitted("rosters") then return end
+    -- "confirm" as the last word after the name.
+    local confirm = rest:lower():sub(-8) == " confirm"
+    local typed = confirm and rest:sub(1, #rest - 7):match("^(.-)%s*$") or rest
     local roster
     guild, roster = activeRoster()
     if not roster then return end
-    local id = ns.Rulesets.FindByName(guild, rest, L["Default"])
+    local id = ns.Rulesets.FindByName(guild, typed, L["Default"])
     if not id then
-        ns.Print(L["No ruleset named %s: /prorata roster ruleset lists them."]:format(rest))
+        ns.Print(L["No ruleset named %s: /prorata roster ruleset lists them."]:format(typed))
+        return
+    end
+    local _, old = ns.Rulesets.OfRoster(guild, roster)
+    -- Another ruleset changes the price of every item awarded from now on: said before, to be sure.
+    if id ~= old and not confirm then
+        local name = Current.RulesetName(guild, id)
+        ns.Print(L["Changing the ruleset of %s from %s to %s changes the GP of the items awarded from now on; past awards keep theirs. Be careful with this change. Type /prorata roster ruleset %s confirm to change it."]
+            :format(guild.rosters[roster].name, Current.RulesetName(guild, old), name, name))
         return
     end
     ns.Rosters.SetRuleset(guild, roster, id, Current.Now(), Current.Player())
@@ -688,7 +699,7 @@ local function help()
         "/prorata roster archive [name] — " .. L["archive a roster, the chosen one without a name, or bring it back"],
         "/prorata roster delete [name] — " .. L["delete an archived roster, the chosen one without a name"],
         "/prorata roster set <setting> <number> — " .. L["change a setting of the chosen roster"],
-        "/prorata roster ruleset [name] — " .. L["the chosen roster uses that ruleset; without a name, the rulesets"],
+        "/prorata roster ruleset [name] [confirm] — " .. L["the chosen roster uses that ruleset; without a name, the rulesets"],
         "/prorata roster add|remove [name] — " .. L["add or remove a player, the target without a name; add raid adds the group"],
         "/prorata start [nolimit] | end — " .. L["start a session with the group, or end yours; nolimit gives the session EP to players already rewarded today"],
         "/prorata reward [name] — " .. L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"],

@@ -37,6 +37,7 @@ local addonName, ns = ...
 ---@field Comm Prorata.Comm
 ---@field Main Prorata.Main
 ---@field StandingsTab Frame
+---@field RostersTab Frame
 
 ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)
 

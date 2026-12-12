@@ -46,6 +46,27 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - Both dialogs open and overlapping: the last opened is whole in front; clicking the other brings it whole in front.
 - With either dialog open, a change elsewhere (`/prorata ep 10`) updates its preview at once; archiving the roster closes it.
 
+## Main window: Rosters
+
+Restart the client first: the tab is a new file. In a guild, with *Manage the rosters*.
+
+- The window has three tabs: Standings, Raid, Rosters. The Rosters tab has three columns: *Rosters*, the members, *Settings*.
+- No roster yet: "No roster yet" in the list, "Choose a roster on the left, or create one with New." in the middle, no settings.
+- *New*: the game's popup asks "The new roster's name:"; *Create* with a name: the roster is listed and chosen (highlighted), and the Standings tab shows it. An empty name, or one longer than 40: "A roster name has 1 to 40 characters."; an existing name in another case: "Another roster already has this name."
+- *Rename*: the popup has the current name selected; the new name shows in the list and the Standings dropdown at once.
+- Click another roster: it's highlighted, the members and settings follow, and the Standings tab shows it.
+- Members: the title says "Members of <roster> (N)"; each row has the class icon, the class-coloured name, the guild rank (empty for a non-member of the guild) and the joining date. Under the list, "A player added gets the starting EP once: N."
+- Type a guild member's first name who isn't in the group and never seen (offline is fine), then Enter or *Add*: "<Name> added to <roster>.", the member shows with their class and rank, and the Standings tab shows their starting EP. An unknown name: "No player found: give a name, or target the player." Empty with a player targeted: the target is added.
+- Type the first letters of a name in the add field: the game's completion box lists the players who aren't members yet, the group's first (party colour, "Group"), then the guild's (guild colour, "Guild"), then the others seen before; Tab or the arrows move in it, a surname's first letters find it too. Picking one, or Enter on it, adds them at once and empties the field.
+- *Add the target*: the target is added; no player targeted: the same message. *Add the group* (disabled outside a group): "N players added to <roster>." for those not members yet.
+- Right-click a member: a menu with their name and *Remove from the roster*: they leave the list; `/prorata log` shows the removal.
+- Settings: hover a field for its tooltip. Change *Starting EP* and *Decay %*: *Save* and *Revert* enable. *Revert*: the values come back. Change them again, *Save*: the values stay, `/prorata log` shows each change. Type `abc` or `150` in *Decay %*, *Save*: "Not a valid value for Decay %.", the text stays typed, the other changes are saved. `12,5` is taken as 12.5. Typing in a field, then choosing another roster: the typing is dropped.
+- With a second ruleset (GP formula page, *New*): *Ruleset* shows under the settings, with the roster's; pick the other one, *Save*: a confirmation names the roster, both rulesets, and warns that the items awarded from now on cost the new ruleset's GP. *No* or Escape: nothing is saved, the *Ruleset* dropdown is back on the roster's ruleset, the values typed stay (*Save* still enabled when there are some). *Yes*: everything is saved, `/prorata roster ruleset` shows it active. *Save* with only other settings changed, or the same ruleset picked back: no confirmation. With one ruleset, no *Ruleset* line.
+- *Delete* on an active roster is disabled; its tooltip says "Archive it first." *Archive* (with your session open on it: "A session is open on <roster>: end it first with /prorata end."): the roster is greyed "(archived)", stays listed while chosen, the button turns to *Bring back*, *Rename*, the members' add line and the settings are read-only (fields grey, no *Save*).
+- Choose another roster: the archived one leaves the list; tick *Show archived rosters*: it's back (the box isn't kept after `/reload`).
+- *Delete* on the archived roster: the confirmation gives its members, ledger entries and sessions; *Yes*: it's gone, no roster chosen. *No*: nothing changes.
+- A change from a command (`/prorata roster add <name>`, `/prorata roster set baseGP 2`) shows in the open tab at once.
+
 ## Main window: Raid
 
 Alone, the group is you; with a friend, try the greyed players too.
@@ -162,10 +183,10 @@ Items that leave the loot without Prorata (the friend inside the instance, maste
 - *GP formula* page: *Ruleset* shows "Default" ("Par défaut") and *New*, *Rename*, *Delete*; *Delete* is greyed, its tooltip says the default ruleset can't be deleted. The dropdown's tooltip says which rosters use it.
 - *New*, "Raid 10": the page shows Raid 10 with the default formula. *New* again with "raid 10" or "default": "Another ruleset already has this name." in chat.
 - Change *Base* in Raid 10 to 30; switch the dropdown to Default: its base hasn't moved.
-- `/prorata roster ruleset`: both rulesets listed, the chosen roster's marked "(active)" ("(actif)"). `/prorata roster ruleset raid 10`: "<roster> uses the ruleset Raid 10."; `/prorata roster` adds "Ruleset: Raid 10"; `/prorata log` shows "Ruleset: Default to Raid 10".
+- `/prorata roster ruleset`: both rulesets listed, the chosen roster's marked "(active)" ("(actif)"). `/prorata roster ruleset raid 10`: the warning ("Changing the ruleset of <roster> from Default to Raid 10 changes the GP …"), nothing changed; `/prorata roster ruleset raid 10 confirm`: "<roster> uses the ruleset Raid 10."; the ruleset already used, without `confirm`: no warning; `/prorata roster` adds "Ruleset: Raid 10"; `/prorata log` shows "Ruleset: Default to Raid 10".
 - Item tooltips now say "Prorata (Raid 10): N GP", at the lower price. Award window and loot window on that roster: the same price. A roster still on Default: the default price.
 - `/prorata item <link> 300`: "<item> (Raid 10): price set to 300 GP…"; Default's price for it unchanged.
-- *Delete* on Raid 10 while the roster uses it: greyed, the tooltip names the roster. `/prorata roster ruleset default`, then *Delete*, confirm: gone, the page shows Default; the tooltips lose the ruleset name.
+- *Delete* on Raid 10 while the roster uses it: greyed, the tooltip names the roster. `/prorata roster ruleset default confirm`, then *Delete*, confirm: gone, the page shows Default; the tooltips lose the ruleset name.
 - *Rename* on Default: the name is ready to type over; "Raid 25": shown everywhere, as "Raid 25 (par défaut)" in the page's dropdown, and "Default" is then a free name. *Rename* it "par défaut" (any case): back to no name of its own, "Par défaut" alone in the dropdown, "Default" for an English client.
 - Closing and reopening the options keeps the ruleset shown; after `/reload`, the page opens on your session's or chosen roster's ruleset.
 - A rank without *Change the GP prices*: no *New*, *Rename*, *Delete*, the dropdown still switches; `/prorata roster ruleset <name>` needs *Manage the rosters*.
@@ -184,7 +205,7 @@ In a guild. The guild master always has every permission: to see a refusal, play
     - Raid tab as group leader: the start shows as the other players see it, with "Your guild rank can't handle EP and GP." instead of the summary; no amount can be clicked. A session already open can still be ended; its late players no longer get the EP by themselves.
     - Loot window: no *Answer time*, *Roll all*, *Send to the group*, *GP*, *Award to*, *Other award*, *Keep the GP typed as its price*, last award or *Undo*: the items, their candidates and *Clear* still show and work.
     - `/prorata ep 10`, `gp 10`, `award`, `award <item> need <name>`, `decay confirm`, `undo`, `start`, `reward`: the message, nothing written. `/prorata award` refuses too; `/prorata decay` still shows the last decay; `/prorata end` still ends your session.
-- A rank without *Manage the rosters*: `/prorata roster create|rename|archive|delete|set|add|remove` say "Your guild rank can't manage the rosters."; `/prorata roster` and `roster use` still work.
+- A rank without *Manage the rosters*: `/prorata roster create|rename|archive|delete|set|add|remove` say "Your guild rank can't manage the rosters."; `/prorata roster` and `roster use` still work. The Rosters tab has no *New*, *Rename*, *Archive*, *Delete*, add line, *Save* or *Revert*; the settings are greyed and right-clicking a member opens nothing; clicking a roster still chooses it.
 - A rank without *Change the GP prices*: `/prorata item <item> 120` and `reset` refuse; `/prorata item <item>` still shows the price. In the loot window, *Keep the GP typed as its price* isn't shown, and the award keeps no price.
 - Promote or demote the character in the guild: the buttons follow at once, without `/reload`.
 

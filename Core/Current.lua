@@ -192,6 +192,37 @@ function Current.FindPlayer(guild, text)
     for guid, character in pairs(guild.characters) do
         if matches(character.name) then return guid end
     end
+    -- A guild member never met.
+    for _, member in ipairs(Current.GuildMembers()) do
+        if matches(member.name) then
+            ns.Characters.Record(guild, member.guid, member.name, member.class)
+            return member.guid
+        end
+    end
+end
+
+---A guild member, as the guild's list gives them.
+---@class Prorata.GuildMember
+---@field guid string
+---@field name string
+---@field class string? the class file name
+---@field rank string? the guild rank's name
+
+---The guild's members, from the game's guild list; none outside a guild, or while the game hasn't loaded it.
+---@return Prorata.GuildMember[]
+function Current.GuildMembers()
+    local list = {}
+    local clubId = IsInGuild() and C_Club and C_Club.GetGuildClubId and C_Club.GetGuildClubId()
+    if not clubId or not C_Club.GetClubMembers then return list end
+    for _, memberId in ipairs(C_Club.GetClubMembers(clubId) or {}) do
+        local info = C_Club.GetMemberInfo(clubId, memberId)
+        if info and info.guid and info.name and not issecretvalue(info.guid) then
+            local classInfo = info.classID and C_CreatureInfo and C_CreatureInfo.GetClassInfo(info.classID)
+            list[#list + 1] = { guid = info.guid, name = info.name, class = classInfo and classInfo.classFile,
+                rank = info.guildRank }
+        end
+    end
+    return list
 end
 
 ---An item's level, quality and slot for its price, or nil while its data isn't loaded or for an item without a slot.

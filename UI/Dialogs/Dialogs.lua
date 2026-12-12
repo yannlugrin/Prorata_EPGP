@@ -204,6 +204,83 @@ function Dialogs.Changed(value, change, format)
     return ("%s (%s%s)"):format(show(value), sign, show(math.abs(change)))
 end
 
+-- Names ------------------------------------------------------------------------------------------
+
+---Asks for a name in the game's popup, then calls back with it.
+---@param text string the question, a %s for the name given
+---@param name string? the name given, ready to type over
+---@param accept string the button's text
+---@param callback fun(name: string)
+function Dialogs.AskName(text, name, accept, callback)
+    local data = { text = text, text_arg1 = name, acceptText = accept, maxLetters = 40, callback = callback }
+    StaticPopup_ShowCustomGenericInputBox(data)
+    local dialog = name and StaticPopup_FindVisible("GENERIC_INPUT_BOX", data)
+    if dialog then
+        dialog:GetEditBox():SetText(name)
+        dialog:GetEditBox():HighlightText()
+    end
+end
+
+---A completion of a name: the name, and its priority, which sets its colour and label in the game's box.
+---@class Prorata.Completion
+---@field name string
+---@field priority number an Enum.AutoCompletePriority
+
+---Whether a name starts with the text typed, or one of its words does: "jo" finds "John Smith", "sm" too.
+---@param name string
+---@param lower string the text typed, lower case
+---@return boolean
+function Dialogs.NameMatches(name, lower)
+    name = name:lower()
+    return name:sub(1, #lower) == lower or name:find(" " .. lower, 1, true) ~= nil
+end
+
+---Gives a text field the game's name completion (as for whispers). Without it in the game, the field works as is.
+---@param input EditBox
+---@param source fun(text: string, max: number): Prorata.Completion[] the names for the text typed, best first
+---@param onPick fun(name: string) a name picked in the completion box
+---@param onEnter fun(text: string)? Enter without a name picked; the field just loses focus without it
+---@param onTextChanged fun(input: EditBox)? the text changed by typing
+function Dialogs.SetNameCompletion(input, source, onPick, onEnter, onTextChanged)
+    local function enter(self)
+        if onEnter then onEnter(self:GetText()) else self:ClearFocus() end
+    end
+    if not (AutoCompleteEditBox_SetAutoCompleteSource and AutoCompleteBox) then
+        input:SetScript("OnEnterPressed", enter)
+        if onTextChanged then
+            input:SetScript("OnTextChanged", function(self, userInput)
+                if userInput then onTextChanged(self) end
+            end)
+        end
+        return
+    end
+    AutoCompleteEditBox_SetAutoCompleteSource(input, source)
+    AutoCompleteEditBox_SetCustomAutoCompleteFunction(input, function(_, _, _, name)
+        onPick(name)
+        return true
+    end)
+    for script, handler in pairs({
+        OnTabPressed = AutoCompleteEditBox_OnTabPressed,
+        OnArrowPressed = AutoCompleteEditBox_OnArrowPressed,
+        OnChar = AutoCompleteEditBox_OnChar,
+        OnKeyDown = AutoCompleteEditBox_OnKeyDown,
+        OnKeyUp = AutoCompleteEditBox_OnKeyUp,
+        OnEditFocusLost = AutoCompleteEditBox_OnEditFocusLost,
+    }) do
+        input:SetScript(script, handler)
+    end
+    input:SetScript("OnTextChanged", function(self, userInput)
+        AutoCompleteEditBox_OnTextChanged(self, userInput)
+        if userInput and onTextChanged then onTextChanged(self) end
+    end)
+    input:SetScript("OnEscapePressed", function(self)
+        if not AutoCompleteEditBox_OnEscapePressed(self) then self:ClearFocus() end
+    end)
+    input:SetScript("OnEnterPressed", function(self)
+        if not AutoCompleteEditBox_OnEnterPressed(self) then enter(self) end
+    end)
+end
+
 -- Items ------------------------------------------------------------------------------------------
 
 ---Loads the item whose ID is typed, then gives its link; says so in chat when no item has that ID.
@@ -448,8 +525,7 @@ function PlayerChoice:Completions(text, max)
     for _, member in ipairs(ns.Current.GroupMembers()) do inGroup[member.guid] = true end
     local first, others = {}, {}
     for _, player in ipairs(self:RosterPlayers()) do
-        local name = player.name:lower()
-        if name:sub(1, #lower) == lower or name:find(" " .. lower, 1, true) then
+        if Dialogs.NameMatches(player.name, lower) then
             local list = inGroup[player.guid] and first or others
             list[#list + 1] = {
                 name = player.name,
@@ -585,34 +661,9 @@ function Dialogs.CreatePlayerChoice(dialog, applyY, addY, nameY, wholeRosterLabe
     end)
 
     -- Picking a name in the game's completion box adds them.
-    if AutoCompleteEditBox_SetAutoCompleteSource and AutoCompleteBox then
-        AutoCompleteEditBox_SetAutoCompleteSource(input, function(text, max) return choice:Completions(text, max) end)
-        AutoCompleteEditBox_SetCustomAutoCompleteFunction(input, function(_, _, _, name)
-            choice:AddFound(name)
-            return true
-        end)
-        for script, handler in pairs({
-            OnTabPressed = AutoCompleteEditBox_OnTabPressed,
-            OnArrowPressed = AutoCompleteEditBox_OnArrowPressed,
-            OnTextChanged = AutoCompleteEditBox_OnTextChanged,
-            OnChar = AutoCompleteEditBox_OnChar,
-            OnKeyDown = AutoCompleteEditBox_OnKeyDown,
-            OnKeyUp = AutoCompleteEditBox_OnKeyUp,
-            OnEditFocusLost = AutoCompleteEditBox_OnEditFocusLost,
-        }) do
-            input:SetScript(script, handler)
-        end
-        input:SetScript("OnEscapePressed", function(self)
-            if not AutoCompleteEditBox_OnEscapePressed(self) then self:ClearFocus() end
-        end)
-        input:SetScript("OnEnterPressed", function(self)
-            if not AutoCompleteEditBox_OnEnterPressed(self) and self:GetText() ~= "" then choice:AddFound(self:GetText()) end
-        end)
-    else
-        input:SetScript("OnEnterPressed", function(self)
-            if self:GetText() ~= "" then choice:AddFound(self:GetText()) end
-        end)
-    end
+    Dialogs.SetNameCompletion(input, function(text, max) return choice:Completions(text, max) end,
+        function(name) choice:AddFound(name) end,
+        function(text) if text ~= "" then choice:AddFound(text) end end)
 
     choice.addLines = { addLabel, choice.FromGroup, choice.TargetButton, nameLabel, input, choice.AddButton }
     return choice

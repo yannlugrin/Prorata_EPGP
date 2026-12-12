@@ -260,22 +260,6 @@ local RULESET_ERRORS = {
     taken = L["Another ruleset already has this name."],
 }
 
----Asks for a ruleset's name, then calls back with it.
----@param text string the question, a %s for the name given
----@param name string? the name given
----@param accept string the button's text
----@param callback fun(name: string)
-local function askName(text, name, accept, callback)
-    local data = { text = text, text_arg1 = name, acceptText = accept, maxLetters = 40, callback = callback }
-    StaticPopup_ShowCustomGenericInputBox(data)
-    -- The name to change, ready to type over.
-    local dialog = name and StaticPopup_FindVisible("GENERIC_INPUT_BOX", data)
-    if dialog then
-        dialog:GetEditBox():SetText(name)
-        dialog:GetEditBox():HighlightText()
-    end
-end
-
 ---A small button of the game's look, its width from its text.
 local function smallButton(text, x)
     local button = ns.Lists.CreateButton(page, text)
@@ -286,7 +270,7 @@ end
 
 page.NewRuleset = smallButton(L["New"], 8)
 page.NewRuleset:SetScript("OnClick", function()
-    askName(L["The new ruleset's name, with the default formula:"], nil, L["Create"], function(name)
+    Dialogs.AskName(L["The new ruleset's name, with the default formula:"], nil, L["Create"], function(name)
         if not ns.Current.Can("config") then return end
         local id, err = ns.Rulesets.Create(ns.Current.Guild(), name, L["Default"], ns.Current.Now(), ns.Current.Player())
         if not id then
@@ -302,7 +286,7 @@ page.RenameRuleset = smallButton(L["Rename"], 0)
 page.RenameRuleset:SetPoint("LEFT", page.NewRuleset, "RIGHT", 4, 0)
 page.RenameRuleset:SetScript("OnClick", function()
     local guild = ns.Current.Guild()
-    askName(L["The ruleset %s's new name:"], ns.Current.RulesetName(guild, shownId), L["Rename"], function(name)
+    Dialogs.AskName(L["The ruleset %s's new name:"], ns.Current.RulesetName(guild, shownId), L["Rename"], function(name)
         if not ns.Current.Can("config") then return end
         local ok, err = ns.Rulesets.Rename(guild, shownId, name, L["Default"], ns.Current.Now(), ns.Current.Player())
         if not ok then ns.Print(RULESET_ERRORS[err] or L["No such ruleset."]) end

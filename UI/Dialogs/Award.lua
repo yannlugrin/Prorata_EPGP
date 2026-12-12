@@ -213,49 +213,20 @@ local function nameTyped(self)
 end
 
 -- The game's name completion (as for whispers): the group's players first, coloured as the game colours them.
-if AutoCompleteEditBox_SetAutoCompleteSource and AutoCompleteBox then
-    AutoCompleteEditBox_SetAutoCompleteSource(nameInput, function(text, max)
-        local lower, results = text:lower(), {}
-        for _, player in ipairs(candidates(Current.Guild())) do
-            local name = player.name:lower()
-            if #results < max and (name:sub(1, #lower) == lower or name:find(" " .. lower, 1, true)) then
-                results[#results + 1] = { name = player.name,
-                    priority = player.member and Enum.AutoCompletePriority.InGroup or Enum.AutoCompletePriority.Other }
-            end
+Dialogs.SetNameCompletion(nameInput, function(text, max)
+    local lower, results = text:lower(), {}
+    for _, player in ipairs(candidates(Current.Guild())) do
+        if #results < max and Dialogs.NameMatches(player.name, lower) then
+            results[#results + 1] = { name = player.name,
+                priority = player.member and Enum.AutoCompletePriority.InGroup or Enum.AutoCompletePriority.Other }
         end
-        return results
-    end)
-    AutoCompleteEditBox_SetCustomAutoCompleteFunction(nameInput, function(self, _, _, name)
-        self:SetText(name)
-        self:ClearFocus()
-        nameTyped(self)
-        return true
-    end)
-    for script, handler in pairs({
-        OnTabPressed = AutoCompleteEditBox_OnTabPressed,
-        OnArrowPressed = AutoCompleteEditBox_OnArrowPressed,
-        OnChar = AutoCompleteEditBox_OnChar,
-        OnKeyDown = AutoCompleteEditBox_OnKeyDown,
-        OnKeyUp = AutoCompleteEditBox_OnKeyUp,
-        OnEditFocusLost = AutoCompleteEditBox_OnEditFocusLost,
-    }) do
-        nameInput:SetScript(script, handler)
     end
-    nameInput:SetScript("OnTextChanged", function(self, userInput)
-        AutoCompleteEditBox_OnTextChanged(self, userInput)
-        if userInput then nameTyped(self) end
-    end)
-    nameInput:SetScript("OnEscapePressed", function(self)
-        if not AutoCompleteEditBox_OnEscapePressed(self) then self:ClearFocus() end
-    end)
-    nameInput:SetScript("OnEnterPressed", function(self)
-        if not AutoCompleteEditBox_OnEnterPressed(self) then self:ClearFocus() end
-    end)
-else
-    nameInput:SetScript("OnTextChanged", function(self, userInput)
-        if userInput then nameTyped(self) end
-    end)
-end
+    return results
+end, function(name)
+    nameInput:SetText(name)
+    nameInput:ClearFocus()
+    nameTyped(nameInput)
+end, nil, nameTyped)
 
 -- The winner's standing in the roster.
 dialog.Standing = dialog:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
