@@ -50,6 +50,11 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field open boolean? its answers are open
 ---@field sentAt number? GetTime() when it was sent
 ---@field receivedAll boolean? the "received" have had time to come
+---@field source string? the body it was looted from, by GUID; nil for an item added by hand
+---@field slot integer? its slot in that body's loot
+---@field toGive boolean? awarded, to give to its winner by master loot
+---@field giving integer? the loot slot given, until the game clears it
+---@field given boolean? given by master loot
 
 ---A candidate, as the window knows them.
 ---@class Prorata.LootCandidate: Prorata.Candidate
@@ -105,6 +110,24 @@ local function groupMember(guid)
     for _, member in ipairs(Current.GroupMembers()) do
         if member.guid == guid then return member end
     end
+end
+
+---Whether this player is the group's master looter.
+---@return boolean
+local function isMasterLooter()
+    if not (C_PartyInfo and C_PartyInfo.GetLootMethod) then return false end
+    local method, partyID, raidID = C_PartyInfo.GetLootMethod()
+    if method ~= Enum.LootMethod.Masterlooter then return false end
+    if IsInRaid() then return raidID ~= nil and UnitIsUnit("raid" .. raidID, "player") end
+    return partyID == 0
+end
+
+---The lowest quality the window takes from the game's loot: as master looter, the group's loot threshold, the items
+---master loot holds; else the setting's.
+---@return integer
+local function lootThreshold()
+    if isMasterLooter() and GetLootThreshold then return GetLootThreshold() end
+    return ns.settings.loot.threshold
 end
 
 local window = Dialogs.Create("ProrataLootWindow", L["Loot"], WIDTH, HEIGHT)
@@ -163,12 +186,14 @@ end
 ---Adds an item, unless already there; chooses it when none is.
 ---@param link string
 ---@param key string
+---@param source string? the body it was looted from
+---@param slot integer? its slot in that body's loot
 ---@return boolean added
-local function addItem(link, key)
+local function addItem(link, key, source, slot)
     for _, item in ipairs(items) do
         if item.key == key then return false end
     end
-    local item = { link = link, key = key, candidates = {} }
+    local item = { link = link, key = key, candidates = {}, source = source, slot = slot }
     items[#items + 1] = item
     if not selected or awardOf(Current.Guild(), selected) then selected, chosen, award.edited = item, nil, false end
     return true
@@ -240,14 +265,14 @@ local function removeItem(item)
     window:Refresh()
 end
 
----Takes off the awarded items, or every item: those sent have their answers and popups closed. The first item left
----without a winner is chosen.
+---Takes off the awarded items (not those still to give by master loot), or every item: those sent have their answers
+---and popups closed. The first item left without a winner is chosen.
 ---@param all boolean
 local function dropItems(all)
     local guild = Current.Guild()
     for i = #items, 1, -1 do
         local item = items[i]
-        if all or awardOf(guild, item) then
+        if all or (awardOf(guild, item) and not item.toGive) then
             withdraw(item)
             table.remove(items, i)
             if selected == item then selected, chosen = nil, nil end
@@ -282,7 +307,7 @@ window.Clear:SetupMenu(function(_, root)
     local guild = Current.Guild()
     local awarded = 0
     for _, item in ipairs(items) do
-        if awardOf(guild, item) then awarded = awarded + 1 end
+        if awardOf(guild, item) and not item.toGive then awarded = awarded + 1 end
     end
     local open = #items - awarded
     local button = root:CreateButton(L["Remove the awarded items (%d)"]:format(awarded), function() clearItems(false) end)
@@ -331,6 +356,9 @@ window.NoItems:SetWidth(LEFT_WIDTH - 40)
 ---@return string
 local function itemStatus(guild, item)
     local entry = awardOf(guild, item)
+    if entry and item.toGive then
+        return NORMAL_FONT_COLOR:WrapTextInColorCode(L["%s, to give"]:format(ns.Characters.Name(guild, entry.players[1])))
+    end
     if entry then return GREEN_FONT_COLOR:WrapTextInColorCode(ns.Characters.Name(guild, entry.players[1])) end
     if item.open then return NORMAL_FONT_COLOR:WrapTextInColorCode(L["Rolling %s"]:format(timeLeft(item))) end
     if item.id then return L["Answers closed"] end
@@ -730,6 +758,12 @@ window.NoCandidates = candidatesInset:CreateFontString(nil, "OVERLAY", "GameFont
 window.NoCandidates:SetPoint("CENTER")
 window.NoCandidates:SetWidth(WIDTH - RIGHT_LEFT - 80)
 
+-- An item without a price: the GP typed for its award kept as its price, as /prorata item does. Ticked for each item.
+local keepPrice, keepPriceItem = true, nil
+window.KeepPrice = Dialogs.CreateCheckbox(window, L["Keep the GP typed as its price"], window, "TOPLEFT", RIGHT_LEFT,
+    LIST_TOP)
+window.KeepPrice:SetScript("OnClick", function(self) keepPrice = self:GetChecked() == true end)
+
 -- The chosen item's answers: sending it, the time left, closing them now.
 window.SendButton = Dialogs.CreateButton(window, L["Send to the group"])
 window.SendButton:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, LIST_TOP)
@@ -763,8 +797,16 @@ window.Others:SetDefaultText(L["Other award"])
 
 -- Your last award in the roster, from this window or elsewhere: its undo; the item comes back without a winner.
 window.LastAward = Dialogs.CreateLastAward(window, function() return roster end, function(undone)
+    local guild = Current.Guild()
     for _, item in ipairs(items) do
         if item.entry == undone then
+            -- Given already: back by trade only.
+            if item.given then
+                local entry = guild.entries[undone]
+                ns.Print(L["%s was already given to %s: get it back by trade."]:format(item.link,
+                    ns.Characters.Name(guild, entry.players[1])))
+            end
+            item.toGive, item.giving, item.given = false, nil, false
             selected, chosen, award.edited = item, nil, false
             break
         end
@@ -945,6 +987,66 @@ Comm.On("A", function(body, sender)
     end
 end)
 
+-- Giving -----------------------------------------------------------------------------------------
+
+-- The game's loot window is open.
+local lootOpen = false
+
+---The item's slot in the loot open now: its own slot if it still holds it, else the first slot of the same body
+---holding the same item; nil when its body's loot isn't open.
+---@param item Prorata.LootItem
+---@return integer?
+local function lootSlotOf(item)
+    if not lootOpen or not item.source then return nil end
+    local function holds(slot)
+        local source = GetLootSourceInfo and GetLootSourceInfo(slot) or ""
+        return GetLootSlotLink(slot) == item.link and source == item.source
+    end
+    if item.slot and item.slot <= GetNumLootItems() and holds(item.slot) then return item.slot end
+    for slot = 1, GetNumLootItems() do
+        if holds(slot) then return slot end
+    end
+end
+
+---The player's index among those who can receive the slot by master loot; nil when they can't (too far, not
+---eligible). The game gives "Name", or "First Surname" on Forever.
+---@param slot integer
+---@param guid string
+---@return integer?
+local function masterLootIndexOf(slot, guid)
+    local member = groupMember(guid)
+    if not member then return nil end
+    local short = member.unit and UnitName(member.unit)
+    for index = 1, 40 do
+        local name = GetMasterLootCandidate(slot, index)
+        if name then
+            local plain = Ambiguate and Ambiguate(name, "none") or name
+            if name == member.name or plain == member.name or (short and (name == short or plain == short)) then
+                return index
+            end
+        end
+    end
+end
+
+---Gives an awarded item to its winner by master loot, when its body's loot is open; else it waits for it.
+---@param item Prorata.LootItem
+local function give(item)
+    local guild = Current.Guild()
+    local entry = awardOf(guild, item)
+    if not entry or not item.toGive or item.giving or not isMasterLooter() then return end
+    local slot = lootSlotOf(item)
+    if not slot then return end
+    local winner = entry.players[1]
+    local index = masterLootIndexOf(slot, winner)
+    if not index then
+        ns.Print(L["%s can't receive %s by master loot now (too far away?): open the loot again to give it."]:format(
+            ns.Characters.Name(guild, winner), item.link))
+        return
+    end
+    item.giving = slot
+    GiveMasterLoot(slot, index)
+end
+
 ---Awards the chosen item, says it, and goes on to the next item without a winner.
 ---@param guid string
 ---@param outcome Prorata.Outcome
@@ -960,6 +1062,11 @@ local function awardItem(guid, outcome, amount, use)
     if not id then return end
     item.entry = id
     withdraw(item)
+    -- Looted as master looter: given to the winner now, or once its body's loot is open.
+    if item.source and isMasterLooter() then
+        item.toGive = true
+        give(item)
+    end
     local text = Dialogs.AwardText(guild, guild.entries[id])
     ns.Print(text)
     Dialogs.Announce(text)
@@ -981,7 +1088,17 @@ window.AwardButton:SetScript("OnClick", function()
     local use = useOf(guild, selected.link, candidate.guid, candidate.tank, candidate.offHand, candidate.response)
     -- A GP typed is the same whatever the use.
     if award.edited then use = nil end
-    awardItem(candidate.guid, candidate.response --[[@as Prorata.Outcome]], award.gp, use)
+    local item, gp, outcome = selected, award.gp, candidate.response --[[@as Prorata.Outcome]]
+    -- Without a price: the price this GP is the share of, to keep.
+    local share = Prices.ForOutcome(Prices.Settings(guild), 1, outcome)
+    local keep = keepPrice and window.KeepPrice:IsShown() and share > 0 and math.floor(gp / share + 0.5) or nil
+    awardItem(candidate.guid, outcome, gp, use)
+    local id = Current.ItemID(item.link)
+    if keep and id and awardOf(guild, item)
+        and ns.Prices.SetItemPrice(guild, id, keep, Current.Now(), Current.Player()) then
+        ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item.link, keep))
+        ns.Changed()
+    end
 end)
 
 -- Disenchant and bank to their players, chosen the first time; or the item to another player of the group.
@@ -1060,7 +1177,7 @@ function window:Refresh()
     itemsBox:SetDataProvider(CreateDataProvider(items), ScrollBoxConstants.RetainScrollPosition)
     self.NoItems:SetShown(items[1] == nil)
     self.NoItems:SetText(L["No item yet: loot one (%s and better), or shift-click one into the field below."]:format(
-        _G["ITEM_QUALITY" .. ns.settings.loot.threshold .. "_DESC"] or ""))
+        _G["ITEM_QUALITY" .. lootThreshold() .. "_DESC"] or ""))
 
     -- The chosen item and its candidates: the group's players.
     for _, other in ipairs(items) do fillCandidates(guild, other) end
@@ -1097,6 +1214,13 @@ function window:Refresh()
     Dialogs.FitButton(self.AwardButton)
     self.AwardButton:SetEnabled(canAward)
     self.GP:SetEnabled(candidate ~= nil and not entry)
+    -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
+    if item ~= keepPriceItem then keepPrice, keepPriceItem = true, item end
+    local noPrice = item ~= nil and not entry and roster ~= nil and Current.Price(guild, item.link) == nil
+    self.KeepPrice:SetShown(noPrice)
+    self.KeepPrice:SetChecked(keepPrice)
+    local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
+    self.KeepPrice:SetEnabled(outcome and Prices.ForOutcome(Prices.Settings(guild), 1, outcome) > 0 or false)
     self.Others:SetEnabled(item ~= nil and roster ~= nil and not entry)
     Dialogs.ShowLastAward(self.LastAward, guild, roster)
 
@@ -1104,6 +1228,9 @@ function window:Refresh()
         self.Status:SetText(L["Choose the roster."])
     elseif not item then
         self.Status:SetText(items[1] and L["Choose an item on the left."] or "")
+    elseif entry and item.toGive then
+        self.Status:SetText(L["Awarded: %s"]:format(Dialogs.AwardText(guild, entry)) .. "\n"
+            .. L["To give by master loot: open its loot."])
     elseif entry then
         self.Status:SetText(L["Awarded: %s"]:format(Dialogs.AwardText(guild, entry)))
     elseif candidate and not award.gp then
@@ -1144,26 +1271,16 @@ function LootWindow.Toggle()
     window:Refresh()
 end
 
----Whether this player is the group's master looter.
----@return boolean
-local function isMasterLooter()
-    if not (C_PartyInfo and C_PartyInfo.GetLootMethod) then return false end
-    local method, partyID, raidID = C_PartyInfo.GetLootMethod()
-    if method ~= Enum.LootMethod.Masterlooter then return false end
-    if IsInRaid() then return raidID ~= nil and UnitIsUnit("raid" .. raidID, "player") end
-    return partyID == 0
-end
-
----Takes the game's loot window's items, of the quality set and better.
+---Takes the game's loot window's items, of the threshold's quality and better.
 ---@return boolean added
 local function takeLoot()
-    local threshold, found = ns.settings.loot.threshold, {}
+    local threshold, found = lootThreshold(), {}
     for slot = 1, GetNumLootItems() do
         local _, _, _, _, quality = GetLootSlotInfo(slot)
         local link = GetLootSlotLink(slot)
         if link and quality and quality >= threshold then
             local source = GetLootSourceInfo and GetLootSourceInfo(slot) or ""
-            found[#found + 1] = { link = link, key = ("%s:%d:%s"):format(source, slot, link) }
+            found[#found + 1] = { link = link, key = ("%s:%d:%s"):format(source, slot, link), source = source, slot = slot }
         end
     end
     local known = {}
@@ -1175,7 +1292,7 @@ local function takeLoot()
     if not new[1] then return false end
     -- A new body's loot: the awarded items before it go.
     dropItems(false)
-    for _, loot in ipairs(new) do addItem(loot.link, loot.key) end
+    for _, loot in ipairs(new) do addItem(loot.link, loot.key, loot.source, loot.slot) end
     return true
 end
 
@@ -1185,14 +1302,32 @@ end)
 
 -- Looting as master looter opens it; with it open, any looting adds to it.
 window:RegisterEvent("LOOT_OPENED")
+window:RegisterEvent("LOOT_CLOSED")
+window:RegisterEvent("LOOT_SLOT_CLEARED")
 window:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 window:RegisterEvent("GROUP_ROSTER_UPDATE")
-window:SetScript("OnEvent", function(self, event)
+window:SetScript("OnEvent", function(self, event, ...)
     if event == "LOOT_OPENED" then
+        lootOpen = true
         if not ns.data or not (self:IsShown() or isMasterLooter()) then return end
         if takeLoot() then
             if self:IsShown() then self:Refresh() else LootWindow.Toggle() end
         end
+        -- The items awarded from this loot, waiting to be given.
+        for _, item in ipairs(items) do give(item) end
+    elseif event == "LOOT_CLOSED" then
+        lootOpen = false
+        -- A give the game didn't do: to try again.
+        for _, item in ipairs(items) do item.giving = nil end
+        if self:IsShown() then self:Refresh() end
+    elseif event == "LOOT_SLOT_CLEARED" then
+        local slot = ...
+        for _, item in ipairs(items) do
+            if item.giving == slot then
+                item.giving, item.toGive, item.given = nil, false, true
+            end
+        end
+        if self:IsShown() then self:Refresh() end
     elseif self:IsShown() then
         self:Refresh()
     end

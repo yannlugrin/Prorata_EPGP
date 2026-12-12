@@ -96,6 +96,7 @@ Some items in your bags help; a group of a few players, a hunter among them, is 
 - The candidates: every player of the group, with no response and no roll before sending; each gets their 1 to 100 roll with their response (their answer, yours by right-click, or Pass when the answers close without one); a player joining the group shows up, one leaving without a response goes away. The candidates are ranked: need, off-spec, greed; a player below the roster's minimum EP after the others of the same response, greyed, "Below min EP"; then priority; then the roll. Two players of the same response and the same priority: "Tie, won the roll" for the higher roll, "Tie, lost the roll" for the other. A player who isn't a member: "Guest". Pass: last, no rank, greyed.
 - Right-click a candidate: set or change their response. Click one who can win: they're chosen, lit, and *Award to <name>* follows; the first one is chosen by default.
 - Each candidate's *Use* column: "Hunter" for a hunter on a two-hander, a one-hander or a bow (by class); "Tank" for a player added with the tank role in the group, on a one-hander, a shield or a main-hand weapon; empty otherwise, and for armour. Right-click a candidate: *As a tank* and *In the off-hand* (a one-hander only) tick and untick it, not shown for a hunter or an item with a set price; the column and the GP follow. The GP is the chosen candidate's: their response's price, for their use; it can be typed.
+- An item without a price (a token, or `/prorata item <link> reset` on one the formula can't price): "No price for this item: type the GP.", and *Keep the GP typed as its price* above the candidates, ticked. Type 120 and *Award to <name>* for a Need: "[item]: price set to 120 GP, whatever its use."; its tooltip and the next drop show 120 GP. Unticked: the award only, no price. For an off-spec at 50%, 60 typed keeps 120. Disabled for an outcome at 0% (off-spec and greed by default). Ticked again on another item; hidden for an item with a price.
 - *Award to <name>*: the chat line, in group chat too; the item shows the winner in green, greyed; the next item without a winner is chosen. The Standings tab shows the GP.
 - *Other award* › *Disenchant*: the group's players; picking one awards it to them, no GP. The next item: *Disenchant: <name>, no GP* awards it to them at once; *Disenchant: another player* changes who. The same for *Bank*, with its own player. The players are kept until the session ends (until logout outside a session).
 - *Other award* › *Another player of the group* › a player: each outcome with its GP, as they'd use it by default (hunter by class, tank by their group role), then ", tank" and ", off-hand" where these change the GP (none for off-spec and greed at 0%); picking one awards it to them that way.
@@ -118,6 +119,17 @@ Alone, the messages come back to you: you get the popups yourself and answer the
 - *Award to <name>* (or *Other award*): the item's popups close for everyone.
 - A response set by hand on a candidate without an answer: "Set by you". Changing a raider's answer by hand (response, *As a tank*, *In the off-hand*): "Changed by you", and the right-click menu gets *Back to their answer: Need*, which puts their answer back as they sent it and removes the note; setting it back by hand to what they answered removes it too. Their next answer replaces yours.
 - Removing a sent item from the list closes its popups.
+
+## Giving the loot by master loot
+
+A group (a friend without the add-on is enough) with master loot set to you. As master looter, the window takes the items of the group's loot threshold and better (your portrait's menu › *Loot Threshold*, Rare for a dungeon), whatever *Loot window: items from* says: the empty list's text names it ("loot one (Rare and better)"). Changing the threshold changes what the next body adds. Items added by hand are never given: only those taken from a body's loot.
+
+- Loot a body: its items come in the list. *Award to <name>* (or *Other award*) with the body's loot still open: the item leaves the game's loot window and goes to the winner ("<name> receives loot: [item]" in chat); the row shows the winner in green.
+- Award with the body's loot closed: the row shows "<name>, to give" (yellow), the status line "To give by master loot: open its loot."; opening that body's loot again gives it at once.
+- The winner too far away, or not eligible: "<name> can't receive [item] by master loot now (too far away?): open the loot again to give it."; the row stays "to give". Come closer and open the loot again: it's given.
+- Another loot method (group loot, free for all) or not the master looter: no giving, the award is written as before, the row shows the winner in green.
+- *Undo last award* on an item given: "[item] was already given to <name>: get it back by trade."; the award is undone in the ledger, the item is back without a winner. On an item not given yet: it's no longer to give.
+- A new body's loot, and *Clear* › *Remove the awarded items*, keep the items still to give; *Remove every item* or right-click › *Remove from the list* removes them.
 
 ## Rosters, sessions and the ledger (commands)
 

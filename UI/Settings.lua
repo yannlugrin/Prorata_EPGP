@@ -43,7 +43,7 @@ Settings.CreateDropdown(category, Settings.RegisterProxySetting(category, "Prora
         end
         return container:GetData()
     end,
-    L["The lowest quality of the items the loot window takes when you loot as master looter, or with it open."])
+    L["The lowest quality of the items the loot window takes when you loot with it open. As master looter, it follows the group's loot threshold instead: the items master loot holds."])
 
 local answerOptions = Settings.CreateSliderOptions(10, 120, 5)
 answerOptions:SetLabelFormatter(MinimalSliderWithSteppersMixin.Label.Right, function(value)
