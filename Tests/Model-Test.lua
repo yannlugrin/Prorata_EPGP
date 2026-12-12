@@ -709,6 +709,22 @@ do
         "decimals are 0, 1 or 2")
     set("decimals", nil)
 
+    -- GP as shown and as typed.
+    local show = ns.Prices.Show
+    check(show(273) == "273" and show(270) == "270" and show(68.5) == "68.5" and show(245.73) == "245.73"
+        and show(0) == "0" and show(136.99999999) == "137" and show(-0.001) == "0",
+        "GP is shown with 2 decimals at most, without trailing zeros")
+    check(ns.Prices.Format(ns.Prices.Settings(ruleset), 245.7) == "246", "a balance shows the ruleset's decimals")
+    set("decimals", 1)
+    check(ns.Prices.Format(ns.Prices.Settings(ruleset), 245.73) == "245.7", "one decimal")
+    set("decimals", nil)
+    local parse = ns.Prices.Parse
+    check(parse("273") == 273 and parse(" 68.5 ") == 68.5 and parse("68,5") == 68.5 and parse("0,25") == 0.25
+        and parse("0") == 0, "GP is typed with a point or a comma")
+    check(parse("") == nil and parse("-5") == nil and parse("1.234") == nil and parse("1e3") == nil
+        and parse("abc") == nil and parse("12.") == nil and parse(".5") == nil,
+        "anything else isn't GP")
+
     -- Quality offsets: epgpweb's rarity − 4 by default.
     settings = ns.Prices.Settings(ruleset)
     check(settings.offsets.uncommon == -2 and settings.offsets.rare == -1 and settings.offsets.epic == 0
@@ -967,12 +983,12 @@ do
     local link = "|cffa335ee|Hitem:19137::::::::60:::::|h[Onslaught; Girdle]|h|r"
     local gps = { [""] = { need = 417, offSpec = 0, greed = 104.4 }, tank = { need = 139, offSpec = 0, greed = 35 } }
     local message = Loot.RollMessage("1a2b-3", 30, gps, "Main; raid", link)
-    check(message == "R;1a2b-3;30;d=417/0/104,t=139/0/35;Main, raid;" .. link, "roll message: " .. message)
+    check(message == "R;1a2b-3;30;d=417/0/104.4,t=139/0/35;Main, raid;" .. link, "roll message: " .. message)
     local roll = Loot.ParseRoll(message:sub(3))
     check(roll ~= nil and roll.id == "1a2b-3" and roll.seconds == 30 and roll.roster == "Main, raid"
         and roll.link == link, "roll parsed, the link whole with its ;")
-    check(roll ~= nil and roll.gps[""].need == 417 and roll.gps[""].greed == 104 and roll.gps.tank.need == 139
-        and roll.gps.hunter == nil, "roll GPs parsed")
+    check(roll ~= nil and roll.gps[""].need == 417 and roll.gps[""].greed == 104.4 and roll.gps.tank.need == 139
+        and roll.gps.hunter == nil, "roll GPs parsed, decimals kept")
     local noPrice = Loot.ParseRoll(Loot.RollMessage("x", 20, {}, "R", link):sub(3))
     check(noPrice ~= nil and next(noPrice.gps) == nil, "a roll without a price")
     check(Loot.ParseRoll("x;20;;R;not a link") == nil and Loot.ParseRoll("x;soon;;R;" .. link) == nil,

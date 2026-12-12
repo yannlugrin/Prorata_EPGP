@@ -14,7 +14,8 @@ local Award = {}
 ns.AwardDialog = Award
 
 local WIDTH, HEIGHT = 560, 500
-local GP_LETTERS = 5
+-- 99999.99
+local GP_LETTERS = 8
 local NAME_LETTERS = 40
 local ICON_SIZE = 20
 local ROW_HEIGHT = 20
@@ -294,11 +295,11 @@ dialog.OffHand:SetScript("OnClick", function(self)
 end)
 
 dialog.GPLabel = Dialogs.AddLabel(dialog, L["GP"], GP_Y)
-dialog.GP = Dialogs.CreateInput(dialog, 70, GP_LETTERS, true)
+dialog.GP = Dialogs.CreateInput(dialog, 70, GP_LETTERS)
 Dialogs.PlaceInput(dialog.GP, dialog, GP_Y)
 dialog.GP:SetScript("OnTextChanged", function(self, userInput)
     if not userInput then return end
-    state.gp, state.edited = tonumber(self:GetText()), true
+    state.gp, state.edited = ns.Prices.Parse(self:GetText()), true
     dialog:Refresh()
 end)
 dialog.GPSource = dialog:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
@@ -450,7 +451,8 @@ function dialog:Refresh()
     local standing = ""
     if state.winner and roster then
         local b = ns.Standings.Balances(guild, state.roster)[state.winner]
-        standing = b and L["EP %d · GP %d · priority %.2f"]:format(b.ep, b.gp,
+        standing = b and L["EP %s · GP %s · priority %.2f"]:format(("%d"):format(math.floor(b.ep + 0.5)),
+            Prices.Format(Prices.Settings(rulesetOf(guild)), b.gp),
             ns.Standings.Priority(b.ep, b.gp, roster.settings.baseGP)) or L["Not in this roster's ledger yet."]
     elseif nameInput:GetText() ~= "" then
         standing = L["No player of the group or of this roster with this name."]
@@ -494,7 +496,7 @@ function dialog:Refresh()
     for _, region in ipairs({ self.GPLabel, self.GP, self.GPSource }) do region:SetShown(not noGP) end
     if not state.edited then
         state.gp = price and Prices.ForOutcome(settings, price, state.outcome) or nil
-        self.GP:SetText(state.gp and tostring(state.gp) or "")
+        self.GP:SetText(state.gp and ns.Prices.Show(state.gp) or "")
     end
     if state.edited then
         self.GPSource:SetText(L["typed"])

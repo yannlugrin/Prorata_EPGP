@@ -195,6 +195,33 @@ function Prices.Round(settings, value, down)
     return scaled / factor
 end
 
+---A GP amount as shown: up to 2 decimals, without trailing zeros: 273, 68.5, 245.73.
+---@param value number
+---@return string
+function Prices.Show(value)
+    local text = ("%.2f"):format(value):gsub("0+$", ""):gsub("%.$", "")
+    if text == "-0" then return "0" end
+    return text
+end
+
+---A GP balance as shown, rounded to the ruleset's decimals: a decay leaves decimals a ruleset of whole GP doesn't show.
+---@param settings Prorata.PriceSettings
+---@param value number
+---@return string
+function Prices.Format(settings, value)
+    return Prices.Show(Prices.Round(settings, value))
+end
+
+---GP as typed: a number of 0 or more, at most 2 decimals, after a point or a comma (as French writes it).
+---@param text string
+---@return number?
+function Prices.Parse(text)
+    text = text:match("^%s*(.-)%s*$")
+    local units, decimals = text:match("^(%d+)[.,](%d%d?)$")
+    if units then return tonumber(units .. "." .. decimals) end
+    return text:match("^%d+$") and tonumber(text) or nil
+end
+
 ---The item's slot for the formula, or nil for an item without a price (not equipped, shirt, tabard, bag...).
 ---@param equipLoc string
 ---@param classID number?

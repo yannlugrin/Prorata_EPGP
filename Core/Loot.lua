@@ -185,7 +185,8 @@ function Loot.RollMessage(id, seconds, gps, rosterName, link)
     for _, code in ipairs(USE_ORDER) do
         local gp = gps[USE_CODES[code]]
         if gp then
-            parts[#parts + 1] = ("%s=%s/%s/%s"):format(code, number(gp.need), number(gp.offSpec), number(gp.greed))
+            local show = ns.Prices.Show
+            parts[#parts + 1] = ("%s=%s/%s/%s"):format(code, show(gp.need), show(gp.offSpec), show(gp.greed))
         end
     end
     -- The roster's name, without the separator, short enough for the link.

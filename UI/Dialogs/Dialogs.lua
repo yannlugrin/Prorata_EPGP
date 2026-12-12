@@ -210,17 +210,22 @@ end
 ---The value after a change and the change itself: "2030 (+50)".
 ---@param value number after the change
 ---@param change number
----@param format string? "%d" by default
+---@param format (string|fun(n: number): string)? "%d" (rounded) by default
+---@param changeFormat (string|fun(n: number): string)? the change's, the value's by default
 ---@return string
-function Dialogs.Changed(value, change, format)
-    format = format or "%d"
-    local function show(n)
-        if format == "%d" then n = math.floor(n + 0.5) end
-        return format:format(n)
+function Dialogs.Changed(value, change, format, changeFormat)
+    local function shower(f)
+        f = f or "%d"
+        if type(f) == "function" then return f end
+        return function(n)
+            if f == "%d" then n = math.floor(n + 0.5) end
+            return f:format(n)
+        end
     end
+    local show = shower(format)
     if math.abs(change) < 0.005 then return show(value) end
     local sign = change > 0 and "+" or "-"
-    return ("%s (%s%s)"):format(show(value), sign, show(math.abs(change)))
+    return ("%s (%s%s)"):format(show(value), sign, shower(changeFormat or format)(math.abs(change)))
 end
 
 -- Names ------------------------------------------------------------------------------------------
@@ -348,7 +353,7 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 function Dialogs.AwardText(guild, award)
     local detail = OUTCOME_TEXTS[award.outcome]
     if award.use then detail = ("%s, %s"):format(detail, USE_TEXTS[award.use]) end
-    if award.amount then detail = L["%s, %s GP"]:format(detail, math.floor(award.amount + 0.5)) end
+    if award.amount then detail = L["%s, %s GP"]:format(detail, ns.Prices.Show(award.amount)) end
     return L["%s to %s (%s)"]:format(award.item, ns.Characters.Name(guild, award.players[1]), detail)
 end
 

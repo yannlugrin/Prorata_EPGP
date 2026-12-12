@@ -184,6 +184,9 @@ local function createRow(row)
     row:SetScript("OnLeave", GameTooltip_Hide)
 end
 
+---@type Prorata.PriceSettings the roster's ruleset's, for its GP's decimals
+local gpSettings
+
 ---@param row Prorata.StandingsRow
 ---@param entry Prorata.StandingsEntry
 local function initRow(row, entry)
@@ -198,7 +201,7 @@ local function initRow(row, entry)
     row.Name:SetWidth(math.min(row.Name:GetUnboundedStringWidth(), nameSpace))
     row.Marks:SetText(marks(s))
     row.EP:SetText(whole(s.ep))
-    row.GP:SetText(whole(s.gp))
+    row.GP:SetText(ns.Prices.Format(gpSettings, s.gp))
     row.Priority:SetText(twoDecimals(s.priority))
 end
 
@@ -311,6 +314,7 @@ function panel:Refresh()
         end
     end
     sort(entries)
+    gpSettings = ns.Prices.Settings((ns.Rulesets.OfRoster(guild, roster)))
     self.ListHeader:SetSort(sortKey, ascending)
     listBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
 

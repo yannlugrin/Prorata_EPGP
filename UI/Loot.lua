@@ -22,7 +22,8 @@ local ITEM_ROW_HEIGHT = 36
 local ITEM_ICON_SIZE = 28
 local ROW_HEIGHT = 20
 local SCROLL_BAR_WIDTH = 16
-local GP_LETTERS = 5
+-- 99999.99
+local GP_LETTERS = 8
 local TOP_Y = -44
 local LIST_TOP = -76
 -- The right side: the chosen item's candidates, the award.
@@ -828,7 +829,7 @@ window.Answers:SetPoint("RIGHT", window.SendButton, "LEFT", -10, 0)
 window.GPLabel = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
 window.GPLabel:SetPoint("LEFT", window, "BOTTOMLEFT", RIGHT_LEFT, AWARD_Y)
 window.GPLabel:SetText(L["GP"])
-window.GP = Dialogs.CreateInput(window, 60, GP_LETTERS, true)
+window.GP = Dialogs.CreateInput(window, 60, GP_LETTERS)
 local function placeGP(inset)
     window.GP:ClearAllPoints()
     window.GP:SetPoint("LEFT", window.GPLabel, "RIGHT", 10 + inset, 0)
@@ -837,7 +838,7 @@ placeGP(6)
 ns.Skin.Apply(function() placeGP(0) end)
 window.GP:SetScript("OnTextChanged", function(self, userInput)
     if not userInput then return end
-    award.gp, award.edited = tonumber(self:GetText()), true
+    award.gp, award.edited = ns.Prices.Parse(self:GetText()), true
     window:Refresh()
 end)
 
@@ -1241,7 +1242,7 @@ window.Others:SetupMenu(function(_, root)
                 if gp and (i == 1 or gp ~= defaultGP) then
                     local text = use and ("%s, %s"):format(RESPONSE_TEXTS[outcome], USE_TEXTS[use])
                         or RESPONSE_TEXTS[outcome]
-                    player:CreateButton(L["%s, %s GP"]:format(text, gp), function()
+                    player:CreateButton(L["%s, %s GP"]:format(text, ns.Prices.Show(gp)), function()
                         Current.Record(guild, { member })
                         awardItem(member.guid, outcome --[[@as Prorata.Outcome]], gp, use)
                     end)
@@ -1307,7 +1308,7 @@ function window:Refresh()
             local use = useOf(guild, item.link, candidate.guid, candidate.tank, candidate.offHand, candidate.response)
             award.gp = gpFor(guild, item.link, candidate.response --[[@as Prorata.Outcome]], use)
         end
-        self.GP:SetText(award.gp and tostring(award.gp) or "")
+        self.GP:SetText(award.gp and ns.Prices.Show(award.gp) or "")
     end
     local canAward = candidate ~= nil and not entry and roster ~= nil and award.gp ~= nil
     self.AwardButton:SetText(candidate and L["Award to %s"]:format(ns.Characters.Name(guild, candidate.guid))

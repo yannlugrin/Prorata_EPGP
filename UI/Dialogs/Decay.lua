@@ -97,6 +97,10 @@ dialog.LastDecay:SetWordWrap(false)
 ---@field epChange number
 ---@field gpChange number
 
+---The roster's GP balances as the standings show them, at its ruleset's decimals.
+---@type fun(n: number): string
+local showGP
+
 local function initRow(row, entry)
     ---@cast entry Prorata.DecayEntry
     if not row.Name then
@@ -111,7 +115,7 @@ local function initRow(row, entry)
     Lists.SetClassIcon(row.ClassIcon, entry.class)
     row.Name:SetText(Lists.ClassColoredName(entry.name, entry.class))
     row.ep:SetText(Dialogs.Changed(entry.ep, entry.epChange))
-    row.gp:SetText(Dialogs.Changed(entry.gp, entry.gpChange))
+    row.gp:SetText(Dialogs.Changed(entry.gp, entry.gpChange, showGP))
 end
 
 local inset, _, box = Lists.CreateList(dialog, 4 + Lists.CLASS_ICON_SIZE + 6, COLUMNS, ROW_HEIGHT, "Frame", initRow)
@@ -175,6 +179,8 @@ function dialog:Refresh()
     self.RosterName:SetText(roster.name)
     choice:Refresh()
     self.Kind:GenerateMenu()
+    local settings = ns.Prices.Settings((ns.Rulesets.OfRoster(guild, choice.roster)))
+    showGP = function(n) return ns.Prices.Format(settings, n) end
 
     local at, by = ns.Ledger.LastDecay(guild, choice.roster)
     if at then

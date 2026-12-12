@@ -90,7 +90,7 @@ local function describe(guild, entry)
         return L["%s EP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), REASONS[entry.reason] or "")
     elseif entry.kind == "gp" then
         local why = entry.outcome and outcomeText(entry) or REASONS[entry.reason] or ""
-        local text = L["%s GP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), why)
+        local text = L["%s GP to %s (%s)"]:format(ns.Prices.Show(entry.amount), names(guild, entry.players), why)
         return entry.item and (text .. " " .. entry.item) or text
     elseif entry.kind == "loot" then
         return L["%s to %s (%s)"]:format(entry.item, names(guild, entry.players), outcomeText(entry))
@@ -509,7 +509,7 @@ local function chargeGP(rest)
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
----/prorata item <item link> [GP|reset]: the item's price; with a whole number, sets it in place of the formula's;
+---/prorata item <item link> [GP|reset]: the item's price; with a number (2 decimals at most), sets it in place of the formula's;
 ---reset puts the formula's back. In the ruleset of your open session's roster, else of the chosen roster.
 local function itemPrice(rest)
     local guild = Current.Guild()
@@ -517,7 +517,7 @@ local function itemPrice(rest)
     local item = rest:match("|c.-|h|r") or rest:match("|H.-|h.-|h")
     local id = Current.ItemID(item)
     local after = item and rest:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$")
-    local value = after and tonumber(after:match("^%d+$"))
+    local value = after and ns.Prices.Parse(after)
     if not id or (after ~= "" and after:lower() ~= "reset" and not value) then
         ns.Print(L["Usage: /prorata item <item link> [GP, or reset for the formula's]"])
         return
@@ -528,7 +528,7 @@ local function itemPrice(rest)
     if #ns.Rulesets.List(guild) > 1 then item = ("%s (%s)"):format(item, Current.RulesetName(guild, rulesetId)) end
     if value then
         ns.Prices.SetItemPrice(ruleset, id, value, Current.Now(), Current.Player())
-        ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item, value))
+        ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item, ns.Prices.Show(value)))
         return
     end
     if after ~= "" then
@@ -652,8 +652,10 @@ local function standings(rest)
         ns.Print(L["No one in this roster yet."])
         return
     end
+    local settings = ns.Prices.Settings((ns.Rulesets.OfRoster(guild, roster)))
     for i, s in ipairs(list) do
-        local line = L["%d. %s: EP %s, GP %s, priority %s"]:format(i, s.name, whole(s.ep), whole(s.gp), ("%.2f"):format(s.priority))
+        local line = L["%d. %s: EP %s, GP %s, priority %s"]:format(i, s.name, whole(s.ep), ns.Prices.Format(settings, s.gp),
+            ("%.2f"):format(s.priority))
         local marks = {}
         if not s.member then marks[#marks + 1] = s.attending and L["guest"] or L["not a member"] end
         if s.belowMinEP then marks[#marks + 1] = L["below the minimum EP"] end

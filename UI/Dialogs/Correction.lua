@@ -13,7 +13,8 @@ ns.CorrectionDialog = Correction
 
 local WIDTH, HEIGHT = 520, 500
 local ROW_HEIGHT = 20
-local AMOUNT_LETTERS = 5
+-- 99999.99
+local AMOUNT_LETTERS = 8
 -- The lines' middles, below the dialog's top.
 local ROSTER_Y, APPLY_Y, ADD_Y, NAME_Y, CHANGE_Y, NOTE_Y = -44, -74, -104, -134, -164, -194
 local PREVIEW_TOP = -214
@@ -64,7 +65,7 @@ end
 
 Dialogs.AddLabel(dialog, L["Change"], CHANGE_Y)
 -- The amount, then what it does, as the decay's percentage.
-dialog.Amount = Dialogs.CreateInput(dialog, 70, AMOUNT_LETTERS, true)
+dialog.Amount = Dialogs.CreateInput(dialog, 70, AMOUNT_LETTERS)
 Dialogs.PlaceInput(dialog.Amount, dialog, CHANGE_Y)
 
 dialog.Change = Dialogs.CreateDropdown(dialog, 130)
@@ -80,7 +81,8 @@ end)
 
 dialog.Amount:SetScript("OnTextChanged", function(self, userInput)
     if not userInput then return end
-    state.amount = tonumber(self:GetText()) or 0
+    -- Decimals as GP takes them; anything else is no amount.
+    state.amount = ns.Prices.Parse(self:GetText()) or 0
     dialog:Refresh()
 end)
 
@@ -100,6 +102,10 @@ dialog.Note = Dialogs.CreateNote(dialog, NOTE_Y)
 ---@field gpChange number
 ---@field priorityChange number
 
+---The roster's GP balances as the standings show them, at its ruleset's decimals.
+---@type fun(n: number): string
+local showGP
+
 local function initRow(row, entry)
     ---@cast entry Prorata.CorrectionEntry
     if not row.Name then
@@ -113,8 +119,9 @@ local function initRow(row, entry)
     row.entry = entry
     Lists.SetClassIcon(row.ClassIcon, entry.class)
     row.Name:SetText(Lists.ClassColoredName(entry.name, entry.class))
-    row.ep:SetText(Dialogs.Changed(entry.ep, entry.epChange))
-    row.gp:SetText(Dialogs.Changed(entry.gp, entry.gpChange))
+    -- The change as typed.
+    row.ep:SetText(Dialogs.Changed(entry.ep, entry.epChange, "%d", ns.Prices.Show))
+    row.gp:SetText(Dialogs.Changed(entry.gp, entry.gpChange, showGP, ns.Prices.Show))
     row.priority:SetText(Dialogs.Changed(entry.priority, entry.priorityChange, "%.2f"))
 end
 
@@ -149,7 +156,7 @@ dialog.ApplyButton:SetScript("OnClick", function()
     local id = ns.Ledger.Correct(guild, choice.roster, players, change.kind, change.sign * state.amount, Current.Now(),
         Current.Player(), Dialogs.NoteText(dialog.Note))
     if not id then return end
-    ns.Print(L["%s: %s for %d players on %s."]:format(L["EP/GP correction"], change.label .. " " .. state.amount,
+    ns.Print(L["%s: %s for %d players on %s."]:format(L["EP/GP correction"], change.label .. " " .. ns.Prices.Show(state.amount),
         #players, guild.rosters[choice.roster].name))
     dialog:Hide()
     ns.Changed()
@@ -169,6 +176,8 @@ function dialog:Refresh()
     choice:Refresh()
     self.Change:GenerateMenu()
 
+    local settings = ns.Prices.Settings((ns.Rulesets.OfRoster(guild, choice.roster)))
+    showGP = function(n) return ns.Prices.Format(settings, n) end
     local balances = ns.Standings.Balances(guild, choice.roster)
     local baseGP = roster.settings.baseGP
     local change = state.change
