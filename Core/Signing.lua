@@ -1,0 +1,85 @@
+local _, ns = ...
+---@cast ns Prorata.Namespace
+
+---The signing queue: each entry this account writes is signed in the background, a few milliseconds a frame, never in
+---combat. A signature takes about 120 ms in game. An entry not signed yet at logout is saved without its signature and
+---signed at the next login.
+---@class Prorata.Signing
+local Signing = {}
+ns.Signing = Signing
+
+-- Milliseconds of signing a frame, at most a slice more (Crypto.Slice: about 2 ms).
+local BUDGET_MS = 8
+
+---@type Prorata.Entry[] in the order written
+local queue = {}
+---@type table<Prorata.Entry, true>
+local queued = {}
+---@type thread?
+local worker
+
+---Whether the entry is this account's and still to sign.
+---@param entry Prorata.Entry
+---@return boolean
+local function toSign(entry)
+    local public = ns.Keys.Public()
+    return public ~= nil and entry.pubkey == public and entry.sig == nil
+end
+
+local function work()
+    while queue[1] do
+        local entry = table.remove(queue, 1)
+        queued[entry] = nil
+        if toSign(entry) then ns.Keys.SignEntry(entry) end
+    end
+end
+
+local frame = CreateFrame("Frame")
+frame:Hide()
+frame:SetScript("OnUpdate", function(self)
+    if InCombatLockdown() then return end
+    local start = debugprofilestop()
+    repeat
+        worker = worker or coroutine.create(work)
+        local ok, err = coroutine.resume(worker)
+        if not ok then
+            -- The entry it was signing is out of the queue: it stays unsigned until the next login.
+            worker = nil
+            geterrorhandler()(err)
+        elseif coroutine.status(worker) == "dead" then
+            worker = nil
+        end
+        if not worker and not queue[1] then
+            self:Hide()
+            ns.Changed()
+            return
+        end
+    until debugprofilestop() - start > BUDGET_MS
+end)
+
+---Puts an entry in the queue, when it's this account's and not signed yet.
+---@param entry Prorata.Entry
+function Signing.Add(entry)
+    if queued[entry] or not toSign(entry) then return end
+    queued[entry] = true
+    queue[#queue + 1] = entry
+    frame:Show()
+end
+
+---Queues what this account wrote and didn't sign, in every guild, in replay order. Call once the key is made.
+function Signing.Start()
+    for _, guild in pairs(ns.data.guilds) do
+        for _, id in ipairs(ns.Ledger.Order(guild)) do Signing.Add(guild.entries[id]) end
+    end
+end
+
+---The guild's entries this account wrote and hasn't signed yet.
+---@param guild Prorata.Guild
+---@return integer
+function Signing.Pending(guild)
+    local n = 0
+    for _, entry in pairs(guild.entries) do
+        if toSign(entry) then n = n + 1 end
+    end
+    return n
+end

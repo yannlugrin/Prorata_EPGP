@@ -264,12 +264,11 @@ local function epOf(id, entry, amended)
     return amount + (bonus or 0)
 end
 
----The Amount column: EP or GP given (an undo's, taken back; an undo of an undo's, given back), a decay's percentage;
----an amend's EP, which replaces its entry's.
----@param guild Prorata.Guild
+---The Amount column: EP or GP given, a decay's percentage, an amend's EP, which replaces its entry's. An undo has none:
+---it applies nothing, its entry just no longer counts (greyed).
 ---@param line Prorata.HistoryEntry
 ---@return string
-local function amountOf(guild, line)
+local function amountOf(line)
     local entry = line.entry
     if entry.kind == "ep" then
         local ep = epOf(line.id, entry, false)
@@ -280,24 +279,6 @@ local function amountOf(guild, line)
     end
     if entry.kind == "gp" then return L["%s GP"]:format(signed(entry.amount)) end
     if entry.kind == "decay" then return ("-%s%%"):format(ns.Prices.Show(entry.percent)) end
-    if entry.kind == "revert" then
-        -- Back to the entry first written: each undo turns the sign.
-        local targetId, sign = entry.target, -1
-        local target = guild.entries[targetId]
-        for _ = 1, 50 do
-            if not target or target.kind ~= "revert" then break end
-            targetId, sign = target.target, -sign
-            target = guild.entries[targetId]
-        end
-        if target and target.kind == "ep" then
-            local ep = epOf(targetId, target, true)
-            return ep and L["%s EP"]:format(signed(sign * ep)) or ""
-        end
-        if target and target.kind == "gp" then return L["%s GP"]:format(signed(sign * target.amount)) end
-        if target and target.kind == "decay" then
-            return (sign < 0 and "+%s%%" or "-%s%%"):format(ns.Prices.Show(target.percent))
-        end
-    end
     return ""
 end
 
@@ -446,7 +427,7 @@ local function initRow(row, line)
         text = L["Everyone"]
     end
     row.Players:SetText(text)
-    row.Amount:SetText(amountOf(guild, line))
+    row.Amount:SetText(amountOf(line))
     row.Author:SetText(ns.Characters.Name(guild, entry.author))
 
     -- What the *Show undone entries* box hides is greyed: an undone entry, its undo, and an amended entry.
@@ -612,7 +593,9 @@ function panel:Refresh()
     listBox:SetDataProvider(CreateDataProvider(lines), ScrollBoxConstants.RetainScrollPosition)
     self.EmptyList:SetShown(lines[1] == nil)
     self.EmptyList:SetText(#ids == 0 and L["The ledger of this roster is empty."] or L["No entry matches."])
-    self.Counts:SetText(L["%d entries"]:format(#lines))
+    -- What this account wrote and hasn't signed yet: signed in the background, outside combat.
+    local toSign = ns.Signing.Pending(guild)
+    self.Counts:SetText(toSign > 0 and L["%d entries, %d to sign"]:format(#lines, toSign) or L["%d entries"]:format(#lines))
     self.ShowUndone:SetChecked(showUndone)
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()

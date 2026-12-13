@@ -7,6 +7,7 @@ L["% of GP only"] = true
 L["%d archived, hidden: /prorata roster all shows them."] = true
 L["%d days ago"] = true
 L["%d entries"] = true
+L["%d entries, %d to sign"] = true
 L["%d kinds"] = true
 L["%d members"] = true
 L["%d of %d players get the EP."] = true

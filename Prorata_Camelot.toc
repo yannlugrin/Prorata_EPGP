@@ -39,6 +39,7 @@ Core\Rulesets.lua
 Core\Permissions.lua
 Core\Loot.lua
 Core\Current.lua
+Core\Signing.lua
 Core\Comm.lua
 Core\Commands.lua
 

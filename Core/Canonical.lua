@@ -85,6 +85,18 @@ function Canonical.Bytes(entry)
     return table.concat(out)
 end
 
+---Whether the entry's signature checks with the key it carries: about 250 ms in game, spread over frames inside a
+---coroutine (Crypto.Slice). Whether that key is its author's is for the caller to know.
+---@param entry table
+---@return boolean
+function Canonical.Verify(entry)
+    local key, sig = entry.pubkey, entry.sig
+    if type(key) ~= "string" or #key ~= 64 or not key:match("^%x+$") then return false end
+    if type(sig) ~= "string" or #sig ~= 128 or not sig:match("^%x+$") then return false end
+    local Crypto = ns.Crypto
+    return Crypto.Ed25519.Verify(Canonical.Bytes(entry), Crypto.FromHex(sig), Crypto.FromHex(key)) == true
+end
+
 ---An entry's ID: the hash of its bytes, in hexadecimal. It doesn't depend on the signature, so the author knows it
 ---before signing.
 ---@param entry table

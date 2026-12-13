@@ -84,8 +84,9 @@ function Store.FormatDate(t, style, withTime)
 end
 
 -- The data format. Another one is reset: the guilds' data and the rosters chosen go, the account's key stays. 2: the
--- rosters, rulesets and permissions made from the ledger. 3: entries named by their hash, with their parents.
-Store.DATA_VERSION = 3
+-- rosters, rulesets and permissions made from the ledger. 3: entries named by their hash, with their parents. 4: entries
+-- carrying their author's key, signed.
+Store.DATA_VERSION = 4
 
 ---An empty guild data table.
 ---@return Prorata.Guild

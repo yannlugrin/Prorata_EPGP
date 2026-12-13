@@ -8,7 +8,7 @@ dofile(root .. "/Tests/Support/Bit.lua")
 
 local ns = {}
 for _, file in ipairs({
-    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Core/Canonical.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
+    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
     "Core/Permissions.lua",
 }) do
@@ -781,6 +781,32 @@ do
     check(order[#order] == mine and order[#order - 1] == theirs, "entries written apart, by time")
     local join = ns.Ledger.AwardEP(guild, main, { P1 }, 3, "correction", T0 + 30, OFFICER)
     check(#guild.entries[join].parents == 2 and #ns.Ledger.Heads(guild) == 1, "the next entry joins the branch")
+end
+
+-- Signatures ------------------------------------------------------------------------------------
+
+do
+    -- The account's key, as Keys.Ensure makes it at login.
+    local seed = ("\7"):rep(32)
+    ns.data = { key = { seed = ns.Crypto.ToHex(seed), public = ns.Crypto.ToHex(ns.Crypto.Ed25519.PublicKey(seed)) } }
+    local guild, main = fresh()
+    local id = ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0 + 1, OFFICER)
+    local entry = guild.entries[id]
+    check(entry.pubkey == ns.data.key.public and entry.sig == nil, "an entry carries the account's key, not signed yet")
+    check(not ns.Canonical.Verify(entry), "an entry not signed doesn't check")
+    ns.Keys.SignEntry(entry)
+    check(#entry.sig == 128 and ns.Canonical.Verify(entry), "signed, it checks with its key")
+    check(ns.Canonical.Id(entry) == id, "its signature leaves its ID")
+    entry.amount = 11
+    check(not ns.Canonical.Verify(entry), "a changed entry no longer checks")
+    entry.amount = 10
+    local pubkey = entry.pubkey
+    entry.pubkey = ns.Crypto.ToHex(ns.Crypto.Ed25519.PublicKey(("\8"):rep(32)))
+    check(not ns.Canonical.Verify(entry) and ns.Canonical.Id(entry) ~= id, "another key: it doesn't check, and is another entry")
+    entry.pubkey = pubkey
+    check(ns.Rosters.SetSetting(guild, main, "minEP", 5, T0 + 2, OFFICER) and guild.rosters[main].settings.minEP == 5,
+        "a setting's entry keeps its own key beside the account's")
+    ns.data = nil
 end
 
 -- Roster changes in the ledger -------------------------------------------------------------------

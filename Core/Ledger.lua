@@ -29,6 +29,8 @@ ns.Ledger = Ledger
 ---@field time number seconds, from time(): when it was written
 ---@field author string the GUID of the character that wrote it
 ---@field parents string[]? the IDs of the newest entries its author held when writing it, sorted; none for the first
+---@field pubkey string? the public key of the account that wrote it, in hexadecimal (Keys)
+---@field sig string? its signature with that key, in hexadecimal, once signed (Signing); not part of its bytes
 ---@field reason Prorata.EntryReason? why: "session" (a player's part in a session), "bonus" (present at a session's start, in a separate entry of earlier test builds), "starting" (the roster's starting EP), "loot", "correction", "decay"
 ---@field players string[]? the GUIDs it applies to; a decay without players applies to everyone in the roster's ledger
 ---@field amount number? EP or GP; negative to take some away. A player's session entry: the session EP, 0 when skipped
@@ -193,7 +195,7 @@ end
 ---Writes an entry: its parents are the guild's heads, its ID the hash of its content. It descends from every entry
 ---held, so it comes last in the replay.
 ---@param guild Prorata.Guild
----@param entry table a Prorata.Entry without its time, author and parents
+---@param entry table a Prorata.Entry without its time, author, parents and public key
 ---@param now number
 ---@param author string
 ---@return string id
@@ -203,6 +205,7 @@ local function add(guild, entry, now, author)
     entry.time = now
     entry.author = author
     if parents[1] then entry.parents = parents end
+    entry.pubkey = ns.Keys and ns.Keys.Public()
     local id = ns.Canonical.Id(entry)
     -- The same content with the same parents is the same entry: already written.
     if guild.entries[id] then return id end
@@ -210,6 +213,8 @@ local function add(guild, entry, now, author)
     made.order[#made.order + 1] = id
     made.heads = { [id] = true }
     ns.State.Added(guild, id, entry, true)
+    -- Signed in the background, outside combat.
+    if ns.Signing then ns.Signing.Add(entry) end
     return id
 end
 

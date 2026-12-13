@@ -38,7 +38,7 @@ end
 ---The account's public key, in hexadecimal; nil before Keys.Ensure.
 ---@return string?
 function Keys.Public()
-    local key = ns.data.key
+    local key = ns.data and ns.data.key
     if key and valid(key) then return key.public end
 end
 
@@ -49,4 +49,11 @@ function Keys.Sign(bytes)
     local Crypto, key = ns.Crypto, ns.data.key
     assert(key and valid(key), "Keys.Sign before Keys.Ensure")
     return Crypto.Ed25519.Sign(bytes, Crypto.FromHex(key.seed), Crypto.FromHex(key.public))
+end
+
+---Signs an entry written with the account's key: its `sig`, the signature of its canonical bytes, in hexadecimal. The
+---signature isn't part of the bytes, so the entry's ID stays.
+---@param entry Prorata.Entry
+function Keys.SignEntry(entry)
+    entry.sig = ns.Crypto.ToHex(Keys.Sign(ns.Canonical.Bytes(entry)))
 end

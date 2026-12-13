@@ -41,6 +41,7 @@ Prorata_EPGP/
 │   ├── Loot.lua                   An item's candidates ranked: response, minimum EP, priority, roll; ties; the 1 to 100 roll; the loot messages, built and read
 │   ├── Comm.lua                   Add-on messages with the group (raid or party), queued through the game's throttle; alone, back to the player
 │   ├── Current.lua                What the game says now: the guild, the chosen roster, the group (online, zone), the server time, the daily reset; session checks
+│   ├── Signing.lua                The signing queue: this account's entries signed in the background, a few milliseconds a frame, never in combat
 │   └── Commands.lua               The /prorata commands, on the chosen roster
 ├── Crypto/                        From Who's Who
 │   ├── Slicing.lua                ns.Crypto, and its slicing: Slice (yields inside a coroutine)
@@ -109,7 +110,7 @@ The model files (`Ids`, `Characters`, `Ledger`, `State`, `Rosters`, `Sessions`, 
 
 ## Saved Data
 
-One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character. AceDB saves only the values that differ from their defaults. Each guild's data is under its key, `club:<guild club ID>` (`none` outside a guild). `version` is the data format, `Store.DATA_VERSION` (3: entries named by their hash, with their parents): with another one, `Store.Init` drops the guilds' data and the rosters chosen, and keeps the key.
+One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character. AceDB saves only the values that differ from their defaults. Each guild's data is under its key, `club:<guild club ID>` (`none` outside a guild). `version` is the data format, `Store.DATA_VERSION` (4: entries named by their hash, with their parents, their author's key and signature): with another one, `Store.Init` drops the guilds' data and the rosters chosen, and keeps the key.
 
 ```lua
 ProrataDB = {
@@ -137,7 +138,8 @@ ProrataDB = {
                 entries = {
                     ["5f0c2a9e4b7d1c3e8a6f0b2d4c6e8a1f"] = { roster = "1-0000000A-6b49d200-00000001", kind = "session", change = "start",
                         sessionEP = 100, startBonusEP = 20, onceADay = true, time = 1800000240, author = "Player-1-0000000A",
-                        parents = { "c41e7b3a9f0d2e6b8a5c1f7d3e9b0a46" } },
+                        parents = { "c41e7b3a9f0d2e6b8a5c1f7d3e9b0a46" },
+                        pubkey = "4b1e…", sig = "d07a…" },   -- every entry: the account's public key, its signature (128 hex)
                     ["a83d1e6c0f2b4a7d9e5c1b3f7a0d2e64"] = { roster = "1-0000000A-6b49d200-00000001", kind = "ep", reason = "session",
                         players = { "Player-1-00000001" }, amount = 100, bonus = 20, session = "5f0c2a9e4b7d1c3e8a6f0b2d4c6e8a1f",
                         unique = "session:5f0c2a9e4b7d1c3e8a6f0b2d4c6e8a1f", time = 1800000240, author = "Player-1-0000000A",
@@ -198,11 +200,12 @@ ProrataDB = {
 
 ## Signatures
 
-The groundwork for sharing the ledger: entries will be signed by their author, chained by their parents and identified by their hash (the trust model is in the design document). Built so far:
+The groundwork for sharing the ledger: entries are signed by their author, chained by their parents and identified by their hash (the trust model is in the design document; checking what others send comes with sync). Built so far:
 
 - **Crypto** (`Crypto/`, from Who's Who): Ed25519 (RFC 8032) over SHA-512 in pure Lua 5.1, TweetNaCl algorithms, not constant-time. In game (Who's Who, build 1.60.1): public key 120 ms, sign 122 ms, verify 249 ms. Inside a coroutine, the code yields every 4 slice points (`Crypto.Slice`, about 1.5 to 2.4 ms of work in a frame); outside one, it runs whole.
 - **Keys** (`Core/Keys.lua`): one key pair per installation, account-wide, made at `PLAYER_LOGIN` the first time (about 120 ms once). Forever has no `math.randomseed`: the seed is SHA-512 over local values that differ on every machine and moment. The seed sits in SavedVariables, which any add-on can read. A reinstall or a second computer makes another key, so a character can have several.
-- **Canonical bytes** (`Core/Canonical.lua`): `Canonical.Bytes(entry)` is the domain `Prorata entry 1\n`, then the entry without `id` and `sig`: each value a type letter then its content, a string's length before its bytes (`s4:kind`), a whole number whole (`i50;`), another with 17 significant digits (`n12.5;`), `t` or `f`, a table's keys sorted by their own bytes between `{` and `}`. Nothing else is accepted: a function, NaN, an infinity or a key that is neither a string nor a number is an error. `Canonical.Id(entry)` is the first 16 bytes of their SHA-512 in hex: it doesn't depend on the signature, so the author knows it before signing. The format is pinned by a test, as a change changes every ID.
+- **Canonical bytes** (`Core/Canonical.lua`): `Canonical.Bytes(entry)` is the domain `Prorata entry 1\n`, then the entry without `id` and `sig`: each value a type letter then its content, a string's length before its bytes (`s4:kind`), a whole number whole (`i50;`), another with 17 significant digits (`n12.5;`), `t` or `f`, a table's keys sorted by their own bytes between `{` and `}`. Nothing else is accepted: a function, NaN, an infinity or a key that is neither a string nor a number is an error. `Canonical.Id(entry)` is the first 16 bytes of their SHA-512 in hex: it doesn't depend on the signature, so the author knows it before signing. The format is pinned by a test, as a change changes every ID. `Canonical.Verify(entry)` checks its `sig` with the `pubkey` it carries; whether that key is its author's is for sync to know.
+- **Signing** (`Core/Signing.lua`): every entry written carries the account's public key (`pubkey`, part of its bytes, so of its ID; `key` is a setting's or a permission's name). `Ledger` hands it to `Signing.Add`, which queues it; an `OnUpdate` frame, shown while the queue holds something, resumes a coroutine for up to 8 ms a frame (one slice more at most), not in combat (`InCombatLockdown`), and `Keys.SignEntry` sets its `sig`, 64 bytes in hex. About 120 ms an entry: a session start with 25 players signs in about 3 s. An entry not signed at logout is saved without `sig`; `Signing.Start` queues them at the next login, after `Keys.Ensure`. An entry written with another key (the key deleted, another computer's) isn't signed here. The History tab's footer counts what is left (`Signing.Pending`); `ns.Changed` fires when the queue empties.
 
 ## Libraries
 
