@@ -95,9 +95,9 @@ local recipientsOutside = {}
 local function recipients(guild)
     local session = Current.SessionOf(guild, roster)
     if not session then return recipientsOutside end
-    local data = guild.sessions[session]
-    data.recipients = data.recipients or {}
-    return data.recipients
+    guild.recipients = guild.recipients or {}
+    guild.recipients[session] = guild.recipients[session] or {}
+    return guild.recipients[session]
 end
 
 ---The item's award, when written and not undone.

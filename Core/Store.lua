@@ -12,12 +12,14 @@ ns.Store = Store
 ---@field key { seed: string, public: string }? the account's key pair, in hexadecimal, made at the first login (Keys)
 ---@field version integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset
 
----One guild's data. The ledger is what its members share; the rosters, rulesets and permissions are made from it, and
----rebuilt from it at every load (State): they are never changed otherwise.
+---One guild's data. The ledger is what its members share; the rosters, rulesets, permissions and sessions are made
+---from it, and rebuilt from it at every load (State): they are never changed otherwise.
 ---@class Prorata.Guild
 ---@field characters table<string, Prorata.Character> by GUID
 ---@field entries table<string, Prorata.Entry> the ledger, by entry ID: append-only
----@field sessions table<string, Prorata.Session> by session ID
+---@field sessions table<string, Prorata.Session> by session ID, its start's; made from the ledger
+---@field recipients table<string, { disenchant: string?, bank: string? }>? by session ID: who gets the items
+---disenchanted and banked, chosen in this player's loot window; not shared
 ---@field rosters table<string, Prorata.Roster> by roster ID; made from the ledger
 ---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom; made from the ledger
 ---@field rulesets table<string, Prorata.Ruleset> by ruleset ID, the default one under Rulesets.DEFAULT; made from the

@@ -38,6 +38,14 @@ local REASONS = {
     correction = L["correction"],
 }
 
+-- Why a player got no session EP.
+local SKIP_REASONS = {
+    offline = L["offline"],
+    zone = L["other zone"],
+    today = L["already rewarded today"],
+    withheld = L["held back by the leader"],
+}
+
 -- An award's outcome, as the log and the commands say it.
 local OUTCOMES = {
     need = L["need"],
@@ -98,7 +106,11 @@ local DECAY_FORMATS = {
 ---@return string
 local function describe(guild, entry)
     if entry.kind == "ep" then
-        return L["%s EP to %s (%s)"]:format(whole(entry.amount), names(guild, entry.players), REASONS[entry.reason] or "")
+        if entry.skip then
+            return L["No session EP for %s (%s)"]:format(names(guild, entry.players), SKIP_REASONS[entry.skip] or entry.skip)
+        end
+        local why = entry.bonus and L["session and start bonus"] or REASONS[entry.reason] or ""
+        return L["%s EP to %s (%s)"]:format(whole(entry.amount + (entry.bonus or 0)), names(guild, entry.players), why)
     elseif entry.kind == "gp" then
         local why = entry.outcome and outcomeText(entry) or REASONS[entry.reason] or ""
         local text = L["%s GP to %s (%s)"]:format(ns.Prices.Show(entry.amount), names(guild, entry.players), why)
@@ -120,7 +132,23 @@ local function describe(guild, entry)
         if entry.change == "remove" then return L["Member removed: %s"]:format(names(guild, entry.players)) end
         return entry.change == "archive" and L["Roster archived"] or L["Roster brought back"]
     end
+    if entry.kind == "session" then
+        if entry.change == "start" then
+            local text = L["Session started: %s EP, start bonus %s"]:format(whole(entry.sessionEP or 0),
+                whole(entry.startBonusEP or 0))
+            return entry.onceADay and text or (text .. ", " .. L["no daily limit"])
+        end
+        return entry.change == "lead" and L["Session taken over"] or L["Session ended"]
+    end
     local target = guild.entries[entry.target]
+    if entry.kind == "amend" then
+        if not target then return L["Amended: %s"]:format("?") end
+        -- The entry as the amend makes it.
+        local amended = {}
+        for key, value in pairs(target) do amended[key] = value end
+        amended.amount, amended.bonus, amended.skip = entry.amount, entry.bonus, entry.skip
+        return L["Amended: %s"]:format(describe(guild, amended))
+    end
     return L["Undo: %s"]:format(target and describe(guild, target) or "?")
 end
 -- The History tab says entries as the log does.
@@ -388,13 +416,6 @@ end
 
 -- Sessions ---------------------------------------------------------------------------------------
 
-local SKIP_REASONS = {
-    offline = L["offline"],
-    zone = L["other zone"],
-    today = L["already rewarded today"],
-    withheld = L["held back by the leader"],
-}
-
 ---Whether this player may start or end a session: the group's leader; alone, to try it.
 ---@return boolean
 local function leaderOnly()
@@ -466,7 +487,7 @@ local function endSession()
         ns.Print(L["You have no open session."])
         return
     end
-    ns.Sessions.End(guild, id, Current.Now())
+    ns.Sessions.End(guild, id, Current.Now(), Current.Player())
     ns.Print(L["Session on %s ended."]:format(guild.rosters[guild.sessions[id].roster].name))
 end
 

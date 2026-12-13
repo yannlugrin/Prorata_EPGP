@@ -39,6 +39,14 @@ local EP_REASONS = {
     correction = L["Correction"],
 }
 
+-- Why a player got no session EP: the Raid tab's tags.
+local SKIP_REASONS = {
+    offline = L["Offline"],
+    zone = L["Other zone"],
+    today = L["Rewarded today"],
+    withheld = L["Held back"],
+}
+
 local OUTCOMES = {
     need = L["Need"],
     offSpec = L["Off-spec"],
@@ -53,12 +61,13 @@ local DECAYS = { ep = L["EP decay"], gp = L["GP decay"] }
 
 -- The kinds to show, in the filter's order; each says whether an entry is of it.
 local KINDS = {
-    { key = "ep", label = L["EP"], test = function(e) return e.kind == "ep" end },
+    { key = "ep", label = L["EP"], test = function(e) return e.kind == "ep" or e.kind == "amend" end },
     { key = "gp", label = L["GP"], test = function(e) return e.kind == "gp" end },
     { key = "items", label = L["Items"], test = function(e) return e.item ~= nil end },
     { key = "correction", label = L["Corrections"], test = function(e) return e.reason == "correction" end },
     { key = "decay", label = L["Decay"], test = function(e) return e.kind == "decay" end },
     { key = "revert", label = L["Undo"], test = function(e) return e.kind == "revert" end },
+    { key = "session", label = L["Sessions"], test = function(e) return e.kind == "session" end },
     { key = "roster", label = L["Roster changes"], test = function(e) return e.kind == "roster" end },
 }
 
@@ -71,10 +80,16 @@ Main.AddTab(L["History"], panel)
 local playerFilter
 ---@type table<string, true> the KINDS keys unticked in the filter, all shown when empty; not saved
 local hiddenKinds = {}
----@type boolean whether the undone entries and their undos are listed; not saved
+---@type boolean whether the undone entries, their undos and the amended entries are listed; not saved
 local showUndone = true
 ---@type string? the entry chosen, to undo
 local selected
+---@type table<string, Prorata.Entry> the shown roster's last amend of each entry, by the amended entry's ID
+local amends = {}
+---@type table<string, true> the entries tied to the one chosen, by ID: what it amends or undoes, and what amends or undoes it
+local related = {}
+---@type table<string, true> the lines of the chosen entry's chain that can be undone, by ID
+local undoable = {}
 
 -- Top bar ----------------------------------------------------------------------------------------
 
@@ -182,6 +197,18 @@ local function what(guild, entry)
     local text
     if entry.kind == "ep" then
         text = EP_REASONS[entry.reason] or L["EP"]
+        if entry.skip then
+            text = L["%s: %s"]:format(text, SKIP_REASONS[entry.skip] or entry.skip)
+        elseif entry.bonus then
+            text = L["Session EP and start bonus"]
+        end
+    elseif entry.kind == "amend" then
+        local target = guild.entries[entry.target]
+        if not target then return L["Amended: %s"]:format("?") end
+        local amended = {}
+        for key, value in pairs(target) do amended[key] = value end
+        amended.amount, amended.bonus, amended.skip = entry.amount, entry.bonus, entry.skip
+        text = L["Amended: %s"]:format(what(guild, amended))
     elseif entry.kind == "gp" or entry.kind == "loot" then
         if entry.outcome then
             text = OUTCOMES[entry.outcome] or entry.outcome
@@ -194,7 +221,7 @@ local function what(guild, entry)
         text = DECAYS[entry.only] or L["Decay"]
     elseif entry.kind == "revert" then
         local target = guild.entries[entry.target]
-        text = L["%s: %s"]:format(L["Undo"], target and what(guild, target) or "?")
+        text = L["Undo: %s"]:format(target and what(guild, target) or "?")
     else
         text = ns.Commands.Describe(guild, entry)
     end
@@ -207,7 +234,7 @@ end
 ---@param entry Prorata.Entry
 ---@return string[]? players
 local function playersOf(guild, entry)
-    if entry.kind == "revert" then
+    if entry.kind == "revert" or entry.kind == "amend" then
         local target = guild.entries[entry.target]
         return target and playersOf(guild, target)
     end
@@ -219,25 +246,57 @@ end
 ---@param entry Prorata.Entry
 ---@return boolean
 local function forEveryone(guild, entry)
-    if entry.kind == "revert" then entry = guild.entries[entry.target] or entry end
+    for _ = 1, 50 do
+        if entry.kind ~= "revert" then break end
+        entry = guild.entries[entry.target] or entry
+    end
     return entry.kind == "decay" and not entry.players
 end
 
----The Amount column: EP or GP given (an undo's, taken back), a decay's percentage.
----@param guild Prorata.Guild
+---An EP entry's EP, as its last amend sets it when `amended`; nil for a player skipped.
+---@param id string
 ---@param entry Prorata.Entry
+---@param amended boolean
+---@return number?
+local function epOf(id, entry, amended)
+    local amount, bonus, skip = Ledger.Values(entry, amended and amends[id] or nil)
+    if skip then return nil end
+    return amount + (bonus or 0)
+end
+
+---The Amount column: EP or GP given (an undo's, taken back; an undo of an undo's, given back), a decay's percentage;
+---an amend's EP, which replaces its entry's.
+---@param guild Prorata.Guild
+---@param line Prorata.HistoryEntry
 ---@return string
-local function amountOf(guild, entry)
-    if entry.kind == "ep" then return L["%s EP"]:format(signed(entry.amount)) end
+local function amountOf(guild, line)
+    local entry = line.entry
+    if entry.kind == "ep" then
+        local ep = epOf(line.id, entry, false)
+        return ep and L["%s EP"]:format(signed(ep)) or ""
+    end
+    if entry.kind == "amend" then
+        return entry.skip and "" or L["%s EP"]:format(signed(entry.amount + (entry.bonus or 0)))
+    end
     if entry.kind == "gp" then return L["%s GP"]:format(signed(entry.amount)) end
     if entry.kind == "decay" then return ("-%s%%"):format(ns.Prices.Show(entry.percent)) end
     if entry.kind == "revert" then
-        local target = guild.entries[entry.target]
-        if target and (target.kind == "ep" or target.kind == "gp") then
-            local format = target.kind == "ep" and L["%s EP"] or L["%s GP"]
-            return format:format(signed(-target.amount))
+        -- Back to the entry first written: each undo turns the sign.
+        local targetId, sign = entry.target, -1
+        local target = guild.entries[targetId]
+        for _ = 1, 50 do
+            if not target or target.kind ~= "revert" then break end
+            targetId, sign = target.target, -sign
+            target = guild.entries[targetId]
         end
-        if target and target.kind == "decay" then return ("+%s%%"):format(ns.Prices.Show(target.percent)) end
+        if target and target.kind == "ep" then
+            local ep = epOf(targetId, target, true)
+            return ep and L["%s EP"]:format(signed(sign * ep)) or ""
+        end
+        if target and target.kind == "gp" then return L["%s GP"]:format(signed(sign * target.amount)) end
+        if target and target.kind == "decay" then
+            return (sign < 0 and "+%s%%" or "-%s%%"):format(ns.Prices.Show(target.percent))
+        end
     end
     return ""
 end
@@ -275,10 +334,13 @@ panel.EmptyList:SetWidth(EMPTY_TEXT_WIDTH)
 ---@field id string
 ---@field entry Prorata.Entry
 ---@field undone Prorata.Entry? the undo that reverted it
+---@field amended Prorata.Entry? its last amend
 ---@field counted string[]? the players an earlier entry already counted it for
 
 ---@class Prorata.HistoryRow: Button
 ---@field Selected Texture
+---@field Related Texture
+---@field Undoable Texture
 ---@field Time FontString
 ---@field Entry FontString
 ---@field Players FontString
@@ -303,10 +365,15 @@ local function showTooltip(row)
         GameTooltip:AddLine(table.concat(names, ", "), 1, 1, 1, true)
     end
     if entry.note then GameTooltip:AddLine(entry.note, 1, 1, 1, true) end
+    if line.amended and not line.undone then
+        GameTooltip:AddLine(L["Amended by %s on %s."]:format(ns.Characters.Name(guild, line.amended.author),
+            ns.Store.FormatDate(line.amended.time, "long", true)), GRAY_FONT_COLOR:GetRGB())
+    end
     if line.undone then
         GameTooltip:AddLine(L["Undone by %s on %s."]:format(ns.Characters.Name(guild, line.undone.author),
             ns.Store.FormatDate(line.undone.time, "long", true)), GRAY_FONT_COLOR:GetRGB())
     end
+    if undoable[line.id] then GameTooltip:AddLine(L["This line of the chain can be undone."], NORMAL_FONT_COLOR:GetRGB()) end
     if line.counted then
         GameTooltip:AddLine(L["Already counted for %s by an earlier entry."]:format(ns.Commands.Names(guild, line.counted)),
             GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b, true)
@@ -317,7 +384,16 @@ end
 ---@param row Prorata.HistoryRow
 local function createRow(row)
     row.Selected = Lists.CreateRowHighlight(row)
+    -- Fainter: an entry tied to the one chosen.
+    row.Related = Lists.CreateRowHighlight(row)
+    row.Related:SetAlpha(0.35)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+    -- A bar on the left: a line of the chosen entry's chain that can be undone.
+    row.Undoable = row:CreateTexture(nil, "ARTWORK")
+    row.Undoable:SetColorTexture(NORMAL_FONT_COLOR:GetRGB())
+    row.Undoable:SetPoint("TOPLEFT", 0, -1)
+    row.Undoable:SetPoint("BOTTOMLEFT", 0, 1)
+    row.Undoable:SetWidth(2)
 
     row.Time = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.Time:SetPoint("LEFT", 4, 0)
@@ -352,6 +428,8 @@ local function initRow(row, line)
     if not row.Time then createRow(row) end
     local guild, entry = Current.Guild(), line.entry
     row.Selected:SetShown(line.id == selected)
+    row.Related:SetShown(line.id ~= selected and related[line.id] == true)
+    row.Undoable:SetShown(undoable[line.id] == true)
     row.Time:SetText(ns.Store.FormatDate(entry.time, "noYear", true))
     row.Entry:SetText(what(guild, entry))
 
@@ -368,11 +446,11 @@ local function initRow(row, line)
         text = L["Everyone"]
     end
     row.Players:SetText(text)
-    row.Amount:SetText(amountOf(guild, entry))
+    row.Amount:SetText(amountOf(guild, line))
     row.Author:SetText(ns.Characters.Name(guild, entry.author))
 
-    -- An undone entry, and one that counted for no one, are greyed.
-    local grey = line.undone ~= nil
+    -- What the *Show undone entries* box hides is greyed: an undone entry, its undo, and an amended entry.
+    local grey = line.undone ~= nil or line.amended ~= nil or entry.kind == "revert"
     for _, region in ipairs({ row.Time, row.Entry, row.Players, row.Amount, row.Author }) do
         region:SetAlpha(grey and 0.45 or 1)
     end
@@ -399,20 +477,37 @@ panel.ShowUndone:SetScript("OnClick", function(self)
     panel:Refresh()
 end)
 
----Whether the entry can be undone: written by Prorata, not an undo, not a roster change, not undone yet, its roster
----active.
+-- Why *Undo* is disabled on an entry something else replaces.
+local REPLACED = {
+    amended = L["An amend replaces this entry: undo its last amend first."],
+    superseded = L["Only the last step of this chain can be undone, or its last undo."],
+}
+
+---Whether the entry can be undone (Ledger.CanRevert): not a change (a roster's, a session's start or end), not undone
+---yet, its roster active, and its chain's step that can be undone: the last in effect, or the last undo (a redo).
 ---@param guild Prorata.Guild
 ---@param id string?
 ---@return boolean
+---@return string? why the text saying why, when something else replaces the entry
 local function canUndo(guild, id)
     local entry = id and guild.entries[id]
-    if not entry or entry.kind == "revert" or entry.kind == "roster" then return false end
-    local roster = guild.rosters[entry.roster]
-    return roster ~= nil and not roster.archived and not Ledger.RevertedSet(guild, entry.roster)[id]
+    if not entry or not guild.rosters[entry.roster] then return false end
+    local ok, err = Ledger.CanRevert(guild, id)
+    return ok, err and REPLACED[err]
 end
 
 panel.UndoButton = Lists.CreateButton(footer.Content, L["Undo"])
 panel.UndoButton:SetPoint("RIGHT", -6, 0)
+-- Disabled, it still says why.
+panel.UndoButton:SetMotionScriptsWhileDisabled(true)
+panel.UndoButton:HookScript("OnEnter", function(self)
+    local why = select(2, canUndo(Current.Guild(), selected))
+    if not why then return end
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(why, 1, 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+panel.UndoButton:HookScript("OnLeave", GameTooltip_Hide)
 panel.UndoButton:SetScript("OnClick", function()
     local guild, id = Current.Guild(), selected
     if not canUndo(guild, id) then return end
@@ -459,11 +554,33 @@ function panel:Refresh()
 
     local ids = Ledger.Entries(guild, roster)
     local skipped = Ledger.Skipped(guild, roster, ids)
-    -- Each undone entry's undo.
-    local undos = {}
+    -- Each undone entry's undo: the one that counts, not undone itself.
+    local undos, reverted = {}, Ledger.RevertedSet(guild, roster)
+    amends = Ledger.Amends(guild, roster, reverted)
     for _, id in ipairs(ids) do
         local entry = guild.entries[id]
-        if entry.kind == "revert" then undos[entry.target] = entry end
+        if entry.kind == "revert" and reverted[entry.target] and not reverted[id] then undos[entry.target] = entry end
+    end
+
+    -- The entry chosen's family: the entry first written, and every amend and undo that leads back to it.
+    local function rootOf(id)
+        for _ = 1, 10 do
+            local entry = guild.entries[id]
+            if not entry or not entry.target or not guild.entries[entry.target] then break end
+            id = entry.target
+        end
+        return id
+    end
+    related, undoable = {}, {}
+    if selected and guild.entries[selected] then
+        local root = rootOf(selected)
+        local chains = Ledger.Chains(guild, roster, reverted, ids)
+        for _, id in ipairs(ids) do
+            if rootOf(id) == root then
+                related[id] = true
+                if Ledger.CanRevert(guild, id, reverted, chains) then undoable[id] = true end
+            end
+        end
     end
 
     local lines = {}
@@ -471,7 +588,8 @@ function panel:Refresh()
         local id = ids[i]
         local entry = guild.entries[id]
         local undone = undos[id]
-        local hidden = not showUndone and (undone ~= nil or entry.kind == "revert")
+        -- Unticked, the entries that no longer count as written go: undone, their undos, and the amended ones.
+        local hidden = not showUndone and (undone ~= nil or entry.kind == "revert" or amends[id] ~= nil)
         if not hidden and kindShown(entry) then
             local players = playersOf(guild, entry)
             local forPlayer = not playerFilter or forEveryone(guild, entry)
@@ -487,7 +605,7 @@ function panel:Refresh()
                     counted = {}
                     for guid in pairs(skip) do counted[#counted + 1] = guid end
                 end
-                lines[#lines + 1] = { id = id, entry = entry, undone = undone, counted = counted }
+                lines[#lines + 1] = { id = id, entry = entry, undone = undone, counted = counted, amended = amends[id] }
             end
         end
     end
@@ -499,7 +617,7 @@ function panel:Refresh()
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()
 
-    Lists.SetAllowed(self.UndoButton, "epgp", canUndo(guild, selected), not guild.rosters[roster].archived)
+    Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived)
 end
 
 panel:SetScript("OnShow", panel.Refresh)

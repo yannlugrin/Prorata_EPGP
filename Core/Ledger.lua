@@ -1,19 +1,21 @@
 local _, ns = ...
 ---@cast ns Prorata.Namespace
 
----The ledger: every EP award, GP charge, decay and revert, and every change to the rosters, the rulesets and the
----permissions, as entries that are never changed once written. A mistake is fixed by reverting its entry; the standings
----are replayed from the entries (Standings), and the rosters, rulesets and permissions too (State). A change to them
----changes no standing, and can't be reverted: another change undoes it.
+---The ledger: every EP award, GP charge, decay, revert and amend, every change to the rosters, the rulesets and the
+---permissions, and every session's start, lead and end, as entries that are never changed once written. A mistake is
+---fixed by reverting its entry, or by amending a one-player entry; the standings are replayed from the entries
+---(Standings), and the rosters, rulesets, permissions and sessions too (State). A change to those changes no standing,
+---and can't be reverted: another change undoes it.
 ---@class Prorata.Ledger
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"roster"|"loot"|"ruleset"|"permission"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"
 ---@alias Prorata.RulesetChange "create"|"rename"|"delete"|"setting"|"reset"|"price"
+---@alias Prorata.SessionChange "start"|"lead"|"end"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
 ---@class Prorata.Entry
@@ -21,18 +23,24 @@ ns.Ledger = Ledger
 ---@field kind Prorata.EntryKind
 ---@field time number seconds, from time(): when it was written
 ---@field author string the GUID of the character that wrote it
----@field reason Prorata.EntryReason? why: "session" (a session's EP), "bonus" (present at a session's start), "starting" (the roster's starting EP), "loot", "correction", "decay"
+---@field reason Prorata.EntryReason? why: "session" (a player's part in a session), "bonus" (present at a session's start, in a separate entry of earlier test builds), "starting" (the roster's starting EP), "loot", "correction", "decay"
 ---@field players string[]? the GUIDs it applies to; a decay without players applies to everyone in the roster's ledger
----@field amount number? EP or GP; negative to take some away
+---@field amount number? EP or GP; negative to take some away. A player's session entry: the session EP, 0 when skipped
+---@field bonus number? a player's session entry: the start bonus, EP too, besides the amount
+---@field skip Prorata.SkipReason? a player's session entry of 0: why they got nothing
 ---@field percent number? a decay's percentage
 ---@field only "ep"|"gp"? a decay of EP only or GP only; of both without it
----@field session string? the session it was written in
+---@field session string? the session it was written in; a session's lead or end: the session, its start's ID; an amend
+---or a revert: its target's, so that a session's entries are found without following targets
+---@field sessionEP number? a session's start: the session EP it gives
+---@field startBonusEP number? a session's start: the start bonus it gives
+---@field onceADay boolean? a session's start: whether its EP goes to a player only once a day in the roster
 ---@field item string? the item link, for loot
 ---@field outcome Prorata.Outcome? an award's outcome: need, off-spec or greed (a GP entry), disenchant or bank (a loot entry)
 ---@field use Prorata.Use? how the winner uses the item, when it changes its price
 ---@field roll integer? the tie-break roll, 1 to 100, for loot
----@field target string? a revert: the ID of the entry it reverts
----@field change Prorata.RosterChange|Prorata.RulesetChange? a roster's or a ruleset's change: what changed
+---@field target string? a revert or an amend: the ID of the entry it reverts or amends
+---@field change Prorata.RosterChange|Prorata.RulesetChange|Prorata.SessionChange? a roster's, a ruleset's or a session's change: what changed
 ---@field ruleset string? a ruleset's change: the ruleset's ID
 ---@field key string? a setting changed, a permission
 ---@field old any? a renamed roster's or ruleset's name, a setting's or a permission's value before, for the record
@@ -40,8 +48,8 @@ ns.Ledger = Ledger
 ---@field settings Prorata.RosterSettings? a roster's creation: its settings
 ---@field itemID number? a ruleset's item price: the item
 ---@field note string? the author's words
----@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>",
----"drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
+---@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>" (earlier
+---test builds), "drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
 
 ---@param value any
 ---@return boolean
@@ -64,7 +72,7 @@ local function add(guild, entry, now, author)
     return id
 end
 
----Writes a change to a ruleset or a permission (Rulesets, Permissions).
+---Writes a change to a ruleset, a permission or a session (Rulesets, Permissions, Sessions).
 ---@param guild Prorata.Guild
 ---@param entry table a Prorata.Entry without its time and author
 ---@param now number
@@ -158,6 +166,99 @@ function Ledger.Award(guild, roster, player, item, outcome, amount, now, author,
     return add(guild, entry, now, author)
 end
 
+---A player's part in a session: the session EP and the start bonus they get, or 0 and why they get nothing. One entry
+---per player, counted once per player and session even if written twice; it can be amended.
+---@param guild Prorata.Guild
+---@param roster string
+---@param session string
+---@param player string
+---@param amount number the session EP, 0 when skipped
+---@param bonus number? the start bonus, at the start only
+---@param skip Prorata.SkipReason? why they get nothing
+---@param now number
+---@param author string
+---@return string? id
+---@return "roster"|"archived"|"amount"? error
+function Ledger.SessionEP(guild, roster, session, player, amount, bonus, skip, now, author)
+    if not guild.rosters[roster] then return nil, "roster" end
+    if guild.rosters[roster].archived then return nil, "archived" end
+    if bonus == 0 then bonus = nil end
+    if not isNumber(amount) or amount < 0 or (bonus ~= nil and (not isNumber(bonus) or bonus < 0)) then
+        return nil, "amount"
+    end
+    return add(guild, { roster = roster, kind = "ep", reason = "session", session = session, players = { player },
+        amount = amount, bonus = bonus, skip = skip, unique = "session:" .. session }, now, author)
+end
+
+---Whether an entry can be amended: a player's part in a session.
+---@param entry Prorata.Entry
+---@return boolean
+function Ledger.CanAmend(entry)
+    return entry.kind == "ep" and entry.reason == "session" and type(entry.players) == "table" and #entry.players == 1
+end
+
+---An entry's EP, start bonus and reason for nothing, as its last amend sets them.
+---@param entry Prorata.Entry
+---@param amend Prorata.Entry? its last amend, from Ledger.Amends
+---@return number? amount
+---@return number? bonus
+---@return Prorata.SkipReason? skip
+function Ledger.Values(entry, amend)
+    local from = amend or entry
+    return from.amount, from.bonus, from.skip
+end
+
+---The last amend of each of the roster's entries, not reverted, by the amended entry's ID.
+---@param guild Prorata.Guild
+---@param roster string
+---@param reverted table<string, true>? Ledger.RevertedSet, when already made
+---@return table<string, Prorata.Entry> amends
+---@return table<string, string> ids the amends' IDs, by the amended entry's ID
+function Ledger.Amends(guild, roster, reverted)
+    reverted = reverted or Ledger.RevertedSet(guild, roster)
+    local amends, ids = {}, {}
+    for id, entry in pairs(guild.entries) do
+        if entry.kind == "amend" and entry.roster == roster and not reverted[id] then
+            local other = ids[entry.target]
+            local o = other and guild.entries[other]
+            if not o or o.time < entry.time or (o.time == entry.time and other < id) then
+                ids[entry.target] = id
+                amends[entry.target] = entry
+            end
+        end
+    end
+    return amends, ids
+end
+
+---Amends a player's part in a session: its new EP, start bonus and reason for nothing. The replay uses them in its
+---place, as if they had been right from the start; the last amend not reverted counts.
+---@param guild Prorata.Guild
+---@param id string the entry amended
+---@param values { amount: number, bonus: number?, skip: Prorata.SkipReason? }
+---@param now number
+---@param author string
+---@return string? id the amend's ID
+---@return "missing"|"kind"|"roster"|"archived"|"reverted"|"amount"|"unchanged"? error
+function Ledger.Amend(guild, id, values, now, author)
+    local target = guild.entries[id]
+    if not target then return nil, "missing" end
+    if not Ledger.CanAmend(target) then return nil, "kind" end
+    local roster = guild.rosters[target.roster]
+    if not roster then return nil, "roster" end
+    if roster.archived then return nil, "archived" end
+    local reverted = Ledger.RevertedSet(guild, target.roster)
+    if reverted[id] then return nil, "reverted" end
+    local amount, bonus, skip = values.amount, values.bonus, values.skip
+    if bonus == 0 then bonus = nil end
+    if not isNumber(amount) or amount < 0 or (bonus ~= nil and (not isNumber(bonus) or bonus < 0)) then
+        return nil, "amount"
+    end
+    local was, wasBonus, wasSkip = Ledger.Values(target, Ledger.Amends(guild, target.roster, reverted)[id])
+    if amount == was and bonus == wasBonus and skip == wasSkip then return nil, "unchanged" end
+    return add(guild, { roster = target.roster, kind = "amend", target = id, session = target.session, amount = amount,
+        bonus = bonus, skip = skip }, now, author)
+end
+
 ---A correction: EP or GP given to the players, or taken away with a negative amount, in one entry with the author's
 ---note.
 ---@param guild Prorata.Guild
@@ -218,14 +319,38 @@ function Ledger.RecordChange(guild, roster, change, now, author, fields)
     return add(guild, entry, now, author)
 end
 
----The IDs of the roster's reverted entries.
+---The IDs of the roster's reverted entries: an entry is reverted while one of its reverts isn't reverted itself. A
+---revert of a revert gives its entry back, a third one takes it away again; whatever order they arrived in.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@return table<string, true>
 function Ledger.RevertedSet(guild, roster)
-    local reverted = {}
-    for _, entry in pairs(guild.entries) do
-        if entry.kind == "revert" and entry.roster == roster then reverted[entry.target] = true end
+    local revertsOf = {}
+    for id, entry in pairs(guild.entries) do
+        if entry.kind == "revert" and entry.roster == roster and type(entry.target) == "string" then
+            local list = revertsOf[entry.target] or {}
+            list[#list + 1] = id
+            revertsOf[entry.target] = list
+        end
+    end
+    local known, reverted = {}, {}
+    local function isReverted(id, depth)
+        if known[id] ~= nil then return known[id] end
+        local result = false
+        -- A revert targets an older entry: the chain ends; the depth only guards against a forged loop.
+        if depth < 50 then
+            for _, revert in ipairs(revertsOf[id] or {}) do
+                if not isReverted(revert, depth + 1) then
+                    result = true
+                    break
+                end
+            end
+        end
+        known[id] = result
+        return result
+    end
+    for target in pairs(revertsOf) do
+        if isReverted(target, 0) then reverted[target] = true end
     end
     return reverted
 end
@@ -266,21 +391,126 @@ function Ledger.Counts(skipped, id, guid)
     return s == nil or (s ~= true and not s[guid])
 end
 
----Reverts an entry: the standings are replayed without it. A revert can't be reverted.
+---The roster's undo chains. A chain is an entry with the amends and undos that lead back to it: like an editor's
+---undo, only its last step in effect can be undone (its top: the entry, or its last amend not undone), and only its
+---last undo, while what it undid comes after the top (a redo). A new amend drops that redo.
+---@class Prorata.Chains
+---@field root table<string, string> the entry every amend and undo leads back to
+---@field top table<string, string|false> per chain: its last step in effect; false when the entry is undone
+---@field redo table<string, string> per chain: the undo that can be undone, when there is one
+
+---The roster's undo chains (Prorata.Chains).
+---@param guild Prorata.Guild
+---@param roster string
+---@param reverted table<string, true>? Ledger.RevertedSet of the roster, when already made
+---@param ids string[]? the roster's entries in replay order, when already sorted
+---@return Prorata.Chains
+function Ledger.Chains(guild, roster, reverted, ids)
+    reverted = reverted or Ledger.RevertedSet(guild, roster)
+    local entries, root = guild.entries, {}
+    local function rootOf(id, depth)
+        local entry = entries[id]
+        if root[id] then return root[id] end
+        if not entry or (entry.kind ~= "amend" and entry.kind ~= "revert") or type(entry.target) ~= "string"
+            or not entries[entry.target] or depth > 50 then
+            return id
+        end
+        root[id] = rootOf(entry.target, depth + 1)
+        return root[id]
+    end
+    -- Each chain's steps (the entry, then its amends) and undos, in replay order.
+    local steps, undos, at = {}, {}, {}
+    for _, id in ipairs(ids or Ledger.Entries(guild, roster)) do
+        local kind = entries[id].kind
+        if kind == "amend" or kind == "revert" then
+            local r = rootOf(id, 0)
+            if r ~= id then
+                if kind == "amend" then
+                    steps[r] = steps[r] or { r }
+                    at[id] = #steps[r]
+                    steps[r][#steps[r] + 1] = id
+                else
+                    undos[r] = undos[r] or {}
+                    undos[r][#undos[r] + 1] = id
+                end
+            end
+        end
+    end
+    local top, redo = {}, {}
+    for r, list in pairs(undos) do
+        steps[r] = steps[r] or { r }
+        at[r] = 0
+        local t = false
+        if not reverted[r] then
+            for i = #steps[r], 1, -1 do
+                if not reverted[steps[r][i]] then
+                    t = steps[r][i]
+                    break
+                end
+            end
+        end
+        top[r] = t
+        -- The last undo in effect that undid a step, not an undo; a redo only while that step comes after the top.
+        for i = #list, 1, -1 do
+            local undo = list[i]
+            local target = entries[undo].target
+            if not reverted[undo] and entries[target].kind ~= "revert" then
+                if at[target] and at[target] > (t and at[t] or -1) then redo[r] = undo end
+                break
+            end
+        end
+    end
+    for r, list in pairs(steps) do
+        if top[r] == nil then
+            -- No undo: the last amend is the top, unless the entry was undone (it then has an undo).
+            top[r] = list[#list]
+        end
+    end
+    return { root = root, top = top, redo = redo }
+end
+
+---Whether the entry can be undone: not a change, not undone already, its roster active, and the step of its chain that
+---can be undone (Prorata.Chains): an entry no amend in effect replaces, its last amend in effect, or the undo a redo
+---can give back.
+---@param guild Prorata.Guild
+---@param id string
+---@param reverted table<string, true>? Ledger.RevertedSet of its roster, when already made
+---@param chains Prorata.Chains? Ledger.Chains of its roster, when already made
+---@return boolean ok
+---@return "missing"|"change"|"archived"|"reverted"|"amended"|"superseded"? error
+function Ledger.CanRevert(guild, id, reverted, chains)
+    local target = guild.entries[id]
+    if not target then return false, "missing" end
+    if ns.State.IsChange(target) then return false, "change" end
+    if guild.rosters[target.roster] and guild.rosters[target.roster].archived then return false, "archived" end
+    reverted = reverted or Ledger.RevertedSet(guild, target.roster)
+    if reverted[id] then return false, "reverted" end
+    chains = chains or Ledger.Chains(guild, target.roster, reverted)
+    local root = chains.root[id] or id
+    if target.kind == "revert" then
+        if chains.redo[root] == id then return true end
+        return false, "superseded"
+    end
+    local top = chains.top[root]
+    if top == nil or top == id then return true end
+    if id == root and top and guild.entries[top].kind == "amend" then return false, "amended" end
+    return false, "superseded"
+end
+
+---Reverts an entry: the standings are replayed without it. Reverting a revert gives its entry back. Only what is in
+---effect can be reverted (Ledger.CanRevert): an amended entry's last amend first, then the entry; and an undo only
+---as a redo, its chain's last.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param now number
 ---@param author string
 ---@return string? id the revert's ID
----@return "missing"|"revert"|"change"|"archived"|"reverted"? error
+---@return "missing"|"change"|"archived"|"reverted"|"amended"|"superseded"? error
 function Ledger.Revert(guild, id, now, author)
+    local ok, err = Ledger.CanRevert(guild, id)
+    if not ok then return nil, err end
     local target = guild.entries[id]
-    if not target then return nil, "missing" end
-    if target.kind == "revert" then return nil, "revert" end
-    if ns.State.IsChange(target) then return nil, "change" end
-    if guild.rosters[target.roster] and guild.rosters[target.roster].archived then return nil, "archived" end
-    if Ledger.RevertedSet(guild, target.roster)[id] then return nil, "reverted" end
-    return add(guild, { roster = target.roster, kind = "revert", target = id }, now, author)
+    return add(guild, { roster = target.roster, kind = "revert", target = id, session = target.session }, now, author)
 end
 
 ---The roster's entry IDs in the order they are replayed: by time, then by ID. An entry written offline and received
@@ -302,7 +532,7 @@ function Ledger.Entries(guild, roster)
     return ids
 end
 
----The last entry the author wrote in the roster that can be undone: not reverted, not a revert, not a roster change.
+---The last entry the author wrote in the roster that can be undone (Ledger.CanRevert), not a revert.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@param author string
@@ -310,9 +540,10 @@ end
 function Ledger.LastByAuthor(guild, roster, author)
     local reverted = Ledger.RevertedSet(guild, roster)
     local ids = Ledger.Entries(guild, roster)
+    local chains = Ledger.Chains(guild, roster, reverted, ids)
     for i = #ids, 1, -1 do
         local entry = guild.entries[ids[i]]
-        if entry.author == author and entry.kind ~= "revert" and entry.kind ~= "roster" and not reverted[ids[i]] then
+        if entry.author == author and entry.kind ~= "revert" and Ledger.CanRevert(guild, ids[i], reverted, chains) then
             return ids[i]
         end
     end

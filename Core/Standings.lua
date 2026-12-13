@@ -20,8 +20,8 @@ ns.Standings = Standings
 ---@field attending boolean in one of the roster's open sessions
 ---@field belowMinEP boolean
 
----Each player's EP and GP in the roster, replaying its ledger in order: the reverted entries skipped, and an entry with
----a uniqueness key counted once per player.
+---Each player's EP and GP in the roster, replaying its ledger in order: the reverted entries skipped, an amended entry
+---counted with its last amend's values in its place, and an entry with a uniqueness key counted once per player.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@return table<string, Prorata.Balance> by GUID
@@ -37,14 +37,16 @@ function Standings.Balances(guild, roster)
     end
     local ids = ns.Ledger.Entries(guild, roster)
     local skipped, counts = ns.Ledger.Skipped(guild, roster, ids), ns.Ledger.Counts
+    local amends = ns.Ledger.Amends(guild, roster)
     for _, id in ipairs(ids) do
         local entry = guild.entries[id]
         if skipped[id] ~= true then
             if entry.kind == "ep" then
+                local amount, bonus = ns.Ledger.Values(entry, amends[id])
                 for _, guid in ipairs(entry.players) do
                     if counts(skipped, id, guid) then
                         local b = balance(guid)
-                        b.ep = b.ep + entry.amount
+                        b.ep = b.ep + amount + (bonus or 0)
                     end
                 end
             elseif entry.kind == "gp" then
@@ -93,10 +95,13 @@ function Standings.List(guild, roster, everyone)
     for guid, membership in pairs(data.members) do
         if membership.active and not balances[guid] then balances[guid] = { ep = 0, gp = 0 } end
     end
-    local list = {}
+    local list, attendees = {}, ns.Sessions.Attending(guild, roster)
+    for guid in pairs(attendees) do
+        if not balances[guid] then balances[guid] = { ep = 0, gp = 0 } end
+    end
     for guid, b in pairs(balances) do
         local member = ns.Rosters.IsMember(guild, roster, guid)
-        local attending = ns.Sessions.IsAttending(guild, roster, guid)
+        local attending = attendees[guid] == true
         if everyone or member or attending then
             list[#list + 1] = {
                 guid = guid,

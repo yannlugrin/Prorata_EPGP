@@ -326,9 +326,10 @@ end
 ---@field guid string
 ---@field name string
 ---@field class string?
----@field joined number|true when first seen; true in sessions of earlier test builds
+---@field joined number when first seen
 ---@field atStart boolean
 ---@field rewarded boolean
+---@field undone boolean their entry was undone
 ---@field earned number the EP got from the session
 ---@field reason Prorata.SkipReason? why they wait for the EP, while in the group
 ---@field inGroup boolean
@@ -345,7 +346,7 @@ for _, column in ipairs(SESSION_COLUMNS) do sessionColumns[column.key] = column 
 
 ---@type string? the session shown
 local shownSession
----@type boolean the player may give the EP and end the session: its leader, who started it
+---@type boolean the player may give the EP and end the session: the group's leader, who leads it
 local canManage = false
 
 ---A click on a waiting player's amount gives them the session's EP.
@@ -379,14 +380,16 @@ local function initAttendeeRow(row, entry)
     Lists.SetClassIcon(row.ClassIcon, entry.class)
     row.Name:SetText(Lists.ClassColoredName(entry.name, entry.class))
     local waiting
-    if not entry.rewarded then
+    if entry.undone then
+        waiting = L["Undone"]
+    elseif not entry.rewarded then
         waiting = entry.inGroup and (entry.reason and SKIP_REASONS[entry.reason] or L["Waiting"]) or L["Absent"]
     end
     row.State:SetText(state(guild, session.roster, entry.guid, waiting))
     if entry.atStart then
         row.Joined:SetText(L["At start"])
     else
-        row.Joined:SetText(type(entry.joined) == "number" and date("%H:%M", entry.joined) or "")
+        row.Joined:SetText(date("%H:%M", entry.joined))
     end
     if entry.rewarded then
         setAmount(row.Amount, entry.earned, true, nil)
@@ -442,7 +445,7 @@ panel.EndButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local session = shownSession and guild.sessions[shownSession]
     if not session or not Current.IsLeader() then return end
-    Sessions.End(guild, shownSession, Current.Now())
+    Sessions.End(guild, shownSession, Current.Now(), Current.Player())
     ns.Print(L["Session on %s ended."]:format(guild.rosters[session.roster].name))
     ns.Changed()
 end)
@@ -505,24 +508,24 @@ end
 local function showSession(guild, id)
     shownSession = id
     local session = guild.sessions[id]
-    canManage = Current.IsLeader() and session.startedBy == Current.Player()
+    canManage = Current.IsLeader() and session.leader == Current.Player()
     local presences = {}
     for _, member in ipairs(Current.GroupMembers()) do presences[member.guid] = member end
-    local earned = Sessions.Earned(guild, id)
     local dayStart = Current.DayStart()
     local entries, rewarded = {}, 0
-    for guid, joined in pairs(session.attendees) do
+    for guid, player in pairs(Sessions.Players(guild, id)) do
         local presence = presences[guid]
         local entry = {
             guid = guid,
             name = ns.Characters.Name(guild, guid),
             class = classOf(guild, guid),
-            joined = joined,
-            atStart = session.atStart ~= nil and session.atStart[guid] == true,
-            rewarded = session.rewarded ~= nil and session.rewarded[guid] == true,
-            earned = earned[guid] or 0,
+            joined = player.joined,
+            atStart = player.atStart,
+            rewarded = not player.skip and not player.undone,
+            undone = player.undone,
+            earned = player.earned,
             inGroup = presence ~= nil,
-            reason = Sessions.Waiting(guild, id, presence, dayStart),
+            reason = Sessions.Waiting(guild, id, player, presence, dayStart),
         }
         if entry.rewarded then rewarded = rewarded + 1 end
         entries[#entries + 1] = entry
@@ -533,8 +536,11 @@ local function showSession(guild, id)
     local sessionEP, startBonusEP = Sessions.Amounts(guild, id)
     panel.SessionAmounts:SetText(L["Session EP %s, start bonus %s"]:format(whole(sessionEP), whole(startBonusEP))
         .. (session.onceADay and "" or (", " .. L["no daily limit"])))
-    panel.Info:SetText(L["Started by %s at %s"]:format(ns.Characters.Name(guild, session.startedBy),
-        date("%H:%M", session.started)))
+    local info = L["Started by %s at %s"]:format(ns.Characters.Name(guild, session.startedBy), date("%H:%M", session.started))
+    if session.leader ~= session.startedBy then
+        info = L["%s, led by %s"]:format(info, ns.Characters.Name(guild, session.leader))
+    end
+    panel.Info:SetText(info)
     panel.Summary:SetText(L["%d players, %d got the session EP."]:format(#entries, rewarded))
     panel.EndButton:SetShown(canManage)
 end

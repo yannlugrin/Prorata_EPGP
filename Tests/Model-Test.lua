@@ -128,12 +128,12 @@ do
     ns.Ledger.ChargeGP(guild, main, P1, 50, "loot", T0 + 2, OFFICER)
     ns.Ledger.AwardEP(guild, alt, { P1 }, 30, "correction", T0 + 2, OFFICER)
     local members, entries, sessions = ns.Rosters.Contents(guild, main)
-    -- Its creation, the member added, the session EP and the GP charge.
-    check(members == 1 and entries == 4 and sessions == 1, "what deleting a roster would remove")
+    -- Its creation, the member added, the session's start, its two players' parts and the GP charge.
+    check(members == 1 and entries == 6 and sessions == 1, "what deleting a roster would remove")
 
     check(select(2, ns.Rosters.Delete(guild, main, T0 + 3, OFFICER)) == "active", "an active roster can't be deleted")
     check(select(2, ns.Rosters.SetArchived(guild, main, true, T0, OFFICER)) == "session", "a roster with an open session can't be archived")
-    ns.Sessions.End(guild, session, T0 + 3)
+    ns.Sessions.End(guild, session, T0 + 3, OFFICER)
     check(ns.Rosters.SetArchived(guild, main, true, T0, OFFICER), "archiving once its sessions are ended")
     check(ns.Rosters.Delete(guild, main, T0 + 3, OFFICER), "deleting an archived roster")
     check(guild.rosters[main] == nil and count(guild.sessions) == 0, "the roster and its sessions are gone")
@@ -141,8 +141,8 @@ do
     for _, entry in pairs(guild.entries) do
         if entry.roster == main then left = left + 1 end
     end
-    -- The four above, the archiving and the deletion: the ledger only grows.
-    check(left == 6 and near(ns.Standings.Balances(guild, alt)[P1].ep, 30), "its entries stay in the ledger, the other rosters' too")
+    -- The six above, the session's end, the archiving and the deletion: the ledger only grows.
+    check(left == 9 and near(ns.Standings.Balances(guild, alt)[P1].ep, 30), "its entries stay in the ledger, the other rosters' too")
     check(guild.deletedRosters[main].at == T0 + 3 and guild.deletedRosters[main].by == OFFICER, "the deletion is recorded")
     check(ns.Rosters.Create(guild, "Main", T0 + 4, OFFICER) ~= nil, "a deleted roster's name is free again")
     check(select(2, ns.Rosters.Delete(guild, main, T0 + 5, OFFICER)) == "roster", "deleting it twice is refused")
@@ -237,16 +237,22 @@ do
 end
 
 do
-    -- Sessions write their keys, and a session's earned EP counts each player once.
+    -- A session writes one entry per player, with its key; a player's part counts once.
     local guild, main = fresh({ sessionEP = 100, startBonusEP = 10, startingEP = 0 })
     local id = ns.Sessions.Start(guild, main, here(P1, P2), T0, OFFICER, 0, true)
-    local keys = {}
+    assert(id)
+    local keys, parts = {}, {}
     for _, entry in pairs(guild.entries) do
         if entry.unique then keys[entry.unique] = (keys[entry.unique] or 0) + 1 end
+        if entry.session == id and entry.players then parts[entry.players[1]] = entry end
     end
-    check(keys["session:" .. tostring(id)] == 1 and keys["bonus:" .. tostring(id)] == 1, "a session's EP and bonus carry their keys")
-    ns.Ledger.AwardEP(guild, main, { P1 }, 100, "session", T0 + 1, OTHER, { session = id, unique = "session:" .. tostring(id) })
-    check(near(ns.Sessions.Earned(guild, id)[P1], 110), "a session's earned EP counts each player once")
+    check(keys["session:" .. id] == 2 and parts[P1].amount == 100 and parts[P1].bonus == 10 and #parts[P1].players == 1,
+        "one entry per player, with the session EP, the start bonus and the session's key")
+    check(guild.entries[id].kind == "session" and guild.entries[id].change == "start" and guild.entries[id].sessionEP == 100,
+        "a session's ID is its start entry's, which keeps its amounts")
+    ns.Ledger.SessionEP(guild, main, id, P1, 100, 10, nil, T0 + 1, OTHER)
+    check(ns.Sessions.Players(guild, id)[P1].earned == 110 and near(ns.Standings.Balances(guild, main)[P1].ep, 110),
+        "a player's part written twice counts once")
 end
 
 -- Permissions ------------------------------------------------------------------------------------
@@ -352,10 +358,27 @@ do
     check(near(ns.Standings.Balances(guild, main)[P1] and ns.Standings.Balances(guild, main)[P1].gp or 0, 0),
         "a reverted GP charge is undone")
     check(select(2, ns.Ledger.Revert(guild, charge, T0 + 3, OFFICER)) == "reverted", "reverting twice is refused")
-    check(select(2, ns.Ledger.Revert(guild, revert, T0 + 3, OFFICER)) == "revert", "reverting a revert is refused")
+    assert(revert)
+    local function gp()
+        local balance = ns.Standings.Balances(guild, main)[P1]
+        return balance and balance.gp or 0
+    end
+    local redo = ns.Ledger.Revert(guild, revert, T0 + 3, OFFICER)
+    assert(redo)
+    check(near(gp(), 120) and ns.Ledger.RevertedSet(guild, main)[revert] and not ns.Ledger.RevertedSet(guild, main)[charge],
+        "reverting a revert gives its entry back")
+    check(select(2, ns.Ledger.Revert(guild, revert, T0 + 4, OFFICER)) == "reverted", "a revert reverted already is refused")
+    -- A third revert, as another client could have written it: it takes the entry away again.
+    guild.entries.third = { roster = main, kind = "revert", target = redo, time = T0 + 4, author = OTHER }
+    check(ns.Ledger.RevertedSet(guild, main)[charge], "a third revert takes the entry away again")
+    guild.entries.third = nil
+    check(select(2, ns.Ledger.Revert(guild, redo, T0 + 4, OFFICER)) == "superseded",
+        "this client undoes a redo through the entry it gave back, not itself")
+    check(ns.Ledger.Revert(guild, charge, T0 + 4, OFFICER) ~= nil and near(gp(), 0), "the entry given back is undone again")
+    check(select(2, ns.Ledger.Revert(guild, charge, T0 + 5, OFFICER)) == "reverted", "the entry undone again can't be undone twice")
     check(select(2, ns.Ledger.Revert(guild, "nope", T0 + 3, OFFICER)) == "missing", "reverting an unknown entry is refused")
     check(ns.Ledger.LastByAuthor(guild, main, OFFICER) == nil, "nothing left to undo")
-    check(ledgerCount(guild) == 2, "a revert adds an entry, and removes none")
+    check(ledgerCount(guild) == 4, "each revert adds an entry, and removes none")
 end
 
 -- Sessions ---------------------------------------------------------------------------------------
@@ -373,8 +396,11 @@ do
     local session, skipped = ns.Sessions.Start(guild, main, group, T0 + 1, OFFICER, T0, true)
     local b = ns.Standings.Balances(guild, main)
     check(near(b[P1].ep, 120) and near(b[P3].ep, 120), "players online in the zone get the session EP and the bonus")
-    check(skipped[P4] == "offline" and skipped[P5] == "zone" and b[P4] == nil and b[P5] == nil,
+    check(skipped[P4] == "offline" and skipped[P5] == "zone" and near(b[P4].ep, 0) and near(b[P5].ep, 0),
         "offline and other-zone players are skipped")
+    local players = ns.Sessions.Players(guild, session)
+    check(players[P4].skip == "offline" and players[P4].amount == 0 and players[P1].atStart and players[P1].bonus == 20,
+        "a skipped player's part is 0 with the reason")
     check(b[P2] == nil, "a member not in the raid gets nothing")
 
     -- The offline player comes online, the other-zone one comes into the zone, a new one joins: session EP, no bonus.
@@ -388,6 +414,21 @@ do
     check(#rewarded == 3 and near(b[P4].ep, 100) and near(b[P5].ep, 100) and near(b[P6].ep, 100),
         "players coming online, into the zone, or joining get the session EP, without the bonus")
     check(near(b[P1].ep, 120), "a player rewarded already gets nothing more")
+    players = ns.Sessions.Players(guild, session)
+    check(players[P4].skip == nil and players[P4].amount == 100 and players[P4].atStart and not players[P6].atStart
+        and players[P6].joined == T0 + 2, "the skipped players' parts are amended, a late player gets their own")
+    check(count(players) == 5, "everyone who was there is in the session, with or without EP")
+
+    -- An amend undone sticks: the check doesn't give the EP again, the leader does.
+    for amendId, entry in pairs(guild.entries) do
+        if entry.kind == "amend" and entry.target == players[P4].entry then ns.Ledger.Revert(guild, amendId, T0 + 3, OFFICER) end
+    end
+    check(#ns.Sessions.Update(guild, session, here(P4), T0 + 3, OFFICER, T0) == 0, "an amend undone isn't written again by the check")
+    players = ns.Sessions.Players(guild, session)
+    check(players[P4].skip == "offline" and players[P4].amendUndone
+        and ns.Sessions.Waiting(guild, session, players[P4], here(P4)[1], T0) == "withheld", "the player waits for the leader")
+    check(ns.Sessions.Reward(guild, session, P4, T0 + 3, OFFICER) and near(ns.Standings.Balances(guild, main)[P4].ep, 100),
+        "the leader gives the EP again")
     check(#ns.Sessions.Update(guild, session, here(P4), T0 + 3, OFFICER, T0) == 0, "an update gives nothing twice")
 
     local list = ns.Standings.List(guild, main)
@@ -395,8 +436,9 @@ do
         "a guest in an open session is shown with the roster")
     check(find(list, P2) ~= nil, "a member with no entries is shown")
 
-    check(ns.Sessions.End(guild, session, T0 + 5), "ending a session")
-    check(select(2, ns.Sessions.End(guild, session, T0 + 6)) == "ended", "ending it twice is refused")
+    check(ns.Sessions.End(guild, session, T0 + 5, OFFICER), "ending a session")
+    check(guild.sessions[session].ended == T0 + 5, "the end is an entry")
+    check(select(2, ns.Sessions.End(guild, session, T0 + 6, OFFICER)) == "ended", "ending it twice is refused")
     check(#ns.Sessions.Update(guild, session, here(P2), T0 + 6, OFFICER, T0) == 0, "an ended session gives nothing")
     check(select(2, ns.Sessions.Reward(guild, session, P2, T0 + 6, OFFICER)) == "ended", "no reward in an ended session")
     list = ns.Standings.List(guild, main)
@@ -413,7 +455,7 @@ end
 do
     local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
     local first = ns.Sessions.Start(guild, main, here(P1), T0 + 1, OFFICER, T0, true)
-    ns.Sessions.End(guild, first, T0 + 2)
+    ns.Sessions.End(guild, first, T0 + 2, OFFICER)
 
     -- A second session the same day: P1 is skipped, P2 not.
     local second, skipped = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 3, OFFICER, T0, true)
@@ -433,12 +475,12 @@ do
     ns.Sessions.Update(guild, second, { { guid = P3, online = false, inZone = true } }, T0 + 7, OFFICER, T0)
     ns.Sessions.Reward(guild, second, P3, T0 + 8, OFFICER)
     check(near(ns.Standings.Balances(guild, main)[P3].ep, 100), "a player who joined later gets no bonus")
-    ns.Sessions.End(guild, second, T0 + 9)
+    ns.Sessions.End(guild, second, T0 + 9, OFFICER)
 
     -- The next day, and without the rule.
     local third, skippedNext = ns.Sessions.Start(guild, main, here(P1), T0 + 86400, OFFICER, T0 + 86000, true)
     check(skippedNext[P1] == nil, "rewarded again after the daily reset")
-    ns.Sessions.End(guild, third, T0 + 86401)
+    ns.Sessions.End(guild, third, T0 + 86401, OFFICER)
     local _, skippedFree = ns.Sessions.Start(guild, main, here(P1), T0 + 86402, OFFICER, T0 + 86000, false)
     check(skippedFree[P1] == nil, "without the once-a-day rule, rewarded again the same day")
 
@@ -446,7 +488,7 @@ do
     local guild2, main2 = fresh({ sessionEP = 100 })
     local s1 = ns.Sessions.Start(guild2, main2, here(P1), T0 + 1, OFFICER, T0, true)
     ns.Ledger.Revert(guild2, ns.Ledger.LastByAuthor(guild2, main2, OFFICER), T0 + 2, OFFICER)
-    ns.Sessions.End(guild2, s1, T0 + 3)
+    ns.Sessions.End(guild2, s1, T0 + 3, OFFICER)
     local _, again = ns.Sessions.Start(guild2, main2, here(P1), T0 + 4, OFFICER, T0, true)
     check(again[P1] == nil, "a reverted session EP doesn't count for the day")
 end
@@ -469,23 +511,38 @@ do
     local id, skipped = ns.Sessions.Start(guild, main, group, T0 + 1, OFFICER, T0, true, { [P4] = true, [P2] = false })
     local b = ns.Standings.Balances(guild, main)
     check(near(b[P4].ep, 120) and skipped[P4] == nil, "a ticked player in another zone gets the EP and the bonus")
-    check(b[P2] == nil and skipped[P2] == "withheld", "an unticked player gets nothing")
-    check(guild.sessions[id].attendees[P1] == T0 + 1, "an attendee's arrival is kept")
+    check(near(b[P2].ep, 0) and skipped[P2] == "withheld", "an unticked player gets nothing")
+    check(ns.Sessions.Players(guild, id)[P1].joined == T0 + 1, "a player's arrival is kept")
 
     -- Later, P2 is held back, P3 comes online: only P3 gets it.
     local rewarded = ns.Sessions.Update(guild, id, here(P1, P2, P3), T0 + 2, OFFICER, T0)
     check(#rewarded == 1 and rewarded[1] == P3, "a held back player isn't rewarded on their own")
-    check(ns.Sessions.Waiting(guild, id, { guid = P2, online = true, inZone = true }, T0) == "withheld",
+    local players = ns.Sessions.Players(guild, id)
+    check(ns.Sessions.Waiting(guild, id, players[P2], { guid = P2, online = true, inZone = true }, T0) == "withheld",
         "a held back player waits for the leader")
-    check(ns.Sessions.Waiting(guild, id, nil, T0) == nil, "a player out of the group waits for nothing")
+    check(ns.Sessions.Waiting(guild, id, players[P2], nil, T0) == nil, "a player out of the group waits for nothing")
     check(ns.Sessions.Reward(guild, id, P2, T0 + 3, OFFICER), "the leader rewards a held back player")
     check(near(ns.Standings.Balances(guild, main)[P2].ep, 100), "without the start bonus")
-    check(guild.sessions[id].attendees[P3] == T0 + 1, "an attendee's first arrival stays")
+    players = ns.Sessions.Players(guild, id)
+    check(players[P3].joined == T0 + 1 and players[P3].atStart, "a player's first arrival stays")
+    check(near(players[P1].earned, 120) and near(players[P3].earned, 100) and near(players[P2].earned, 100),
+        "the EP each got from the session")
 
-    local earned = ns.Sessions.Earned(guild, id)
-    check(near(earned[P1], 120) and near(earned[P3], 100) and near(earned[P2], 100), "the EP each got from the session")
+    -- Undoing the leader's reward, an amend, goes back to the part before it.
     ns.Ledger.Revert(guild, ns.Ledger.LastByAuthor(guild, main, OFFICER), T0 + 4, OFFICER)
-    check(ns.Sessions.Earned(guild, id)[P2] == nil, "an undone entry is left out")
+    players = ns.Sessions.Players(guild, id)
+    check(players[P2].earned == 0 and players[P2].skip == "withheld", "undoing an amend goes back to the value before it")
+
+    -- Undoing a player's part: they stay in the session without EP, and aren't rewarded again on their own.
+    ns.Ledger.Revert(guild, players[P1].entry, T0 + 5, OFFICER)
+    players = ns.Sessions.Players(guild, id)
+    check(players[P1].undone and players[P1].earned == 0 and ns.Standings.Balances(guild, main)[P1] == nil,
+        "an undone part takes back the player's EP and bonus")
+    check(#ns.Sessions.Update(guild, id, here(P1), T0 + 6, OFFICER, T0) == 0, "an undone player isn't rewarded again")
+    check(ns.Sessions.Reward(guild, id, P1, T0 + 7, OFFICER), "the leader gives the EP again")
+    players = ns.Sessions.Players(guild, id)
+    check(not players[P1].undone and near(players[P1].earned, 100) and players[P1].joined == T0 + 1,
+        "a new part, the session EP alone, the arrival kept")
 end
 
 -- Corrections and decay notes ------------------------------------------------------------------
@@ -548,7 +605,7 @@ do
     check(near(ns.Standings.Balances(guild, main)[P2].ep, 9999), "a late player gets the session's EP, not the roster's")
     local sessionEP, bonus = ns.Sessions.Amounts(guild, id)
     check(sessionEP == 9999 and bonus == 999, "the session keeps its amounts")
-    ns.Sessions.End(guild, id, T0 + 4)
+    ns.Sessions.End(guild, id, T0 + 4, OFFICER)
 
     check(select(2, ns.Sessions.Start(guild, main, here(P3), T0 + 5, OFFICER, T0, true, nil,
         { sessionEP = 10000, startBonusEP = 0 })) == "amount", "a session EP over 9999 is refused")
@@ -558,15 +615,15 @@ do
         { sessionEP = 1.5, startBonusEP = 0 })) == "amount", "an amount with decimals is refused")
     check(#ns.Sessions.Open(guild, main) == 0, "a refused start opens nothing")
     local zero = ns.Sessions.Start(guild, main, here(P3), T0 + 6, OFFICER, T0, true, nil, { sessionEP = 0, startBonusEP = 0 })
-    check(zero ~= nil and ns.Standings.Balances(guild, main)[P3] == nil, "a session of 0 EP gives nothing")
+    check(zero ~= nil and near(ns.Standings.Balances(guild, main)[P3].ep, 0), "a session of 0 EP gives nothing")
 
     -- One session for a group: a second start by the same leader is refused, on any roster.
     local other = ns.Rosters.Create(guild, "Other", T0 + 6, OFFICER)
     check(select(2, ns.Sessions.Start(guild, other, here(P4), T0 + 6, OFFICER, T0, true)) == "open",
         "a leader with an open session can't start another one")
     check(ns.Sessions.OpenBy(guild, OFFICER) == zero, "the leader's open session is found on any roster")
-    check(ns.Sessions.Start(guild, other, here(P4), T0 + 6, P1, T0, true) ~= nil, "another leader starts their own")
-    ns.Sessions.End(guild, zero, T0 + 7)
+    check(ns.Sessions.Start(guild, other, here(P4), T0 + 7, P1, T0, true) ~= nil, "another leader starts their own")
+    ns.Sessions.End(guild, zero, T0 + 7, OFFICER)
     check(ns.Sessions.OpenBy(guild, OFFICER) == nil, "an ended session is no one's open session")
     local _, defaultBonus = ns.Sessions.Amounts(guild, ns.Sessions.Start(guild, main, here(P4), T0 + 7, OFFICER, T0, true))
     check(defaultBonus == 20, "without amounts, the roster's settings")
@@ -575,16 +632,106 @@ end
 do
     local guild, main = fresh({ sessionEP = 0, startBonusEP = 0 })
     ns.Sessions.Start(guild, main, here(P1), T0 + 1, OFFICER, T0, true)
-    check(ledgerCount(guild) == 0, "a session with no EP writes no entry")
+    check(ledgerCount(guild) == 2, "a session with no EP still writes its start and the player's part")
 end
 
+-- Sessions made from the ledger, and the lead taken over ------------------------------------------
+
 do
-    -- A session saved by an earlier build: only attendees.
-    local guild, main = fresh({ sessionEP = 100 })
-    local id = ns.Ids.New(OFFICER, T0)
-    guild.sessions[id] = { roster = main, started = T0, startedBy = OFFICER, attendees = { [P1] = true } }
-    local rewarded = ns.Sessions.Update(guild, id, here(P1, P2), T0 + 1, OFFICER, T0)
-    check(#rewarded == 1 and rewarded[1] == P2, "an older session's attendees count as rewarded, a new player is rewarded")
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
+    local id = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 1, OFFICER, T0, true)
+    assert(id)
+    check(guild.sessions[id].leader == OFFICER and guild.sessions[id].startedBy == OFFICER, "the leader starts it")
+    check(select(2, ns.Sessions.TakeOver(guild, id, T0 + 2, OFFICER)) == "leader", "the leader can't take it over")
+    check(ns.Sessions.TakeOver(guild, id, T0 + 2, P1), "the group's new leader takes it over")
+    check(guild.sessions[id].leader == P1 and guild.sessions[id].startedBy == OFFICER, "the session's leader changed")
+    check(ns.Sessions.OpenBy(guild, P1) == id and ns.Sessions.OpenBy(guild, OFFICER) == nil, "it is the new leader's")
+    check(select(2, ns.Ledger.Revert(guild, ns.Ledger.LastByAuthor(guild, main, P1) or "", T0 + 3, P1)) == "missing",
+        "a lead taken over is no entry to undo")
+    ns.Sessions.Update(guild, id, here(P1, P2, P3), T0 + 3, P1, T0)
+    check(near(ns.Standings.Balances(guild, main)[P3].ep, 100), "the new leader's client rewards a late player")
+    local other = ns.Rosters.Create(guild, "Other", T0 + 3, OFFICER)
+    local second = ns.Sessions.Start(guild, other, here(P4), T0 + 4, OFFICER, T0, true)
+    assert(second)
+    check(select(2, ns.Sessions.TakeOver(guild, second, T0 + 5, P1)) == "open", "a leader of another session can't take one over")
+
+    -- Rebuilt from the entries alone: the same sessions.
+    ns.Sessions.End(guild, id, T0 + 6, P1)
+    guild.sessions = { stale = { roster = main, started = T0, startedBy = OFFICER, leader = OFFICER, onceADay = true,
+        sessionEP = 1, startBonusEP = 1 } }
+    ns.State.Rebuild(guild)
+    check(guild.sessions.stale == nil and guild.sessions[id].ended == T0 + 6 and guild.sessions[id].leader == P1
+        and guild.sessions[second].leader == OFFICER, "the sessions are rebuilt from the ledger alone")
+    check(count(ns.Sessions.Players(guild, id)) == 3, "with their players")
+    check(select(2, ns.Ledger.Revert(guild, id, T0 + 7, OFFICER)) == "change", "a session's start can't be undone")
+end
+
+-- Amends -----------------------------------------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20, decayPercent = 50 })
+    local id = ns.Sessions.Start(guild, main, { { guid = P1, online = false, inZone = true } }, T0 + 1, OFFICER, T0, true)
+    assert(id)
+    local part = ns.Sessions.Players(guild, id)[P1].entry
+    ns.Ledger.Decay(guild, main, 50, T0 + 2, OFFICER)
+    -- Amended after the decay, in the part's place: decayed as if it had been right from the start.
+    local first = ns.Ledger.Amend(guild, part, { amount = 100 }, T0 + 3, OFFICER)
+    check(first ~= nil and near(ns.Standings.Balances(guild, main)[P1].ep, 50), "an amend takes the entry's place in the replay")
+    check(select(2, ns.Ledger.Amend(guild, part, { amount = 100 }, T0 + 4, OFFICER)) == "unchanged", "an amend that changes nothing is refused")
+    local second = ns.Ledger.Amend(guild, part, { amount = 100, bonus = 20 }, T0 + 5, OFFICER)
+    assert(first and second)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 60), "the last amend counts")
+    check(guild.entries[first].session == id, "an amend names its entry's session")
+
+    -- Only what is in effect can be undone: the last amend, not the one it replaces, nor the entry they amend.
+    check(select(2, ns.Ledger.Revert(guild, part, T0 + 6, OFFICER)) == "amended", "an amended entry can't be undone")
+    check(select(2, ns.Ledger.Revert(guild, first, T0 + 6, OFFICER)) == "superseded", "a replaced amend can't be undone")
+    check(ns.Ledger.LastByAuthor(guild, main, OFFICER) == second, "the author's last entry to undo is the amend that counts")
+    local undoSecond = ns.Ledger.Revert(guild, second, T0 + 6, OFFICER)
+    assert(undoSecond)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 50), "undoing the last amend brings the one before back")
+    check(guild.entries[undoSecond].session == id, "an undo names its entry's session")
+
+    check(ns.Ledger.CanRevert(guild, first) and ns.Ledger.CanRevert(guild, undoSecond),
+        "then the amend in effect can be undone, and the undo given back")
+    check(select(2, ns.Ledger.Revert(guild, part, T0 + 6, OFFICER)) == "amended", "the entry still can't")
+
+    -- Amended again: the new amend drops the redo, for good.
+    local third = ns.Ledger.Amend(guild, part, { amount = 200 }, T0 + 7, OFFICER)
+    assert(third)
+    check(select(2, ns.Ledger.Revert(guild, undoSecond, T0 + 8, OFFICER)) == "superseded",
+        "an undo can't give back an amend a later one replaces")
+    local undoThird = ns.Ledger.Revert(guild, third, T0 + 8, OFFICER)
+    assert(undoThird)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 50), "undoing it brings the first back")
+    check(select(2, ns.Ledger.CanRevert(guild, undoSecond)) == "superseded", "only the chain's last undo can be given back")
+    local redoThird = ns.Ledger.Revert(guild, undoThird, T0 + 9, OFFICER)
+    check(redoThird ~= nil and near(ns.Standings.Balances(guild, main)[P1].ep, 100), "the last undo given back")
+    assert(redoThird)
+    check(select(2, ns.Ledger.CanRevert(guild, redoThird)) == "superseded" and ns.Ledger.CanRevert(guild, third),
+        "a redo is undone through the amend it gave back, not itself")
+
+    -- Undone step by step, then given back step by step, like an editor's undo and redo.
+    local undoThirdAgain = ns.Ledger.Revert(guild, third, T0 + 10, OFFICER)
+    local undoFirst = ns.Ledger.Revert(guild, first, T0 + 11, OFFICER)
+    check(undoThirdAgain ~= nil and undoFirst ~= nil and near(ns.Standings.Balances(guild, main)[P1].ep, 0),
+        "the amends undone one by one")
+    assert(undoThirdAgain and undoFirst)
+    check(select(2, ns.Ledger.CanRevert(guild, undoThirdAgain)) == "superseded", "an older undo can't be given back")
+    local undoPart = ns.Ledger.Revert(guild, part, T0 + 12, OFFICER)
+    check(undoPart ~= nil and ns.Standings.Balances(guild, main)[P1] == nil, "then the entry")
+    assert(undoPart)
+    check(select(2, ns.Ledger.Amend(guild, part, { amount = 10 }, T0 + 12, OFFICER)) == "reverted", "an undone entry can't be amended")
+    local last = ns.Ledger.LastByAuthor(guild, main, OFFICER)
+    check(last ~= nil and guild.entries[last].kind == "decay", "the author's last entry to undo is never an undo")
+    check(ns.Ledger.Revert(guild, undoPart, T0 + 13, OFFICER) ~= nil and ns.Ledger.CanRevert(guild, undoFirst)
+        and not ns.Ledger.CanRevert(guild, undoThirdAgain), "the entry given back, the next redo is the first amend's")
+    check(ns.Ledger.Revert(guild, undoFirst, T0 + 14, OFFICER) ~= nil and near(ns.Standings.Balances(guild, main)[P1].ep, 50),
+        "which gives it back")
+    local correction = ns.Ledger.Correct(guild, main, { P1, P2 }, "ep", 10, T0 + 8, OFFICER)
+    check(select(2, ns.Ledger.Amend(guild, correction, { amount = 20 }, T0 + 9, OFFICER)) == "kind",
+        "an entry for several players can't be amended")
+    check(select(2, ns.Ledger.Amend(guild, "nope", { amount = 1 }, T0 + 9, OFFICER)) == "missing", "a missing entry can't be amended")
 end
 
 -- Roster changes in the ledger -------------------------------------------------------------------

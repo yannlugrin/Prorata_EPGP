@@ -163,9 +163,6 @@ function Rosters.Delete(guild, id, now, author)
     local roster = guild.rosters[id]
     if not roster then return false, "roster" end
     if not roster.archived then return false, "active" end
-    for sessionId, session in pairs(guild.sessions) do
-        if session.roster == id then guild.sessions[sessionId] = nil end
-    end
     ns.Ledger.RecordChange(guild, id, "delete", now, author)
     return true
 end
@@ -327,5 +324,8 @@ function Rosters.Apply(guild, _, entry)
     elseif change == "delete" then
         guild.rosters[id] = nil
         guild.deletedRosters[id] = { at = entry.time, by = entry.author }
+        for sessionId, session in pairs(guild.sessions) do
+            if session.roster == id then guild.sessions[sessionId] = nil end
+        end
     end
 end

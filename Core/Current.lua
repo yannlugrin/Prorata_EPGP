@@ -372,26 +372,44 @@ function Current.Use(guild, ruleset, guid, slot, outcome)
     end
 end
 
----Gives the session EP to the players of the group who can now get it (come online, or into the zone), in the open
----sessions this player started; on a group change, and every few seconds while one is open.
+---The group's leader takes over the open session its earlier leader, still in the group, led: the lead passed to them.
+---@param guild Prorata.Guild
+---@param members Prorata.GroupMember[]
+---@return boolean taken
+local function takeOver(guild, members)
+    local me = Current.Player()
+    if not IsInGroup() or ns.Sessions.OpenBy(guild, me) then return false end
+    local inGroup = {}
+    for _, member in ipairs(members) do inGroup[member.guid] = true end
+    for _, id in ipairs(ns.Sessions.Open(guild)) do
+        local session = guild.sessions[id]
+        if session.leader ~= me and inGroup[session.leader] and ns.Sessions.TakeOver(guild, id, Current.Now(), me) then
+            ns.Print(ns.L["You lead the session on %s now."]:format(guild.rosters[session.roster].name))
+            return true
+        end
+    end
+    return false
+end
+
+---Writes the group's changes in the open session this player leads: a player who joins gets an entry, a player now
+---online and in the zone gets the session EP. Only the group's leader writes; the lead passed to them, they take the
+---session over. On a group change, and every few seconds.
 function Current.CheckSessions()
     if not ns.data then return end
-    local guild, me = Current.Guild(), Current.Player()
     -- Without the permission, the session gives no more EP; the leader can still end it.
-    if not Current.Can("epgp") then return end
-    local mine = {}
-    for _, id in ipairs(ns.Sessions.Open(guild)) do
-        if guild.sessions[id].startedBy == me then mine[#mine + 1] = id end
-    end
-    if #mine == 0 then return end
+    if not Current.IsLeader() or not Current.Can("epgp") then return end
+    local guild, me = Current.Guild(), Current.Player()
     local members = Current.GroupMembers()
-    Current.Record(guild, members)
-    for _, id in ipairs(mine) do
+    local changed = takeOver(guild, members)
+    local id = ns.Sessions.OpenBy(guild, me)
+    if id then
+        Current.Record(guild, members)
         local roster = guild.rosters[guild.sessions[id].roster]
-        local rewarded = ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())
+        local rewarded, written = ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())
         for _, guid in ipairs(rewarded) do
             ns.Print(ns.L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), roster.name))
         end
-        if rewarded[1] then ns.Changed() end
+        changed = changed or written
     end
+    if changed then ns.Changed() end
 end

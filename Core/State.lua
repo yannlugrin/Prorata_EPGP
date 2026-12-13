@@ -2,9 +2,10 @@ local _, ns = ...
 ---@cast ns Prorata.Namespace
 
 ---What the ledger's changes make: the rosters with their settings and members, the rulesets with their prices, the
----permissions. Nothing changes them but an entry: each module writes its changes as entries and applies them here, and
----the whole is rebuilt by replaying the entries by time, then ID, the last change winning. Every player who holds the
----same entries gets the same rosters, rulesets and permissions, whatever order the entries arrived in.
+---permissions, the sessions. Nothing changes them but an entry: each module writes its changes as entries and applies
+---them here, and the whole is rebuilt by replaying the entries by time, then ID, the last change winning. Every player
+---who holds the same entries gets the same rosters, rulesets, permissions and sessions, whatever order the entries
+---arrived in.
 ---@class Prorata.State
 local State = {}
 ns.State = State
@@ -15,9 +16,10 @@ local APPLY = {
     roster = function(guild, id, entry) ns.Rosters.Apply(guild, id, entry) end,
     ruleset = function(guild, id, entry) ns.Rulesets.Apply(guild, id, entry) end,
     permission = function(guild, id, entry) ns.Permissions.Apply(guild, id, entry) end,
+    session = function(guild, id, entry) ns.Sessions.Apply(guild, id, entry) end,
 }
 
----Whether the entry changes the rosters, the rulesets or the permissions.
+---Whether the entry changes the rosters, the rulesets, the permissions or the sessions.
 ---@param entry Prorata.Entry
 ---@return boolean
 function State.IsChange(entry)
@@ -34,10 +36,10 @@ local function before(timeA, idA, timeB, idB)
     return idA < idB
 end
 
----Rebuilds the guild's rosters, rulesets and permissions from its entries.
+---Rebuilds the guild's rosters, rulesets, permissions and sessions from its entries.
 ---@param guild Prorata.Guild
 function State.Rebuild(guild)
-    guild.rosters, guild.rulesets, guild.permissions = {}, {}, {}
+    guild.rosters, guild.rulesets, guild.permissions, guild.sessions = {}, {}, {}, {}
     guild.deletedRosters, guild.deletedRulesets = {}, {}
     ns.Rulesets.All(guild)
     local entries, ids = guild.entries, {}
