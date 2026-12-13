@@ -213,8 +213,8 @@ local function add(guild, entry, now, author)
     made.order[#made.order + 1] = id
     made.heads = { [id] = true }
     ns.State.Added(guild, id, entry, true)
-    -- Signed in the background, outside combat.
-    if ns.Signing then ns.Signing.Add(entry) end
+    -- Signed in the background, outside combat, then sent.
+    if ns.Signing then ns.Signing.Add(guild, id, entry) end
     return id
 end
 
@@ -222,16 +222,31 @@ end
 ---replay by its parents and time.
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
----@return string? id nil for an entry that isn't one
+---@param expected string? the ID it came with: refused when its content hashes to another
+---@return string? id nil for an entry that isn't one, or not the one expected
 ---@return boolean? new false when it was held already
-function Ledger.Receive(guild, entry)
+function Ledger.Receive(guild, entry, expected)
     if type(entry) ~= "table" or not isNumber(entry.time) or type(entry.author) ~= "string" then return nil end
     local ok, id = pcall(ns.Canonical.Id, entry)
-    if not ok then return nil end
+    if not ok or (expected ~= nil and id ~= expected) then return nil end
     if guild.entries[id] then return id, false end
+    -- Written on top of every entry held, as an entry sent live usually is: it goes last, nothing to replay again.
+    local made = current(guild)
+    local last, parents = true, type(entry.parents) == "table" and entry.parents or {}
+    local count = 0
+    for _ in pairs(made.heads) do count = count + 1 end
+    if #parents ~= count then last = false end
+    for _, parent in ipairs(parents) do
+        if not made.heads[parent] then last = false end
+    end
     guild.entries[id] = entry
-    Ledger.Forget(guild)
-    ns.State.Added(guild, id, entry, false)
+    if last then
+        made.order[#made.order + 1] = id
+        made.heads = { [id] = true }
+    else
+        Ledger.Forget(guild)
+    end
+    ns.State.Added(guild, id, entry, last)
     return id, true
 end
 

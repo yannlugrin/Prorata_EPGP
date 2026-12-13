@@ -28,6 +28,7 @@ Core\Store.lua
 Core\Canonical.lua
 Core\Keys.lua
 Core\Ids.lua
+Core\Versions.lua
 Core\Characters.lua
 Core\Ledger.lua
 Core\State.lua
@@ -40,6 +41,7 @@ Core\Permissions.lua
 Core\Loot.lua
 Core\Current.lua
 Core\Signing.lua
+Core\Live.lua
 Core\Comm.lua
 Core\Commands.lua
 

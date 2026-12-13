@@ -8,7 +8,7 @@ dofile(root .. "/Tests/Support/Bit.lua")
 
 local ns = {}
 for _, file in ipairs({
-    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
+    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
     "Core/Permissions.lua",
 }) do
@@ -771,6 +771,8 @@ do
     check(same and copy.rosters[other] ~= nil and copy.sessions[session] ~= nil, "the same entries give the same order anywhere")
     check(select(2, ns.Ledger.Receive(copy, guild.entries[award])) == false, "an entry held already is received once")
     check(ns.Ledger.Receive(copy, { kind = "ep" }) == nil, "what isn't an entry is refused")
+    check(ns.Ledger.Receive(copy, { kind = "ep", time = T0, author = OTHER }, "0123") == nil,
+        "an entry whose content doesn't hash to the ID it came with is refused")
 
     -- Written apart on both clients: a branch, then the next entry joins it.
     local mine = ns.Ledger.AwardEP(guild, main, { P1 }, 1, "correction", T0 + 20, OFFICER)
@@ -807,6 +809,34 @@ do
     check(ns.Rosters.SetSetting(guild, main, "minEP", 5, T0 + 2, OFFICER) and guild.rosters[main].settings.minEP == 5,
         "a setting's entry keeps its own key beside the account's")
     ns.data = nil
+end
+
+-- Versions --------------------------------------------------------------------------------------
+
+do
+    local V = ns.Versions
+    local p = V.Parse("0.1.0-beta.1-26-g8372d25")
+    check(p and p.major == 0 and p.minor == 1 and p.patch == 0 and p.pre == "beta.1" and p.commits == 26,
+        "a build after a tag: its version, pre-release and commits")
+    check(V.Parse("Dev") == nil and V.Parse("1.2") == nil and V.Parse(nil) == nil, "an unpackaged build isn't a version")
+    check(V.Parse("v1.2.3").patch == 3 and V.Parse("1.2.3-5-gabcdef").commits == 5 and V.Parse("1.2.3-5-gabcdef").pre == nil,
+        "a leading v, a build after a release")
+    check(V.IsNewer("1.0.0", "0.9.9") and V.IsNewer("0.10.0", "0.9.0") and V.IsNewer("1.0.1", "1.0.0"), "numbers by value")
+    check(V.IsNewer("1.0.0", "1.0.0-beta.2") and V.IsNewer("1.0.0-beta.2", "1.0.0-beta.1")
+        and V.IsNewer("1.0.0-beta.10", "1.0.0-beta.9") and V.IsNewer("1.0.0-beta", "1.0.0-alpha.5"),
+        "a release after its pre-releases, pre-releases in order")
+    check(V.IsNewer("0.1.0-beta.1-26-g8372d25", "0.1.0-beta.1") and V.IsNewer("0.1.0-beta.2", "0.1.0-beta.1-26-gabc"),
+        "a build after its tag, before the next one")
+    check(V.Compare("1.2.3", "v1.2.3") == 0 and V.Compare("Dev", "1.0.0") == nil and not V.IsNewer("Dev", "0.1.0"),
+        "the same version; an unpackaged build compares with none")
+
+    V.Reset()
+    check(V.Seen(P1, "0.2.0", 1) and not V.Seen(P1, "0.2.0", 1), "a player's version is news once")
+    V.Seen(P2, "0.3.0", 1)
+    check(V.Of(P1).version == "0.2.0" and V.Of(P3) == nil, "each player's version")
+    check(V.IsOutdated("0.2.0", "0.2.0") and not V.IsOutdated("0.3.0", "0.2.0"), "behind the newest seen")
+    check(V.IsOutdated("0.3.0", "0.4.0") and not V.IsOutdated("0.3.0", "Dev"), "behind the player's own, a newer one")
+    V.Reset()
 end
 
 -- Roster changes in the ledger -------------------------------------------------------------------

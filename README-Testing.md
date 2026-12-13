@@ -12,6 +12,21 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - The chain: after creating a roster and a few entries, then a logout, each entry under `["entries"]` is keyed by 32 hexadecimal characters, and every one but the first has `["parents"]` naming the entry written just before it. A session started right after its roster is created (the same second) opens normally.
 - Signing: every entry has `["pubkey"]`, the account's `public`, and, once signed, `["sig"]` of 128 hexadecimal characters. Start a session with several players: the History footer says "N entries, M to sign" and drops back to "N entries" within a few seconds, without a freeze. Enter combat right after writing (a target dummy): the count stays until combat ends. `/reload` (or log out) right after a session start: the entries left unsigned are signed after the login.
 
+## Live sending (two clients)
+
+Both characters in the guild, both with this build; the second one is enough as a level 1 character.
+
+- Each client writes an entry (a correction, a roster created): the other's History shows it within a few seconds, with the author's name; the Standings tab follows. Both footers end at "N entries", the same N. Logged out, then `SavedVariables\Prorata.lua` of both: the same entry IDs.
+- In a group: the leader starts a session; the other client's Raid tab shows the open session with its players, and its History the start and each player's entry. An amend, an undo, an award or the end shows up too.
+- Out of the group, an officer's correction still reaches the other client (guild channel); a raid entry reaches a group member outside the guild (if a third character is at hand).
+- Enter combat right after writing: nothing goes out until combat ends (the entry is signed first), then it arrives.
+- Entries written while the other client was offline don't arrive at its login: that's sync, the next step.
+
+## Versions
+
+- The Raid tab's *Version* column, in a group: your own version (`Dev` unpackaged); the other client's a few seconds after joining. A player without Prorata: empty, then "Not installed" after about 10 s.
+- With two different packaged builds (an older tag on one client): the older one shows "<version> (outdated)" in red, and that client's chat says once "Prorata <newer> is out, you have <older>: update it to stay in step with your guild." Two `Dev` builds: no "outdated", no message.
+
 ## Launcher
 
 - The minimap button: click opens or closes the window; right-click opens a menu with Standings and Settings; its tooltip says so.

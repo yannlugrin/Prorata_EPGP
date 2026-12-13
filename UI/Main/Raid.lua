@@ -188,7 +188,8 @@ local ICON_LEFT = 4
 -- From right to left.
 local START_COLUMNS = {
     { key = "ep", width = 80, label = L["EP at start"], justify = "RIGHT" },
-    { key = "state", width = 300, label = L["State"] },
+    { key = "version", width = 130, label = L["Version"] },
+    { key = "state", width = 190, label = L["State"] },
 }
 local startColumnsWidth = Lists.LayOut(START_COLUMNS)
 
@@ -240,6 +241,10 @@ local function initStartRow(row, entry)
         row.State = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         Lists.Place(row.State, row, startColumns.state)
         row.State:SetWordWrap(false)
+        -- The add-on's version, as the player's messages give it (Live).
+        row.Version = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        Lists.Place(row.Version, row, startColumns.version)
+        row.Version:SetWordWrap(false)
         row.Amount = createAmount(row, startColumns.ep, toggleStartAmount)
     end
     row.entry = entry
@@ -252,6 +257,7 @@ local function initStartRow(row, entry)
     -- Held back twice says it once.
     if changed == reason then changed = nil end
     row.State:SetText(state(guild, roster, member.guid, reason, changed))
+    row.Version:SetText(ns.Live.VersionText(member.guid))
     local sessionEP, startBonusEP = startAmounts(guild, roster)
     local tooltip = canStart and (entry.ticked and L["Click: no EP for this player."] or L["Click: give the EP to this player."])
         or nil
@@ -338,7 +344,8 @@ end
 local SESSION_COLUMNS = {
     { key = "ep", width = 60, label = L["EP"], justify = "RIGHT" },
     { key = "joined", width = 70, label = L["Joined"] },
-    { key = "state", width = 260, label = L["State"] },
+    { key = "version", width = 130, label = L["Version"] },
+    { key = "state", width = 150, label = L["State"] },
 }
 local sessionColumnsWidth = Lists.LayOut(SESSION_COLUMNS)
 local sessionColumns = {}
@@ -372,6 +379,9 @@ local function initAttendeeRow(row, entry)
         row.State:SetWordWrap(false)
         row.Joined = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         Lists.Place(row.Joined, row, sessionColumns.joined)
+        row.Version = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+        Lists.Place(row.Version, row, sessionColumns.version)
+        row.Version:SetWordWrap(false)
         row.Amount = createAmount(row, sessionColumns.ep, giveEP)
     end
     row.entry = entry
@@ -386,6 +396,7 @@ local function initAttendeeRow(row, entry)
         waiting = entry.inGroup and (entry.reason and SKIP_REASONS[entry.reason] or L["Waiting"]) or L["Absent"]
     end
     row.State:SetText(state(guild, session.roster, entry.guid, waiting))
+    row.Version:SetText(entry.inGroup and ns.Live.VersionText(entry.guid) or "")
     if entry.atStart then
         row.Joined:SetText(L["At start"])
     else

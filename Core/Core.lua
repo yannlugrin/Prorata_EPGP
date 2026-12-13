@@ -16,6 +16,8 @@ local addonName, ns = ...
 ---@field Canonical Prorata.Canonical
 ---@field Keys Prorata.Keys
 ---@field Signing Prorata.Signing
+---@field Versions Prorata.Versions
+---@field Live Prorata.Live
 ---@field Ids Prorata.Ids
 ---@field Characters Prorata.Characters
 ---@field Ledger Prorata.Ledger
@@ -92,11 +94,13 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Keys.Ensure()
         -- What was written and not signed before the last logout.
         ns.Signing.Start()
+        ns.Live.Start()
         ns.Launcher.Register()
         -- Players coming online or into the zone don't always change the group: look every few seconds.
         C_Timer.NewTicker(10, ns.Current.CheckSessions)
     elseif event == "GROUP_ROSTER_UPDATE" then
         ns.Current.CheckSessions()
+        ns.Live.GroupChanged()
     elseif ns.data then
         ns.Changed()
     end
