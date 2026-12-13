@@ -12,6 +12,9 @@ local addonName, ns = ...
 ---@field data Prorata.Data
 ---@field settings Prorata.Settings
 ---@field Store Prorata.Store
+---@field Crypto Prorata.Crypto
+---@field Canonical Prorata.Canonical
+---@field Keys Prorata.Keys
 ---@field Ids Prorata.Ids
 ---@field Characters Prorata.Characters
 ---@field Ledger Prorata.Ledger
@@ -84,6 +87,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" and arg1 == addonName then
         ns.Store.Init()
     elseif event == "PLAYER_LOGIN" then
+        ns.Keys.Ensure()
         ns.Launcher.Register()
         -- Players coming online or into the zone don't always change the group: look every few seconds.
         C_Timer.NewTicker(10, ns.Current.CheckSessions)

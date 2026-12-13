@@ -26,6 +26,8 @@ Prorata_EPGP/
 ├── Core/
 │   ├── Core.lua                   The add-on's namespace: the translated texts (ns.L), the version, chat printing, change listeners (ns.OnChange, ns.Changed), the events, /prorata
 │   ├── Store.lua                  The saved data (AceDB): defaults, ns.db, ns.data and ns.settings, set on ADDON_LOADED; an empty guild
+│   ├── Canonical.lua              An entry's canonical bytes, the same on every client, and its ID: their hash
+│   ├── Keys.lua                   The account's Ed25519 key pair, made at the first login; signing with it
 │   ├── Ids.lua                    IDs unique without asking anyone: the author's GUID, the time, a counter never reset in a session
 │   ├── Characters.lua             The characters by GUID, with the name and class last seen
 │   ├── Ledger.lua                 The append-only ledger: EP, GP, decay, revert and roster change entries; undo, last decay, starting EP given
@@ -39,6 +41,10 @@ Prorata_EPGP/
 │   ├── Comm.lua                   Add-on messages with the group (raid or party), queued through the game's throttle; alone, back to the player
 │   ├── Current.lua                What the game says now: the guild, the chosen roster, the group (online, zone), the server time, the daily reset; session checks
 │   └── Commands.lua               The /prorata commands, on the chosen roster
+├── Crypto/                        From Who's Who
+│   ├── Slicing.lua                ns.Crypto, and its slicing: Slice (yields inside a coroutine)
+│   ├── SHA512.lua                 ns.Crypto.SHA512, ToHex, FromHex
+│   └── Ed25519.lua                ns.Crypto.Ed25519: PublicKey, Sign, Verify
 ├── Locales/
 │   ├── enUS.lua                   English texts (AceLocale default)
 │   └── frFR.lua                   French texts
@@ -46,6 +52,9 @@ Prorata_EPGP/
 │   ├── Icon.tga                   Add-on icon, 128×128, 32-bit uncompressed: the TOC's IconTexture, the minimap button and the window's portrait
 │   └── Source/prorata_epgp.png    The icon's source image (not packaged)
 ├── Tests/
+│   ├── Crypto-Test.lua            Offline suite: SHA-512 and Ed25519 against OpenSSL and RFC 8032 vectors, sliced; an entry's canonical bytes and ID
+│   ├── Data/Crypto-Vectors.lua    The vectors, generated with OpenSSL
+│   ├── Support/Bit.lua            An offline stand-in for the game's bit library
 │   ├── Locale-Test.lua            Offline suite: every key used is in enUS, every enUS key is used, frFR has exactly the enUS keys
 │   └── Model-Test.lua             Offline suite: characters, rosters, the ledger, decay (EP and GP, EP only, GP only), revert, sessions, standings, GP prices (epgpweb's examples, the guild's settings: decimals, quality offsets, uses), loot ranking and the loot messages
 ├── UI/
@@ -148,6 +157,7 @@ ProrataDB = {
             },
         },
         chosenRosters = { ["club:12345"] = "1-0000000A-6b49d200-1" },  -- the roster the commands work on
+        key = { seed = "9f2c…", public = "4b1e…" },  -- the account's key pair, 32 bytes each in hex (Keys)
     },
     profileKeys = { ["Lyra Moonfield - Forever"] = "Default" },
     profiles = {
@@ -158,6 +168,14 @@ ProrataDB = {
     },
 }
 ```
+
+## Signatures
+
+The groundwork for sharing the ledger: entries will be signed by their author, chained by their parents and identified by their hash (the trust model is in the design document). Built so far:
+
+- **Crypto** (`Crypto/`, from Who's Who): Ed25519 (RFC 8032) over SHA-512 in pure Lua 5.1, TweetNaCl algorithms, not constant-time. In game (Who's Who, build 1.60.1): public key 120 ms, sign 122 ms, verify 249 ms. Inside a coroutine, the code yields every 4 slice points (`Crypto.Slice`, about 1.5 to 2.4 ms of work in a frame); outside one, it runs whole.
+- **Keys** (`Core/Keys.lua`): one key pair per installation, account-wide, made at `PLAYER_LOGIN` the first time (about 120 ms once). Forever has no `math.randomseed`: the seed is SHA-512 over local values that differ on every machine and moment. The seed sits in SavedVariables, which any add-on can read. A reinstall or a second computer makes another key, so a character can have several.
+- **Canonical bytes** (`Core/Canonical.lua`): `Canonical.Bytes(entry)` is the domain `Prorata entry 1\n`, then the entry without `id` and `sig`: each value a type letter then its content, a string's length before its bytes (`s4:kind`), a whole number whole (`i50;`), another with 17 significant digits (`n12.5;`), `t` or `f`, a table's keys sorted by their own bytes between `{` and `}`. Nothing else is accepted: a function, NaN, an infinity or a key that is neither a string nor a number is an error. `Canonical.Id(entry)` is the first 16 bytes of their SHA-512 in hex: it doesn't depend on the signature, so the author knows it before signing. The format is pinned by a test, as a change changes every ID.
 
 ## Libraries
 

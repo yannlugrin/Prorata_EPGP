@@ -9,6 +9,7 @@ ns.Store = Store
 ---@class Prorata.Data
 ---@field guilds table<string, Prorata.Guild> each guild's data, by guild key: "club:<guild club ID>", "none" outside a guild
 ---@field chosenRosters table<string, string> the roster chosen for the commands, by guild key
+---@field key { seed: string, public: string }? the account's key pair, in hexadecimal, made at the first login (Keys)
 
 ---One guild's data: what its officers share.
 ---@class Prorata.Guild

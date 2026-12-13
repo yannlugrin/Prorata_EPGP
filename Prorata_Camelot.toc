@@ -19,8 +19,14 @@ Libs.xml
 Locales\enUS.lua
 Locales\frFR.lua
 
+Crypto\Slicing.lua
+Crypto\SHA512.lua
+Crypto\Ed25519.lua
+
 Core\Core.lua
 Core\Store.lua
+Core\Canonical.lua
+Core\Keys.lua
 Core\Ids.lua
 Core\Characters.lua
 Core\Ledger.lua
