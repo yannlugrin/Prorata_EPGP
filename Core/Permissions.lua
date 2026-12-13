@@ -2,7 +2,8 @@ local _, ns = ...
 ---@cast ns Prorata.Namespace
 
 ---Who may do what in the guild: each permission goes to a guild rank and every rank above it (a lower rank index). The
----guild master (rank 0) always may, so a wrong setting can always be fixed. Outside a guild, everything is allowed.
+---guild master (rank 0) always may, so a wrong setting can always be fixed. Outside a guild, everything is allowed. Every
+---change is a permission entry in the ledger, which Permissions.Apply makes (State).
 ---@class Prorata.Permissions
 local Permissions = {}
 ns.Permissions = Permissions
@@ -24,7 +25,14 @@ local MAX_RANK = 9
 local KNOWN = {}
 for _, key in ipairs(Permissions.KEYS) do KNOWN[key] = true end
 
----A permission's lowest rank allowed, and who set it when, so that sync keeps the last change.
+---Whether a value is a rank index the game has.
+---@param rank any
+---@return boolean
+local function validRank(rank)
+    return type(rank) == "number" and rank == math.floor(rank) and rank >= 0 and rank <= MAX_RANK
+end
+
+---A permission's lowest rank allowed, and who set it when.
 ---@class Prorata.PermissionSetting
 ---@field rank integer the lowest rank allowed, by rank index (0 = guild master)
 ---@field at number
@@ -70,9 +78,21 @@ end
 ---@return "permission"|"rank"|"own"? error
 function Permissions.Set(guild, key, rank, now, author, authorRank)
     if not KNOWN[key] then return false, "permission" end
-    if type(rank) ~= "number" or rank ~= math.floor(rank) or rank < 0 or rank > MAX_RANK then return false, "rank" end
+    if not validRank(rank) then return false, "rank" end
     if rank < Permissions.HighestRank(key, authorRank) then return false, "own" end
-    guild.permissions = guild.permissions or {}
-    guild.permissions[key] = { rank = rank, at = now, by = author }
+    local old = Permissions.Rank(guild, key)
+    if rank ~= old then
+        ns.Ledger.Record(guild, { kind = "permission", key = key, old = old, new = rank }, now, author)
+    end
     return true
+end
+
+---Makes a permission entry's change (State); an unknown permission or rank changes nothing.
+---@param guild Prorata.Guild
+---@param _ string the entry's ID
+---@param entry Prorata.Entry
+function Permissions.Apply(guild, _, entry)
+    if not KNOWN[entry.key] or not validRank(entry.new) then return end
+    guild.permissions = guild.permissions or {}
+    guild.permissions[entry.key] = { rank = entry.new, at = entry.time, by = entry.author }
 end

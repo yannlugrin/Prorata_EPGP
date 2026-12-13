@@ -5,10 +5,12 @@ local addonName, ns = ...
 ---@class Prorata.Main
 ---@field Window Frame
 ---@field NewRoster fun() defined by the Rosters tab
+---@field WIDTH number
 local Main = {}
 ns.Main = Main
 
-local WIDTH, HEIGHT = 680, 560
+local WIDTH, HEIGHT = 860, 600
+Main.WIDTH = WIDTH
 local TAB_SPACING = 3
 
 -- Window -----------------------------------------------------------------------------------------

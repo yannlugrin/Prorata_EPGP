@@ -7,6 +7,7 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - The AddOns list at the character selection screen shows Prorata with its icon, and its version (`Dev` from a clone).
 - Logging in prints no Lua error (`/console scriptErrors 1`).
 - `/prorata help` lists the commands; `/prorata settings` opens Options › AddOns › Prorata.
+- The first login with this version clears the data of earlier test builds: no roster, an empty ledger and History, no open session, the GP formula and the permissions back to their defaults. The account's key stays. Later logins and `/reload`s keep everything.
 - The account's key: after the first login and a logout, `WTF\Account\<account>\SavedVariables\Prorata.lua` has `["key"]` under `["global"]`, with a `seed` and a `public` of 64 hexadecimal characters each. Another character of the account logging in keeps the same key; deleting `["key"]` from the file (game closed) makes a new one at the next login.
 
 ## Launcher
@@ -54,7 +55,8 @@ Restart the client first: the tab is a new file. On a roster with a session, a f
 
 - The window has four tabs: Standings, Raid, History, Rosters. The History tab's top line: *Roster* (as the other tabs), *All players*, *All kinds*.
 - The list's columns: Time, Entry, Players, Amount, Author; the newest entry first.
-- Entries: session EP "Session EP", "+100 EP", up to two class-coloured names then "and N more"; the start bonus; an award "[item] Need, tank", "+273.2 GP" (decimals kept); disenchant or bank "[item] Disenchant", no amount; a correction "Correction: <note>", "-50 GP"; the decay "Decay: Weekly decay" (or "EP decay", "GP decay"), "Everyone", "-10%"; a roster change "Setting baseGP: 1 to 2", no amount.
+- Entries: session EP "Session EP", "+100 EP", up to two class-coloured names then "and N more"; the start bonus; an award "[item] Need, tank", "+273.2 GP" (decimals kept); disenchant or bank "[item] Disenchant", no amount; a correction "Correction: <note>", "-50 GP"; the decay "Decay: Weekly decay" (or "EP decay", "GP decay"), "Everyone", "-10%"; a roster change "Setting Base GP: 1 to 2", no amount (the setting named as in the Rosters tab).
+- Author: your name, even on a fresh ledger before you were in a group or a roster; not "Player-…". The Amount and Author headers stand apart.
 - Hover an entry: the log's line as title, "<date> by <author>", every player when there are more than two, the note; on an undone entry, "Undone by <name> on <date>."; on an entry given twice, "Already counted for <names> by an earlier entry."
 - *All players*: lists everyone in the ledger, class-coloured, by name (scrolls when long); choose one: only their entries, the whole decays too. Back to *All players*.
 - *All kinds*: a checkbox by kind, all ticked; the menu stays open while ticking. Keep only *Items* ticked: the awards only (with GP or not), the dropdown says "Items"; tick *Corrections* too: both, the dropdown says "2 kinds". *Show none*: "No kind", nothing listed; *Show all*: "All kinds", everything back. An award shows while *GP* or *Items* is ticked. The footer counts the entries shown; a filter with none: "No entry matches." Change tab and come back: the kinds are kept until a reload.
@@ -253,4 +255,4 @@ Alone, the group is the player; in a group, try it with a friend too.
 - `/prorata roster archive Main raid` with a session open: refused until `/prorata end`. Archived, the roster is frozen: `ep`, `gp`, `decay`, `undo`, `start`, `roster add`, `remove`, `set` and `rename` each say it is archived; `standings` and `log` still read it.
 - `/prorata roster archive Main raid`: hidden from `/prorata roster` (a line counts the archived ones), shown by `/prorata roster all`; archiving it again brings it back.
 - `/prorata roster delete Main raid` on an active roster: refused, asking to archive it first. Archived: it says what goes, and `/prorata roster delete Main raid confirm` deletes it; the chosen roster is cleared when it was this one, and the name can be used again.
-- `/reload`: everything is still there.
+- `/reload`: everything is still there: the rosters with their names, settings, members and ruleset, the archived and deleted ones as they were, the rulesets with their formula and item prices, the permissions. They are rebuilt from the ledger at each load.

@@ -91,7 +91,11 @@ function Current.GuildKey()
     return clubId and ("club:" .. clubId) or "none"
 end
 
----The data of the guild played, created when missing.
+-- The guilds whose characters have the player's name and class, this session.
+local playerRecorded = {}
+
+---The data of the guild played, created when missing. The player's own name is recorded in it, so that their entries
+---show it even before they are in a group, a target or a roster.
 ---@return Prorata.Guild
 function Current.Guild()
     local key = Current.GuildKey()
@@ -99,6 +103,14 @@ function Current.Guild()
     if not guild then
         guild = ns.Store.NewGuild()
         ns.data.guilds[key] = guild
+    end
+    if not playerRecorded[key] then
+        local name = Current.UnitName("player")
+        if name then
+            local _, class = UnitClass("player")
+            ns.Characters.Record(guild, Current.Player(), name, class)
+            playerRecorded[key] = true
+        end
     end
     return guild
 end

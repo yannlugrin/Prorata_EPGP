@@ -23,8 +23,10 @@ local ROW_HEIGHT = 20
 local EMPTY_TEXT_WIDTH = 220
 -- The three columns.
 local ROSTERS_LEFT, ROSTERS_WIDTH = 8, 176
-local MEMBERS_LEFT, MEMBERS_RIGHT = 192, 474
-local SETTINGS_LEFT = 482
+-- The settings keep their width at the right; the members list takes what the window has left.
+local SETTINGS_WIDTH = 192
+local SETTINGS_LEFT = Main.WIDTH - 6 - SETTINGS_WIDTH
+local MEMBERS_LEFT, MEMBERS_RIGHT = 192, SETTINGS_LEFT - 8
 local SETTING_ROW = 28
 local SETTING_WIDTH = 56
 
@@ -426,12 +428,12 @@ ns.Skin.Apply(function(S) S.Inset(panel.SettingsInset) end)
 
 -- The roster's settings, in their order.
 local SETTINGS = {
-    { key = "startingEP", label = L["Starting EP"], tooltip = L["The EP a player gets once, on joining the roster."] },
-    { key = "baseGP", label = L["Base GP"], tooltip = L["Added to every player's GP for the priority; it never decays. At least 1."] },
-    { key = "minEP", label = L["Minimum EP"], tooltip = L["Below it, a player is ranked after the others of the same response."] },
-    { key = "sessionEP", label = L["Session EP"], tooltip = L["The EP for being in a session: at its start, or on joining it later."] },
-    { key = "startBonusEP", label = L["Start bonus"], tooltip = L["More EP for being there at a session's start."] },
-    { key = "decayPercent", label = L["Decay %"], tooltip = L["The weekly decay's percentage, 0 to 100."] },
+    { key = "startingEP", label = ns.Commands.SETTING_LABELS.startingEP, tooltip = L["The EP a player gets once, on joining the roster."] },
+    { key = "baseGP", label = ns.Commands.SETTING_LABELS.baseGP, tooltip = L["Added to every player's GP for the priority; it never decays. At least 1."] },
+    { key = "minEP", label = ns.Commands.SETTING_LABELS.minEP, tooltip = L["Below it, a player is ranked after the others of the same response."] },
+    { key = "sessionEP", label = ns.Commands.SETTING_LABELS.sessionEP, tooltip = L["The EP for being in a session: at its start, or on joining it later."] },
+    { key = "startBonusEP", label = ns.Commands.SETTING_LABELS.startBonusEP, tooltip = L["More EP for being there at a session's start."] },
+    { key = "decayPercent", label = ns.Commands.SETTING_LABELS.decayPercent, tooltip = L["The weekly decay's percentage, 0 to 100."] },
 }
 
 ---@type { roster: string?, values: table<string, string>, ruleset: string? } what was changed and not saved yet

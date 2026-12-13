@@ -132,6 +132,7 @@ end
 ---@field justify "LEFT"|"CENTER"|"RIGHT"|nil where its text sits (default LEFT)
 ---@field sortable boolean?
 ---@field right number? offset of its right edge from the row's right edge, set by Lists.LayOut
+---@field gap number? empty space left of it, so a right-aligned column before it doesn't touch it
 
 ---Sets each column's right offset, the first column against the row's right edge.
 ---@param columns Prorata.Column[] from right to left
@@ -140,7 +141,7 @@ function Lists.LayOut(columns)
     local width = 0
     for _, column in ipairs(columns) do
         column.right = -width
-        width = width + column.width
+        width = width + column.width + (column.gap or 0)
     end
     return width
 end

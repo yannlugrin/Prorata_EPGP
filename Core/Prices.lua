@@ -105,8 +105,7 @@ function Prices.Default(key)
     return Prices.DEFAULTS[key]
 end
 
----A setting changed from its default, with who changed it when, so that sync keeps the last change. Without value, set
----back to the default.
+---A setting changed from its default, with who changed it when. Without value, set back to the default.
 ---@class Prorata.PriceSetting
 ---@field value any
 ---@field at number
@@ -145,15 +144,14 @@ local LIMITS = {
     mods = { 0, 100 },
 }
 
----Changes a price setting, or puts it back to its default without a value.
----@param ruleset Prorata.Ruleset
----@param key string "base", "decimals", "mods.twoHand", "offsets.rare", "uses.tank"...
+---Whether a price setting can take the value, nil putting it back to its default; the value to keep, nil when it is
+---the default. A ruleset's setting changes with Rulesets.SetPriceSetting.
+---@param key any "base", "decimals", "mods.twoHand", "offsets.rare", "uses.tank"...
 ---@param value any
----@param now number
----@param author string
 ---@return boolean ok
----@return "setting"|"value"? error
-function Prices.SetSetting(ruleset, key, value, now, author)
+---@return any value the value to keep, or the error: "setting" or "value"
+function Prices.CheckSetting(key, value)
+    if type(key) ~= "string" then return false, "setting" end
     local default = Prices.Default(key)
     if default == nil then return false, "setting" end
     if value ~= nil then
@@ -167,19 +165,7 @@ function Prices.SetSetting(ruleset, key, value, now, author)
         end
         if value == default then value = nil end
     end
-    ruleset.priceSettings = ruleset.priceSettings or {}
-    ruleset.priceSettings[key] = { value = value, at = now, by = author }
-    return true
-end
-
----Every price setting back to its default.
----@param ruleset Prorata.Ruleset
----@param now number
----@param author string
-function Prices.ResetSettings(ruleset, now, author)
-    for key, set in pairs(ruleset.priceSettings or {}) do
-        if type(set) == "table" and set.value ~= nil then Prices.SetSetting(ruleset, key, nil, now, author) end
-    end
+    return true, value
 end
 
 ---A value rounded to the ruleset's decimals: to the nearest, or down.
@@ -341,19 +327,15 @@ function Prices.ItemPrice(ruleset, itemID)
     if set and set.gp then return set.gp, set end
 end
 
----Sets an item's price, or puts it back to the formula without one.
----@param ruleset Prorata.Ruleset
----@param itemID number
----@param gp number? at least 0
----@param now number
----@param author string
+---Whether an item can take the price, nil putting it back to the formula. A ruleset's item price changes with
+---Rulesets.SetItemPrice.
+---@param itemID any
+---@param gp any at least 0
 ---@return boolean ok
 ---@return "item"|"amount"? error
-function Prices.SetItemPrice(ruleset, itemID, gp, now, author)
-    if type(itemID) ~= "number" then return false, "item" end
+function Prices.CheckItemPrice(itemID, gp)
+    if type(itemID) ~= "number" or itemID ~= math.floor(itemID) or itemID <= 0 then return false, "item" end
     if gp ~= nil and (type(gp) ~= "number" or gp ~= gp or gp < 0 or gp == math.huge) then return false, "amount" end
-    ruleset.itemPrices = ruleset.itemPrices or {}
-    ruleset.itemPrices[itemID] = { gp = gp, at = now, by = author }
     return true
 end
 

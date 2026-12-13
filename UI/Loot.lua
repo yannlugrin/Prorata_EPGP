@@ -1192,7 +1192,8 @@ window.AwardButton:SetScript("OnClick", function()
     awardItem(candidate.guid, outcome, gp, use)
     local id = Current.ItemID(item.link)
     if keep and id and awardOf(guild, item)
-        and ns.Prices.SetItemPrice(rulesetOf(guild), id, keep, Current.Now(), Current.Player()) then
+        and ns.Rulesets.SetItemPrice(guild, select(2, ns.Rulesets.OfRoster(guild, roster)), id, keep, Current.Now(),
+            Current.Player()) then
         ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item.link, keep))
         ns.Changed()
     end

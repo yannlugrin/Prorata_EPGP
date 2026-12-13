@@ -1,7 +1,8 @@
 local _, ns = ...
 ---@cast ns Prorata.Namespace
 
----The rosters: each one has its own members, settings and ledger.
+---The rosters: each one has its own members, settings and ledger. Every change is a roster entry in the ledger, which
+---Rosters.Apply makes; the rosters are never changed otherwise (State).
 ---@class Prorata.Rosters
 local Rosters = {}
 ns.Rosters = Rosters
@@ -15,7 +16,7 @@ ns.Rosters = Rosters
 ---@field decayPercent number the weekly decay's percentage
 
 ---@class Prorata.Membership
----@field active boolean false once removed: kept so that a removal can be shared
+---@field active boolean false once removed
 ---@field at number when it last changed
 ---@field by string GUID of who changed it
 
@@ -43,6 +44,15 @@ local MINIMUM = { startingEP = 0, baseGP = 1, minEP = 0, sessionEP = 0, startBon
 local MAXIMUM = { decayPercent = 100 }
 
 local MAX_NAME_LENGTH = 40
+
+---Whether a value fits a setting.
+---@param key string
+---@param value any
+---@return boolean
+local function validSetting(key, value)
+    return Rosters.DEFAULT_SETTINGS[key] ~= nil and type(value) == "number" and value == value
+        and value >= MINIMUM[key] and value <= (MAXIMUM[key] or math.huge)
+end
 
 ---A roster name without extra spaces, or nil when empty or too long.
 ---@param name string?
@@ -77,8 +87,7 @@ function Rosters.Create(guild, name, now, author)
     local settings = {}
     for key, value in pairs(Rosters.DEFAULT_SETTINGS) do settings[key] = value end
     local id = ns.Ids.New(author, now)
-    guild.rosters[id] = { name = clean, created = now, createdBy = author, settings = settings, members = {} }
-    ns.Ledger.RecordChange(guild, id, "create", now, author, { new = clean })
+    ns.Ledger.RecordChange(guild, id, "create", now, author, { new = clean, settings = settings })
     return id
 end
 
@@ -99,7 +108,6 @@ function Rosters.Rename(guild, id, name, now, author)
     if other and other ~= id then return false, "taken" end
     if clean ~= roster.name then
         ns.Ledger.RecordChange(guild, id, "rename", now, author, { old = roster.name, new = clean })
-        roster.name = clean
     end
     return true
 end
@@ -119,7 +127,6 @@ function Rosters.SetArchived(guild, id, archived, now, author)
     if archived and #ns.Sessions.Open(guild, id) > 0 then return false, "session" end
     if (roster.archived == true) ~= archived then
         ns.Ledger.RecordChange(guild, id, archived and "archive" or "unarchive", now, author)
-        roster.archived = archived or nil
     end
     return true
 end
@@ -144,8 +151,8 @@ function Rosters.Contents(guild, id)
     return members, entries, sessions
 end
 
----Deletes an archived roster with its ledger entries and sessions. Its ID is kept, with when and by whom, so that the
----deletion can be shared.
+---Deletes an archived roster: it is gone from every list, its sessions too; its entries stay in the ledger, which only
+---grows. Its ID is kept in deletedRosters, with when and by whom.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param now number
@@ -156,16 +163,10 @@ function Rosters.Delete(guild, id, now, author)
     local roster = guild.rosters[id]
     if not roster then return false, "roster" end
     if not roster.archived then return false, "active" end
-    for entryId, entry in pairs(guild.entries) do
-        if entry.roster == id then guild.entries[entryId] = nil end
-    end
     for sessionId, session in pairs(guild.sessions) do
         if session.roster == id then guild.sessions[sessionId] = nil end
     end
-    guild.rosters[id] = nil
-    -- Guild tables saved before deletions existed have no such field.
-    guild.deletedRosters = guild.deletedRosters or {}
-    guild.deletedRosters[id] = { at = now, by = author }
+    ns.Ledger.RecordChange(guild, id, "delete", now, author)
     return true
 end
 
@@ -182,12 +183,9 @@ function Rosters.SetSetting(guild, id, key, value, now, author)
     if not roster then return false, "roster" end
     if roster.archived then return false, "archived" end
     if Rosters.DEFAULT_SETTINGS[key] == nil then return false, "setting" end
-    if type(value) ~= "number" or value ~= value or value < MINIMUM[key] or value > (MAXIMUM[key] or math.huge) then
-        return false, "value"
-    end
+    if not validSetting(key, value) then return false, "value" end
     if roster.settings[key] ~= value then
         ns.Ledger.RecordChange(guild, id, "setting", now, author, { key = key, old = roster.settings[key], new = value })
-        roster.settings[key] = value
     end
     return true
 end
@@ -208,7 +206,6 @@ function Rosters.SetRuleset(guild, id, ruleset, now, author)
     local _, old = ns.Rulesets.OfRoster(guild, id)
     if old ~= ruleset then
         ns.Ledger.RecordChange(guild, id, "ruleset", now, author, { old = old, new = ruleset })
-        roster.ruleset = ruleset
     end
     return true
 end
@@ -249,7 +246,6 @@ function Rosters.AddMember(guild, id, guid, now, author)
     if not roster then return false, "roster" end
     if roster.archived then return false, "archived" end
     if Rosters.IsMember(guild, id, guid) then return false, "member" end
-    roster.members[guid] = { active = true, at = now, by = author }
     ns.Ledger.RecordChange(guild, id, "add", now, author, { players = { guid } })
     if roster.settings.startingEP > 0 and not ns.Ledger.HasStartingEP(guild, id, guid) then
         -- Given once per player, even if two officers add them before sharing their entries.
@@ -270,7 +266,6 @@ function Rosters.RemoveMember(guild, id, guid, now, author)
     if not guild.rosters[id] then return false, "roster" end
     if guild.rosters[id].archived then return false, "archived" end
     if not Rosters.IsMember(guild, id, guid) then return false, "member" end
-    guild.rosters[id].members[guid] = { active = false, at = now, by = author }
     ns.Ledger.RecordChange(guild, id, "remove", now, author, { players = { guid } })
     return true
 end
@@ -286,4 +281,51 @@ function Rosters.List(guild, includeArchived)
     end
     table.sort(ids, function(a, b) return guild.rosters[a].name:lower() < guild.rosters[b].name:lower() end)
     return ids
+end
+
+-- Applying the entries ----------------------------------------------------------------------------
+
+---Makes a roster entry's change (State): its creation, its settings and members, its ruleset, archived, deleted.
+---What doesn't fit (a roster unknown or deleted, a value out of bounds) changes nothing. Nothing is kept from the entry
+---itself: its tables are copied, so that the state can't change it.
+---@param guild Prorata.Guild
+---@param _ string the entry's ID
+---@param entry Prorata.Entry
+function Rosters.Apply(guild, _, entry)
+    local id, change = entry.roster, entry.change
+    if type(id) ~= "string" or guild.deletedRosters[id] then return end
+    if change == "create" then
+        if guild.rosters[id] or type(entry.new) ~= "string" then return end
+        local settings = {}
+        for key, default in pairs(Rosters.DEFAULT_SETTINGS) do
+            local value = type(entry.settings) == "table" and entry.settings[key]
+            settings[key] = validSetting(key, value) and value or default
+        end
+        guild.rosters[id] = { name = entry.new, created = entry.time, createdBy = entry.author, settings = settings,
+            members = {} }
+        return
+    end
+    local roster = guild.rosters[id]
+    if not roster then return end
+    if change == "rename" then
+        if type(entry.new) == "string" then roster.name = entry.new end
+    elseif change == "setting" then
+        if validSetting(entry.key, entry.new) then roster.settings[entry.key] = entry.new end
+    elseif change == "ruleset" then
+        if type(entry.new) == "string" then roster.ruleset = entry.new end
+    elseif change == "add" or change == "remove" then
+        if type(entry.players) ~= "table" then return end
+        for _, guid in ipairs(entry.players) do
+            if type(guid) == "string" then
+                roster.members[guid] = { active = change == "add", at = entry.time, by = entry.author }
+            end
+        end
+    elseif change == "archive" then
+        roster.archived = true
+    elseif change == "unarchive" then
+        roster.archived = nil
+    elseif change == "delete" then
+        guild.rosters[id] = nil
+        guild.deletedRosters[id] = { at = entry.time, by = entry.author }
+    end
 end

@@ -30,6 +30,7 @@ Core\Keys.lua
 Core\Ids.lua
 Core\Characters.lua
 Core\Ledger.lua
+Core\State.lua
 Core\Rosters.lua
 Core\Sessions.lua
 Core\Standings.lua

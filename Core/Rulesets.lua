@@ -2,7 +2,8 @@ local _, ns = ...
 ---@cast ns Prorata.Namespace
 
 -- The rulesets: each has its own GP formula settings and its own prices set by hand. A guild has a default one, which
--- can't be deleted, and as many named ones as it wants; each roster uses one, the default without a choice.
+-- can't be deleted, and as many named ones as it wants; each roster uses one, the default without a choice. Every change
+-- is a ruleset entry in the ledger, which Rulesets.Apply makes; the rulesets are never changed otherwise (State).
 ---@class Prorata.Rulesets
 local Rulesets = {}
 ns.Rulesets = Rulesets
@@ -21,18 +22,12 @@ Rulesets.DEFAULT = "default"
 
 local MAX_NAME_LENGTH = 40
 
----The guild's rulesets, the default one made when missing; the price settings and item prices kept guild-wide before
----rulesets existed go to it.
+---The guild's rulesets, the default one made when missing.
 ---@param guild Prorata.Guild
 ---@return table<string, Prorata.Ruleset>
 function Rulesets.All(guild)
     guild.rulesets = guild.rulesets or {}
-    if not guild.rulesets[Rulesets.DEFAULT] then
-        guild.rulesets[Rulesets.DEFAULT] = {
-            created = 0, createdBy = "", priceSettings = guild.priceSettings, itemPrices = guild.itemPrices,
-        }
-        guild.priceSettings, guild.itemPrices = nil, nil
-    end
+    if not guild.rulesets[Rulesets.DEFAULT] then guild.rulesets[Rulesets.DEFAULT] = { created = 0, createdBy = "" } end
     return guild.rulesets
 end
 
@@ -117,7 +112,7 @@ function Rulesets.Create(guild, name, defaultName, now, author)
     if not clean then return nil, "name" end
     if Rulesets.FindByName(guild, clean, defaultName) then return nil, "taken" end
     local id = ns.Ids.New(author, now)
-    Rulesets.All(guild)[id] = { name = clean, created = now, createdBy = author }
+    ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "create", new = clean }, now, author)
     return id
 end
 
@@ -138,12 +133,15 @@ function Rulesets.Rename(guild, id, name, defaultName, now, author)
     local other = Rulesets.FindByName(guild, clean, defaultName)
     if other and other ~= id then return false, "taken" end
     if id == Rulesets.DEFAULT and clean:lower() == defaultName:lower() then clean = nil end
-    ruleset.name, ruleset.at, ruleset.by = clean, now, author
+    if clean ~= ruleset.name then
+        ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "rename", old = ruleset.name, new = clean }, now,
+            author)
+    end
     return true
 end
 
----Deletes a ruleset no roster uses, with its settings and prices; not the default one. Its ID is kept, with when and
----by whom, so that the deletion can be shared.
+---Deletes a ruleset no roster uses, with its settings and prices; not the default one. Its ID is kept in
+---deletedRulesets, with when and by whom.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param now number
@@ -155,8 +153,109 @@ function Rulesets.Delete(guild, id, now, author)
     local all = Rulesets.All(guild)
     if not all[id] then return false, "ruleset" end
     if #Rulesets.UsedBy(guild, id) > 0 then return false, "used" end
-    all[id] = nil
-    guild.deletedRulesets = guild.deletedRulesets or {}
-    guild.deletedRulesets[id] = { at = now, by = author }
+    ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "delete" }, now, author)
     return true
+end
+
+---Changes one of the ruleset's price settings, or puts it back to its default without a value.
+---@param guild Prorata.Guild
+---@param id string
+---@param key string "base", "decimals", "mods.twoHand", "offsets.rare", "uses.tank"...
+---@param value any
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "ruleset"|"setting"|"value"? error
+function Rulesets.SetPriceSetting(guild, id, key, value, now, author)
+    local ruleset = Rulesets.All(guild)[id]
+    if not ruleset then return false, "ruleset" end
+    local ok, checked = ns.Prices.CheckSetting(key, value)
+    if not ok then return false, checked end
+    local set = ruleset.priceSettings and ruleset.priceSettings[key]
+    if (set and set.value) ~= checked then
+        ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "setting", key = key, new = checked }, now,
+            author)
+    end
+    return true
+end
+
+---Puts every price setting of the ruleset back to its default.
+---@param guild Prorata.Guild
+---@param id string
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "ruleset"? error
+function Rulesets.ResetPriceSettings(guild, id, now, author)
+    local ruleset = Rulesets.All(guild)[id]
+    if not ruleset then return false, "ruleset" end
+    for _, set in pairs(ruleset.priceSettings or {}) do
+        if set.value ~= nil then
+            ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "reset" }, now, author)
+            break
+        end
+    end
+    return true
+end
+
+---Sets an item's price in the ruleset, or puts it back to the formula without one.
+---@param guild Prorata.Guild
+---@param id string
+---@param itemID number
+---@param gp number? at least 0
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "ruleset"|"item"|"amount"? error
+function Rulesets.SetItemPrice(guild, id, itemID, gp, now, author)
+    local ruleset = Rulesets.All(guild)[id]
+    if not ruleset then return false, "ruleset" end
+    local ok, err = ns.Prices.CheckItemPrice(itemID, gp)
+    if not ok then return false, err end
+    if ns.Prices.ItemPrice(ruleset, itemID) ~= gp then
+        ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "price", itemID = itemID, new = gp }, now, author)
+    end
+    return true
+end
+
+-- Applying the entries ----------------------------------------------------------------------------
+
+---Makes a ruleset entry's change (State): its creation, name, price settings and item prices, its deletion. What
+---doesn't fit (a ruleset unknown or deleted, a setting out of bounds) changes nothing.
+---@param guild Prorata.Guild
+---@param _ string the entry's ID
+---@param entry Prorata.Entry
+function Rulesets.Apply(guild, _, entry)
+    local id, change, all = entry.ruleset, entry.change, Rulesets.All(guild)
+    if type(id) ~= "string" or guild.deletedRulesets[id] then return end
+    if change == "create" then
+        if all[id] or type(entry.new) ~= "string" then return end
+        all[id] = { name = entry.new, created = entry.time, createdBy = entry.author }
+        return
+    end
+    local ruleset = all[id]
+    if not ruleset then return end
+    if change == "rename" then
+        -- Only the default one goes without a name.
+        if type(entry.new) == "string" or (entry.new == nil and id == Rulesets.DEFAULT) then
+            ruleset.name, ruleset.at, ruleset.by = entry.new, entry.time, entry.author
+        end
+    elseif change == "setting" then
+        local ok, value = ns.Prices.CheckSetting(entry.key, entry.new)
+        if ok then
+            ruleset.priceSettings = ruleset.priceSettings or {}
+            ruleset.priceSettings[entry.key] = { value = value, at = entry.time, by = entry.author }
+        end
+    elseif change == "reset" then
+        ruleset.priceSettings = nil
+    elseif change == "price" then
+        if ns.Prices.CheckItemPrice(entry.itemID, entry.new) then
+            ruleset.itemPrices = ruleset.itemPrices or {}
+            ruleset.itemPrices[entry.itemID] = { gp = entry.new, at = entry.time, by = entry.author }
+        end
+    elseif change == "delete" then
+        if id == Rulesets.DEFAULT then return end
+        all[id] = nil
+        guild.deletedRulesets[id] = { at = entry.time, by = entry.author }
+    end
 end

@@ -1,21 +1,23 @@
 local _, ns = ...
 ---@cast ns Prorata.Namespace
 
----The ledger: every EP award, GP charge, decay and revert, and every change to the roster, as entries that are never
----changed once written. A mistake is fixed by reverting its entry; the standings are replayed from the entries
----(Standings). A roster change is kept for the record: it changes no standing, and can't be reverted.
+---The ledger: every EP award, GP charge, decay and revert, and every change to the rosters, the rulesets and the
+---permissions, as entries that are never changed once written. A mistake is fixed by reverting its entry; the standings
+---are replayed from the entries (Standings), and the rosters, rulesets and permissions too (State). A change to them
+---changes no standing, and can't be reverted: another change undoes it.
 ---@class Prorata.Ledger
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"roster"|"loot"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"roster"|"loot"|"ruleset"|"permission"
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
----@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"
+---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"
+---@alias Prorata.RulesetChange "create"|"rename"|"delete"|"setting"|"reset"|"price"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
 ---@class Prorata.Entry
----@field roster string the roster's ID: every entry belongs to one roster
+---@field roster string? the roster's ID: every entry belongs to one roster, but a ruleset's or a permission's change
 ---@field kind Prorata.EntryKind
 ---@field time number seconds, from time(): when it was written
 ---@field author string the GUID of the character that wrote it
@@ -30,10 +32,13 @@ ns.Ledger = Ledger
 ---@field use Prorata.Use? how the winner uses the item, when it changes its price
 ---@field roll integer? the tie-break roll, 1 to 100, for loot
 ---@field target string? a revert: the ID of the entry it reverts
----@field change Prorata.RosterChange? a roster change: what changed
----@field key string? a setting changed
----@field old any? a renamed roster's or a setting's value before
----@field new any? its value after
+---@field change Prorata.RosterChange|Prorata.RulesetChange? a roster's or a ruleset's change: what changed
+---@field ruleset string? a ruleset's change: the ruleset's ID
+---@field key string? a setting changed, a permission
+---@field old any? a renamed roster's or ruleset's name, a setting's or a permission's value before, for the record
+---@field new any? its value after; nil for a price setting back to its default
+---@field settings Prorata.RosterSettings? a roster's creation: its settings
+---@field itemID number? a ruleset's item price: the item
 ---@field note string? the author's words
 ---@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>",
 ---"drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
@@ -55,7 +60,18 @@ local function add(guild, entry, now, author)
     entry.author = author
     local id = ns.Ids.New(author, now)
     guild.entries[id] = entry
+    ns.State.Added(guild, id, entry)
     return id
+end
+
+---Writes a change to a ruleset or a permission (Rulesets, Permissions).
+---@param guild Prorata.Guild
+---@param entry table a Prorata.Entry without its time and author
+---@param now number
+---@param author string
+---@return string id
+function Ledger.Record(guild, entry, now, author)
+    return add(guild, entry, now, author)
 end
 
 ---@param fields table? more fields to copy into the entry (session, item, roll, note)
@@ -187,14 +203,14 @@ function Ledger.Decay(guild, roster, percent, now, author, players, note, only)
     return add(guild, entry, now, author)
 end
 
----Records a change to the roster, for the record: who, when, what. Written for an archived roster too, when it is
----archived or brought back.
+---Writes a change to the roster: who, when, what (Rosters). Written for an archived roster too, when it is archived,
+---brought back or deleted.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@param change Prorata.RosterChange
 ---@param now number
 ---@param author string
----@param fields table? key, old, new, players
+---@param fields table? key, old, new, players, settings
 ---@return string id
 function Ledger.RecordChange(guild, roster, change, now, author, fields)
     local entry = { roster = roster, kind = "roster", change = change }
@@ -261,7 +277,7 @@ function Ledger.Revert(guild, id, now, author)
     local target = guild.entries[id]
     if not target then return nil, "missing" end
     if target.kind == "revert" then return nil, "revert" end
-    if target.kind == "roster" then return nil, "change" end
+    if ns.State.IsChange(target) then return nil, "change" end
     if guild.rosters[target.roster] and guild.rosters[target.roster].archived then return nil, "archived" end
     if Ledger.RevertedSet(guild, target.roster)[id] then return nil, "reverted" end
     return add(guild, { roster = target.roster, kind = "revert", target = id }, now, author)

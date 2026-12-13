@@ -18,6 +18,7 @@ local addonName, ns = ...
 ---@field Ids Prorata.Ids
 ---@field Characters Prorata.Characters
 ---@field Ledger Prorata.Ledger
+---@field State Prorata.State
 ---@field Rosters Prorata.Rosters
 ---@field Sessions Prorata.Sessions
 ---@field Standings Prorata.Standings

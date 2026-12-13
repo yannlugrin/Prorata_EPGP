@@ -23,9 +23,9 @@ local SHOWN_NAMES = 2
 
 -- From right to left.
 local COLUMNS = {
-    { key = "author", width = 96, label = L["Author"] },
+    { key = "author", width = 130, label = L["Author"], gap = 12 },
     { key = "amount", width = 74, label = L["Amount"], justify = "RIGHT" },
-    { key = "players", width = 150, label = L["Players"] },
+    { key = "players", width = 200, label = L["Players"] },
 }
 local columnsWidth = Lists.LayOut(COLUMNS)
 local columnByKey = {}

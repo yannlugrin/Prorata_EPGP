@@ -37,6 +37,16 @@ local function shownRuleset()
     return ruleset
 end
 
+---Changes a price setting of the ruleset shown, or puts it back to its default without a value.
+---@param key string
+---@param value any
+---@return boolean ok
+local function setSetting(key, value)
+    shownRuleset()
+    return (ns.Rulesets.SetPriceSetting(ns.Current.Guild(), shownId --[[@as string]], key, value, ns.Current.Now(),
+        ns.Current.Player()))
+end
+
 -- Refreshes the whole page; set at the end.
 local refresh
 
@@ -59,7 +69,8 @@ page.DefaultsButton:SetScript("OnClick", function()
     StaticPopup_ShowGenericConfirmation((L["Put the GP formula of the ruleset %s back to its defaults?"]:format(name)
         :gsub("%%", "%%%%")), function()
         if not ns.Current.Can("config") then return end
-        Prices.ResetSettings(shownRuleset(), ns.Current.Now(), ns.Current.Player())
+        shownRuleset()
+        ns.Rulesets.ResetPriceSettings(ns.Current.Guild(), shownId --[[@as string]], ns.Current.Now(), ns.Current.Player())
         ns.Changed()
     end)
 end)
@@ -172,8 +183,7 @@ local function addNumber(key, text, tooltip, labelX, fieldX, row, suffix)
         if not ns.data or not ns.Current.Can("config") then return show() end
         -- A decimal comma too, as French writes it.
         local value = tonumber((input:GetText():gsub(",", "."):match("^%s*(.-)%s*$")))
-        local ok = value ~= nil and Prices.SetSetting(shownRuleset(), key, value, ns.Current.Now(),
-            ns.Current.Player())
+        local ok = value ~= nil and setSetting(key, value)
         if not ok then
             ns.Print(L["%s: not a valid value."]:format(text))
             return show()
@@ -437,7 +447,7 @@ page.Decimals:SetupMenu(function(_, root)
             return ns.data ~= nil and Prices.Settings(shownRuleset()).decimals == decimals
         end, function()
             if not ns.Current.Can("config") then return end
-            Prices.SetSetting(shownRuleset(), "decimals", decimals, ns.Current.Now(), ns.Current.Player())
+            setSetting("decimals", decimals)
             ns.Changed()
         end)
     end
@@ -521,7 +531,7 @@ for i, use in ipairs(USES) do
             self:SetChecked(not self:GetChecked())
             return
         end
-        Prices.SetSetting(shownRuleset(), key, self:GetChecked() == true, ns.Current.Now(), ns.Current.Player())
+        setSetting(key, self:GetChecked() == true)
         ns.Changed()
     end)
     addTooltip(switch, use[2], use[3] .. "\n\n"

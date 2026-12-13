@@ -24,6 +24,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - A date format setting: day, month or year first.
 - Without a roster, the Standings and Raid tabs have a *New roster* button, which opens the Rosters tab on the new roster.
 - An account key, made at the first login, to sign the ledger's entries once they are shared.
+- Every change to the rosters, the rulesets, the GP prices and the permissions is kept in the ledger, ready to be shared, and they are rebuilt from it at each load. The data of earlier test builds is cleared at the first login with this version.
 - The History tab: the chosen roster's ledger, newest first, by player and kinds, with the undone entries shown or hidden; hover for the details, *Undo* on the entry chosen after a confirmation.
 - The Rosters tab: the rosters with their member count, chosen by a click, archived ones shown on request; new, rename, archive or bring back, and delete (archived only, after a confirmation). The chosen roster's members with their guild rank and joining date, added by name with the game's name completion (the group, the guild, players seen before), the target or the whole group, removed by right-click; its settings and ruleset, saved or reverted together. Read-only without *Manage the rosters*, and on an archived roster.
 - The settings are one page per subject under Options › AddOns › Prorata: General, GP formula, Loot, Permissions.

@@ -10,22 +10,21 @@ ns.Store = Store
 ---@field guilds table<string, Prorata.Guild> each guild's data, by guild key: "club:<guild club ID>", "none" outside a guild
 ---@field chosenRosters table<string, string> the roster chosen for the commands, by guild key
 ---@field key { seed: string, public: string }? the account's key pair, in hexadecimal, made at the first login (Keys)
+---@field version integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset
 
----One guild's data: what its officers share.
+---One guild's data. The ledger is what its members share; the rosters, rulesets and permissions are made from it, and
+---rebuilt from it at every load (State): they are never changed otherwise.
 ---@class Prorata.Guild
 ---@field characters table<string, Prorata.Character> by GUID
----@field rosters table<string, Prorata.Roster> by roster ID
 ---@field entries table<string, Prorata.Entry> the ledger, by entry ID: append-only
 ---@field sessions table<string, Prorata.Session> by session ID
----@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom, so a deletion can be shared
----@field rulesets table<string, Prorata.Ruleset>? by ruleset ID, the default one under Rulesets.DEFAULT: read them with
----Rulesets.All, which makes it
----@field deletedRulesets table<string, { at: number, by: string }>? by ruleset ID: when and by whom, so a deletion can be
----shared
----@field priceSettings table? before rulesets: moved to the default ruleset
----@field itemPrices table<number, Prorata.ItemPrice>? before rulesets: moved to the default ruleset
----@field permissions table<Prorata.Permission, Prorata.PermissionSetting>? the lowest rank allowed for each permission
----changed from Permissions.DEFAULT_RANK
+---@field rosters table<string, Prorata.Roster> by roster ID; made from the ledger
+---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom; made from the ledger
+---@field rulesets table<string, Prorata.Ruleset> by ruleset ID, the default one under Rulesets.DEFAULT; made from the
+---ledger: read them with Rulesets.All, which makes the default one
+---@field deletedRulesets table<string, { at: number, by: string }> by ruleset ID: when and by whom; made from the ledger
+---@field permissions table<Prorata.Permission, Prorata.PermissionSetting> the lowest rank allowed for each permission
+---changed from Permissions.DEFAULT_RANK; made from the ledger
 
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings
@@ -82,16 +81,28 @@ function Store.FormatDate(t, style, withTime)
     return date(Store.DatePattern(style, withTime), t)
 end
 
+-- The data format. Another one is reset: the guilds' data and the rosters chosen go, the account's key stays. 2: the
+-- rosters, rulesets and permissions made from the ledger.
+Store.DATA_VERSION = 2
+
 ---An empty guild data table.
 ---@return Prorata.Guild
 function Store.NewGuild()
-    return { characters = {}, rosters = {}, entries = {}, sessions = {}, deletedRosters = {} }
+    local guild = { characters = {}, entries = {}, sessions = {} }
+    ns.State.Rebuild(guild)
+    return guild
 end
 
----Sets ns.db, ns.data and ns.settings. Call on ADDON_LOADED.
+---Sets ns.db, ns.data and ns.settings, and makes each guild's rosters, rulesets and permissions from its ledger. Call
+---on ADDON_LOADED.
 function Store.Init()
     local db = LibStub("AceDB-3.0"):New(addonName .. "DB", Store.DEFAULTS, true)
     ns.db = db
     ns.data = db.global
     ns.settings = db.profile
+    if ns.data.version ~= Store.DATA_VERSION then
+        ns.data.guilds, ns.data.chosenRosters = {}, {}
+        ns.data.version = Store.DATA_VERSION
+    end
+    for _, guild in pairs(ns.data.guilds) do ns.State.Rebuild(guild) end
 end

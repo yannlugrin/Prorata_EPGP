@@ -74,6 +74,17 @@ local function names(guild, players)
     return text
 end
 
+-- A roster setting's name, as the Rosters tab shows it.
+local SETTING_LABELS = {
+    startingEP = L["Starting EP"],
+    baseGP = L["Base GP"],
+    minEP = L["Minimum EP"],
+    sessionEP = L["Session EP"],
+    startBonusEP = L["Start bonus"],
+    decayPercent = L["Decay %"],
+}
+Commands.SETTING_LABELS = SETTING_LABELS
+
 -- A decay's description, by what it reduces.
 local DECAY_FORMATS = {
     both = L["Decay of %s%% for %s"],
@@ -101,7 +112,7 @@ local function describe(guild, entry)
     if entry.kind == "roster" then
         if entry.change == "create" then return L["Roster created: %s"]:format(entry.new) end
         if entry.change == "rename" then return L["Roster renamed from %s to %s"]:format(entry.old, entry.new) end
-        if entry.change == "setting" then return L["Setting %s: %s to %s"]:format(entry.key, entry.old, entry.new) end
+        if entry.change == "setting" then return L["Setting %s: %s to %s"]:format(SETTING_LABELS[entry.key] or entry.key, entry.old, entry.new) end
         if entry.change == "ruleset" then
             return L["Ruleset: %s to %s"]:format(Current.RulesetName(guild, entry.old), Current.RulesetName(guild, entry.new))
         end
@@ -530,12 +541,12 @@ local function itemPrice(rest)
     local link = item
     if #ns.Rulesets.List(guild) > 1 then item = ("%s (%s)"):format(item, Current.RulesetName(guild, rulesetId)) end
     if value then
-        ns.Prices.SetItemPrice(ruleset, id, value, Current.Now(), Current.Player())
+        ns.Rulesets.SetItemPrice(guild, rulesetId, id, value, Current.Now(), Current.Player())
         ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item, ns.Prices.Show(value)))
         return
     end
     if after ~= "" then
-        ns.Prices.SetItemPrice(ruleset, id, nil, Current.Now(), Current.Player())
+        ns.Rulesets.SetItemPrice(guild, rulesetId, id, nil, Current.Now(), Current.Player())
         ns.Print(L["%s: back to the formula."]:format(item))
     end
     local price = Current.Price(ruleset, link)
