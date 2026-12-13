@@ -18,6 +18,7 @@ local addonName, ns = ...
 ---@field Signing Prorata.Signing
 ---@field Versions Prorata.Versions
 ---@field Live Prorata.Live
+---@field Sync Prorata.Sync
 ---@field Ids Prorata.Ids
 ---@field Characters Prorata.Characters
 ---@field Ledger Prorata.Ledger

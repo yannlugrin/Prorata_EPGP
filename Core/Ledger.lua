@@ -218,36 +218,93 @@ local function add(guild, entry, now, author)
     return id
 end
 
----Adds an entry another client wrote, as sync brings it: its ID is the hash of its content. It takes its place in the
----replay by its parents and time.
+-- The guilds whose state waits for Ledger.Settle: an entry was inserted out of the replay's end.
+---@type table<Prorata.Guild, true>
+local unsettled = setmetatable({}, { __mode = "k" })
+
+---An entry another client wrote, checked: its ID, the hash of its content. Nil for what isn't an entry, or for one whose
+---content hashes to another ID than the one it came with. About 1 to 2 ms in game, spread over frames inside a coroutine
+---(Crypto.Slice).
+---@param entry any
+---@param expected string? the ID it came with
+---@return string? id
+function Ledger.Check(entry, expected)
+    if type(entry) ~= "table" or not isNumber(entry.time) or type(entry.author) ~= "string" then return nil end
+    local ok, id = ns.Crypto.Protected(ns.Canonical.Id, entry)
+    if not ok or (expected ~= nil and id ~= expected) then return nil end
+    return id
+end
+
+---Inserts a checked entry (Ledger.Check). One written on top of every entry held, as an entry sent live usually is,
+---goes last and is applied at once; another waits for Ledger.Settle, which replays the state once for a whole batch.
+---@param guild Prorata.Guild
+---@param id string
+---@param entry Prorata.Entry
+---@return boolean new false when it was held already
+function Ledger.Insert(guild, id, entry)
+    if guild.entries[id] then return false end
+    if not unsettled[guild] then
+        local made = current(guild)
+        local parents = type(entry.parents) == "table" and entry.parents or {}
+        local last, count = true, 0
+        for _ in pairs(made.heads) do count = count + 1 end
+        if #parents ~= count then last = false end
+        for _, parent in ipairs(parents) do
+            if not made.heads[parent] then last = false end
+        end
+        if last then
+            guild.entries[id] = entry
+            made.order[#made.order + 1] = id
+            made.heads = { [id] = true }
+            ns.State.Added(guild, id, entry, true)
+            return true
+        end
+    end
+    guild.entries[id] = entry
+    Ledger.Forget(guild)
+    unsettled[guild] = true
+    return true
+end
+
+---Replays the guild's state when an entry was inserted out of the replay's end since the last time.
+---@param guild Prorata.Guild
+function Ledger.Settle(guild)
+    if not unsettled[guild] then return end
+    unsettled[guild] = nil
+    ns.State.Rebuild(guild)
+end
+
+---Adds an entry another client wrote, as sync brings it: Ledger.Check, Ledger.Insert, Ledger.Settle.
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
 ---@param expected string? the ID it came with: refused when its content hashes to another
 ---@return string? id nil for an entry that isn't one, or not the one expected
 ---@return boolean? new false when it was held already
 function Ledger.Receive(guild, entry, expected)
-    if type(entry) ~= "table" or not isNumber(entry.time) or type(entry.author) ~= "string" then return nil end
-    local ok, id = pcall(ns.Canonical.Id, entry)
-    if not ok or (expected ~= nil and id ~= expected) then return nil end
-    if guild.entries[id] then return id, false end
-    -- Written on top of every entry held, as an entry sent live usually is: it goes last, nothing to replay again.
-    local made = current(guild)
-    local last, parents = true, type(entry.parents) == "table" and entry.parents or {}
-    local count = 0
-    for _ in pairs(made.heads) do count = count + 1 end
-    if #parents ~= count then last = false end
-    for _, parent in ipairs(parents) do
-        if not made.heads[parent] then last = false end
+    local id = Ledger.Check(entry, expected)
+    if not id then return nil end
+    local new = Ledger.Insert(guild, id, entry)
+    Ledger.Settle(guild)
+    return id, new
+end
+
+---The parents the guild's entries name and it doesn't hold, sorted: what sync asks for.
+---@param guild Prorata.Guild
+---@return string[]
+function Ledger.Missing(guild)
+    local entries, missing, list = guild.entries, {}, {}
+    for _, entry in pairs(entries) do
+        if type(entry.parents) == "table" then
+            for _, parent in ipairs(entry.parents) do
+                if type(parent) == "string" and not entries[parent] and not missing[parent] then
+                    missing[parent] = true
+                    list[#list + 1] = parent
+                end
+            end
+        end
     end
-    guild.entries[id] = entry
-    if last then
-        made.order[#made.order + 1] = id
-        made.heads = { [id] = true }
-    else
-        Ledger.Forget(guild)
-    end
-    ns.State.Added(guild, id, entry, last)
-    return id, true
+    table.sort(list)
+    return list
 end
 
 ---Writes a change to a ruleset, a permission or a session (Rulesets, Permissions, Sessions).

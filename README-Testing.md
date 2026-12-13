@@ -20,7 +20,14 @@ Both characters in the guild, both with this build; the second one is enough as 
 - In a group: the leader starts a session; the other client's Raid tab shows the open session with its players, and its History the start and each player's entry. An amend, an undo, an award or the end shows up too.
 - Out of the group, an officer's correction still reaches the other client (guild channel); a raid entry reaches a group member outside the guild (if a third character is at hand).
 - Enter combat right after writing: nothing goes out until combat ends (the entry is signed first), then it arrives.
-- Entries written while the other client was offline don't arrive at its login: that's sync, the next step.
+
+## Sync (two clients)
+
+- One client logged out; the other writes entries (a roster, a session with its players, an undo). The first logs in: within about 10 s its History shows them all, the footer says "Syncing" meanwhile and then "N entries", the same N as the other's. Logged out: both `SavedVariables\Prorata.lua` hold the same entry IDs.
+- Both write while apart (each logged in alone in turn), then both log in: each gets the other's entries; the next entry written joins both branches.
+- A client that holds entries with gaps (from before this build) fills them at its next login.
+- A new character in the guild, on an empty ledger: it gets the whole ledger, rosters and sessions included.
+- In a boss fight, the logging-in client's sync waits until the fight ends.
 
 ## Versions
 

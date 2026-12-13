@@ -8,7 +8,7 @@ dofile(root .. "/Tests/Support/Bit.lua")
 
 local ns = {}
 for _, file in ipairs({
-    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
+    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Sync.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
     "Core/Permissions.lua",
 }) do
@@ -809,6 +809,122 @@ do
     check(ns.Rosters.SetSetting(guild, main, "minEP", 5, T0 + 2, OFFICER) and guild.rosters[main].settings.minEP == 5,
         "a setting's entry keeps its own key beside the account's")
     ns.data = nil
+end
+
+-- Sync ------------------------------------------------------------------------------------------
+
+do
+    local Sync = ns.Sync
+    ---Everything one client sends another for its heads and filter, as Live does: received, then settled once.
+    local function catchUp(from, to)
+        local heads, filter = ns.Ledger.Heads(to), Sync.Unpack(Sync.Pack(Sync.Filter(to)), Sync.Filter(to).hashes)
+        local ids = Sync.Lacks(from, heads, filter)
+        for _, id in ipairs(ids) do
+            local checked = ns.Ledger.Check(from.entries[id], id)
+            if checked then ns.Ledger.Insert(to, checked, from.entries[id]) end
+        end
+        ns.Ledger.Settle(to)
+        return #ids
+    end
+    ---Asks for missing parents until the chain is whole, as Live's GET does.
+    local function fill(from, to)
+        for _ = 1, 20 do
+            local missing = ns.Ledger.Missing(to)
+            if not missing[1] then return end
+            for _, id in ipairs(missing) do
+                if from.entries[id] then ns.Ledger.Insert(to, id, from.entries[id]) end
+            end
+            ns.Ledger.Settle(to)
+        end
+    end
+    local function same(a, b)
+        local oa, ob = ns.Ledger.Order(a), ns.Ledger.Order(b)
+        if #oa ~= #ob then return false end
+        for i = 1, #oa do
+            if oa[i] ~= ob[i] then return false end
+        end
+        return true
+    end
+
+    local guild, main = fresh()
+    for i = 1, 30 do ns.Ledger.AwardEP(guild, main, { P1 }, i, "correction", T0 + i, OFFICER) end
+    local filter = Sync.Filter(guild)
+    local all = true
+    for id in pairs(guild.entries) do all = all and Sync.MayHold(filter, id) end
+    check(all, "a filter holds every ID it was made of")
+    local packed = Sync.Unpack(Sync.Pack(filter), filter.hashes)
+    check(packed and #packed.bytes == #filter.bytes and Sync.MayHold(packed, ns.Ledger.Order(guild)[5]), "packed and unpacked")
+    check(Sync.Unpack("", 7) == nil and Sync.Unpack("ab", 0) == nil, "what isn't a filter is refused")
+    local wrong = 0
+    for i = 1, 1000 do
+        if Sync.MayHold(filter, ns.Canonical.Id({ n = i })) then wrong = wrong + 1 end
+    end
+    check(wrong < 50, "few IDs not held pass for held: " .. wrong .. " of 1000")
+
+    -- A player who logged off after 10 entries catches up on the 20 written since.
+    local offline = ns.Store.NewGuild()
+    for i = 1, 11 do
+        local id = ns.Ledger.Order(guild)[i]
+        ns.Ledger.Receive(offline, guild.entries[id], id)
+    end
+    local sent = catchUp(guild, offline)
+    fill(guild, offline)
+    check(sent <= 20 and sent >= 18 and same(guild, offline), "the entries written while offline, and only those: " .. sent)
+    check(catchUp(guild, offline) == 0, "nothing more once caught up")
+    check(near(ns.Standings.Balances(offline, main)[P1].ep, ns.Standings.Balances(guild, main)[P1].ep), "the same standings")
+
+    -- Each wrote apart: both catch up, the next entry joins the branch.
+    ns.Ledger.AwardEP(guild, main, { P1 }, 100, "correction", T0 + 50, OFFICER)
+    ns.Ledger.AwardEP(offline, main, { P2 }, 200, "correction", T0 + 40, OTHER)
+    catchUp(guild, offline)
+    catchUp(offline, guild)
+    fill(guild, offline)
+    fill(offline, guild)
+    check(same(guild, offline), "both branches, both ways")
+    check(#ns.Ledger.Heads(guild) == 2, "two heads until the next entry")
+
+    -- A new player gets the whole ledger; parents a lost message left out are asked for.
+    local new = ns.Store.NewGuild()
+    catchUp(guild, new)
+    fill(guild, new)
+    check(same(guild, new) and new.rosters[main] ~= nil, "a new player gets everything, the rosters too")
+    local gap = ns.Store.NewGuild()
+    local order = ns.Ledger.Order(guild)
+    for i, id in ipairs(order) do
+        if i ~= 5 and i ~= 6 then ns.Ledger.Insert(gap, id, guild.entries[id]) end
+    end
+    ns.Ledger.Settle(gap)
+    check(#ns.Ledger.Missing(gap) == 1, "a gap's newest missing entry is missing, named by its child")
+    fill(guild, gap)
+    check(ns.Ledger.Missing(gap)[1] == nil and same(guild, gap), "asked for one after another, the chain is whole")
+
+    -- Holding a live entry without its parents: its heads don't stand for what's below them.
+    local partial = ns.Store.NewGuild()
+    local last = order[#order]
+    ns.Ledger.Receive(partial, guild.entries[last], last)
+    check(catchUp(guild, partial) >= #order - 3, "a head received without its parents doesn't hide them")
+    fill(guild, partial)
+    check(same(guild, partial), "and the chain is whole")
+
+    -- Checked inside a coroutine, as the inbox does: the hash yields along the way, and no entry is lost to it.
+    local inboxed = ns.Store.NewGuild()
+    local yields, kept = 0, 0
+    local worker = coroutine.create(function()
+        for _, id in ipairs(order) do
+            local checked = ns.Ledger.Check(guild.entries[id], id)
+            if checked and ns.Ledger.Insert(inboxed, checked, guild.entries[id]) then kept = kept + 1 end
+        end
+        local bad = ns.Ledger.Check({ time = T0, author = OFFICER, value = function() end })
+        check(bad == nil, "inside a coroutine, what can't be hashed is still refused")
+    end)
+    repeat
+        local ok, err = coroutine.resume(worker)
+        check(ok, "the inbox runs: " .. tostring(err))
+        if coroutine.status(worker) ~= "dead" then yields = yields + 1 end
+    until not ok or coroutine.status(worker) == "dead"
+    ns.Ledger.Settle(inboxed)
+    check(yields > 0, "the hashes yielded")
+    check(kept == #order and same(guild, inboxed), "every entry checked inside a coroutine is kept: " .. kept .. " of " .. #order)
 end
 
 -- Versions --------------------------------------------------------------------------------------

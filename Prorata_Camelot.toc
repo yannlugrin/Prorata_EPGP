@@ -29,6 +29,7 @@ Core\Canonical.lua
 Core\Keys.lua
 Core\Ids.lua
 Core\Versions.lua
+Core\Sync.lua
 Core\Characters.lua
 Core\Ledger.lua
 Core\State.lua

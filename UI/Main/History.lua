@@ -595,7 +595,10 @@ function panel:Refresh()
     self.EmptyList:SetText(#ids == 0 and L["The ledger of this roster is empty."] or L["No entry matches."])
     -- What this account wrote and hasn't signed yet: signed in the background, outside combat.
     local toSign = ns.Signing.Pending(guild)
-    self.Counts:SetText(toSign > 0 and L["%d entries, %d to sign"]:format(#lines, toSign) or L["%d entries"]:format(#lines))
+    local counts = toSign > 0 and L["%d entries, %d to sign"]:format(#lines, toSign) or L["%d entries"]:format(#lines)
+    -- Catching up with the guild: entries coming in, or parents still missing.
+    local sync = ns.Live.SyncStatus(guild)
+    self.Counts:SetText(sync and (counts .. " · " .. sync) or counts)
     self.ShowUndone:SetChecked(showUndone)
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()

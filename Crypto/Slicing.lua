@@ -22,13 +22,45 @@ local POINTS_PER_SLICE = 4
 local counting
 local points = 0
 
+-- Crypto.Protected's coroutines: the caller's coroutine they count for, or false when the caller isn't in one.
+---@type table<thread, thread|false>
+local owners = setmetatable({}, { __mode = "k" })
+
 ---A slice point: inside a coroutine, yields once POINTS_PER_SLICE points passed since its last yield.
 function Crypto.Slice()
     local thread = coroutine.running()
     if not thread then return end
-    if thread ~= counting then counting, points = thread, 0 end
+    local owner = owners[thread]
+    if owner == false then return end
+    owner = owner or thread
+    if owner ~= counting then counting, points = owner, 0 end
     points = points + 1
     if points < POINTS_PER_SLICE then return end
     points = 0
     coroutine.yield()
+end
+
+---pcall for sliced work: Lua 5.1 can't yield across pcall, so a slice point inside one would fail as an error. The
+---function runs in a coroutine of its own that counts its slice points for the caller's coroutine and passes its yields
+---on to it; it doesn't yield for a caller outside a coroutine.
+---@param f function
+---@return boolean ok
+---@return any ... f's results, or the error
+function Crypto.Protected(f, ...)
+    local function pack(...) return { n = select("#", ...), ... } end
+    local caller = coroutine.running()
+    ---@type thread|false
+    local owner = false
+    if caller then
+        owner = owners[caller]
+        if owner == nil then owner = caller end
+    end
+    local thread = coroutine.create(f)
+    owners[thread] = owner
+    local results = pack(coroutine.resume(thread, ...))
+    while results[1] and coroutine.status(thread) ~= "dead" do
+        coroutine.yield()
+        results = pack(coroutine.resume(thread))
+    end
+    return unpack(results, 1, results.n)
 end
