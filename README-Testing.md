@@ -9,6 +9,7 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 - `/prorata help` lists the commands; `/prorata settings` opens Options › AddOns › Prorata.
 - The first login with this version clears the data of earlier test builds: no roster, an empty ledger and History, no open session, the GP formula and the permissions back to their defaults. The account's key stays. Later logins and `/reload`s keep everything.
 - The account's key: after the first login and a logout, `WTF\Account\<account>\SavedVariables\Prorata.lua` has `["key"]` under `["global"]`, with a `seed` and a `public` of 64 hexadecimal characters each. Another character of the account logging in keeps the same key; deleting `["key"]` from the file (game closed) makes a new one at the next login.
+- The chain: after creating a roster and a few entries, then a logout, each entry under `["entries"]` is keyed by 32 hexadecimal characters, and every one but the first has `["parents"]` naming the entry written just before it. A session started right after its roster is created (the same second) opens normally.
 
 ## Launcher
 

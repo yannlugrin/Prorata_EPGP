@@ -4,10 +4,11 @@
 -- Run from the add-on root: lua Tests/Model-Test.lua [root]
 
 local root = (arg and arg[1]) or "."
+dofile(root .. "/Tests/Support/Bit.lua")
 
 local ns = {}
 for _, file in ipairs({
-    "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
+    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Core/Canonical.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
     "Core/Permissions.lua",
 }) do
@@ -43,6 +44,11 @@ local function here(...)
     local group = {}
     for _, guid in ipairs({ ... }) do group[#group + 1] = { guid = guid, online = true, inZone = true } end
     return group
+end
+
+---An entry another player wrote apart, as sync will bring it: it names none of ours as a parent.
+local function receive(guild, entry)
+    return (ns.Ledger.Receive(guild, entry))
 end
 
 ---The number of entries that aren't roster changes.
@@ -205,7 +211,8 @@ do
     local skipped = ns.Ledger.Skipped(guild, main)
     check(not ns.Ledger.Counts(skipped, second, P1), "the second starting EP is skipped for the player")
     -- One written earlier, received later: it takes the first place.
-    ns.Ledger.AwardEP(guild, main, { P1 }, 20, "starting", T0 - 5, OTHER, { unique = "starting" })
+    receive(guild, { roster = main, kind = "ep", reason = "starting", players = { P1 }, amount = 20, unique = "starting",
+        time = T0 - 5, author = OTHER })
     check(near(ns.Standings.Balances(guild, main)[P1].ep, 20), "the earliest starting EP counts, whatever the order received")
     -- Reverting the one that counts lets the next one count.
     local first
@@ -331,8 +338,9 @@ do
     check(near(ns.Standings.Priority(b[P1].ep, b[P1].gp, 100), 900 / 280), "the base GP doesn't decay")
     check(ns.Ledger.LastDecay(guild, main) == T0 + 3, "the last decay's time")
 
-    -- An entry written before the decay but received after it takes its place by time.
-    ns.Ledger.AwardEP(guild, main, { P2 }, 100, "correction", T0 + 2, OTHER)
+    -- An entry written apart before the decay, received after it, takes its place by time.
+    receive(guild, { roster = main, kind = "ep", reason = "correction", players = { P2 }, amount = 100, time = T0 + 2,
+        author = OTHER })
     check(near(ns.Standings.Balances(guild, main)[P2].ep, 990), "entries replayed by time, not by arrival")
 
     ns.Ledger.Decay(guild, main, 50, T0 + 4, OFFICER, { P2 })
@@ -734,6 +742,47 @@ do
     check(select(2, ns.Ledger.Amend(guild, "nope", { amount = 1 }, T0 + 9, OFFICER)) == "missing", "a missing entry can't be amended")
 end
 
+-- The chain -------------------------------------------------------------------------------------
+
+do
+    local guild = ns.Store.NewGuild()
+    local main = ns.Rosters.Create(guild, "Main", T0, OFFICER)
+    local creation = ns.Ledger.Order(guild)[1]
+    check(creation == ns.Canonical.Id(guild.entries[creation]), "an entry's ID is the hash of its content")
+    check(guild.entries[creation].parents == nil, "the first entry has no parents")
+    local award = ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0, OFFICER)
+    check(#guild.entries[award].parents == 1 and guild.entries[award].parents[1] == creation, "the next one names it")
+
+    -- The same second, another author: the session still starts after the roster it is on.
+    local other = ns.Rosters.Create(guild, "Other", T0 + 9, OFFICER)
+    local session = ns.Sessions.Start(guild, other, here(P2), T0 + 9, P1, T0, true)
+    check(session ~= nil and guild.sessions[session] ~= nil, "a session started the second its roster was made")
+    -- A clock behind: written after what it saw, it is replayed after it.
+    ns.Ledger.AwardEP(guild, main, { P1 }, 5, "correction", T0 - 100, OTHER)
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 15), "an entry with an earlier time still comes after its parents")
+    local order = ns.Ledger.Order(guild)
+    check(guild.entries[order[#order]].time == T0 - 100, "it comes last")
+
+    -- Another client holding the same entries, received in another order: the same order, the same rosters.
+    local copy = ns.Store.NewGuild()
+    for i = #order, 1, -1 do receive(copy, guild.entries[order[i]]) end
+    local same = #ns.Ledger.Order(copy) == #order
+    for i, id in ipairs(ns.Ledger.Order(copy)) do same = same and id == order[i] end
+    check(same and copy.rosters[other] ~= nil and copy.sessions[session] ~= nil, "the same entries give the same order anywhere")
+    check(select(2, ns.Ledger.Receive(copy, guild.entries[award])) == false, "an entry held already is received once")
+    check(ns.Ledger.Receive(copy, { kind = "ep" }) == nil, "what isn't an entry is refused")
+
+    -- Written apart on both clients: a branch, then the next entry joins it.
+    local mine = ns.Ledger.AwardEP(guild, main, { P1 }, 1, "correction", T0 + 20, OFFICER)
+    local theirs = ns.Ledger.AwardEP(copy, main, { P1 }, 2, "correction", T0 + 10, OTHER)
+    receive(guild, copy.entries[theirs])
+    check(#ns.Ledger.Heads(guild) == 2, "two heads: a branch")
+    order = ns.Ledger.Order(guild)
+    check(order[#order] == mine and order[#order - 1] == theirs, "entries written apart, by time")
+    local join = ns.Ledger.AwardEP(guild, main, { P1 }, 3, "correction", T0 + 30, OFFICER)
+    check(#guild.entries[join].parents == 2 and #ns.Ledger.Heads(guild) == 1, "the next entry joins the branch")
+end
+
 -- Roster changes in the ledger -------------------------------------------------------------------
 
 do
@@ -779,13 +828,6 @@ do
     end
     local function state(guild)
         return dump({ guild.rosters, guild.rulesets, guild.permissions, guild.deletedRosters, guild.deletedRulesets })
-    end
-    ---An entry another player wrote, as sync will bring it: into the ledger, then to the state.
-    local function receive(guild, entry)
-        local id = ns.Ids.New(entry.author, entry.time)
-        guild.entries[id] = entry
-        ns.State.Added(guild, id, entry)
-        return id
     end
 
     local guild, main = fresh()

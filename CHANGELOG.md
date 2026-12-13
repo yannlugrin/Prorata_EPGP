@@ -24,6 +24,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - A date format setting: day, month or year first.
 - Without a roster, the Standings and Raid tabs have a *New roster* button, which opens the Rosters tab on the new roster.
 - An account key, made at the first login, to sign the ledger's entries once they are shared.
+- The ledger's entries make a chain: each is named by the hash of its content and names the entries before it, so every player holding the same entries replays them in the same order, and an entry written in the same second as the one it follows still comes after it. The data of earlier test builds is cleared at the first login with this version.
 - A session's start and end are ledger entries, and each player present gets an entry of their own: the session EP and the start bonus, or 0 with the reason (offline, other zone, rewarded today, held back). A player who comes online or into the zone, or whom the leader rewards, has their entry amended to the EP: the History tab shows the first greyed and the amend on top. Undoing one player's entry takes back only their EP. The sessions are rebuilt from the ledger; a session opened before this version is gone, its EP kept.
 - An undo can be undone, from the History tab: its entry counts again. In a chain of amends and undos, only the last step in effect and the last undo can be undone, like an editor's undo and redo.
 - When the group's lead passes, the new leader takes the open session over; only the group's leader writes its entries.

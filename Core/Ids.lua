@@ -1,7 +1,8 @@
 local _, ns = ...
 ---@cast ns Prorata.Namespace
 
----Identifiers for what officers create, unique without asking each other: rosters, sessions and ledger entries.
+---Identifiers for what officers create, unique without asking each other: rosters, rulesets and loot drops. A ledger
+---entry's ID is its hash (Canonical.Id), and a session's is its start's.
 ---@class Prorata.Ids
 local Ids = {}
 ns.Ids = Ids

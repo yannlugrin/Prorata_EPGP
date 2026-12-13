@@ -135,18 +135,16 @@ function Sessions.Players(guild, id)
     local reverted = ns.Ledger.RevertedSet(guild, roster)
     local amends = ns.Ledger.Amends(guild, roster, reverted)
     local skipped = ns.Ledger.Skipped(guild, roster)
+    -- In replay order.
     local ids, amendUndone = {}, {}
-    for entryId, entry in pairs(entries) do
+    for _, entryId in ipairs(ns.Ledger.Entries(guild, roster)) do
+        local entry = entries[entryId]
         if entry.session == id and ns.Ledger.CanAmend(entry) then
             ids[#ids + 1] = entryId
         elseif entry.kind == "amend" and reverted[entryId] then
             amendUndone[entry.target] = true
         end
     end
-    table.sort(ids, function(a, b)
-        if entries[a].time ~= entries[b].time then return entries[a].time < entries[b].time end
-        return a < b
-    end)
     for _, entryId in ipairs(ids) do
         local entry = entries[entryId]
         local guid = entry.players[1]
@@ -231,7 +229,7 @@ function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, c
     local id = ns.Ledger.Record(guild, { roster = roster, kind = "session", change = "start", sessionEP = sessionEP,
         startBonusEP = startBonusEP, onceADay = onceADay == true }, now, author)
     local session, skipped = guild.sessions[id], {}
-    -- Replayed before its roster's creation (another author's, the same second), until entries are ordered by parents.
+    -- Its roster's Apply refused it: a roster deleted meanwhile, or a creation not held.
     if not session then return nil, "roster" end
     for _, presence in ipairs(group) do
         local guid = presence.guid

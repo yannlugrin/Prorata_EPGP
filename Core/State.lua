@@ -3,9 +3,9 @@ local _, ns = ...
 
 ---What the ledger's changes make: the rosters with their settings and members, the rulesets with their prices, the
 ---permissions, the sessions. Nothing changes them but an entry: each module writes its changes as entries and applies
----them here, and the whole is rebuilt by replaying the entries by time, then ID, the last change winning. Every player
----who holds the same entries gets the same rosters, rulesets, permissions and sessions, whatever order the entries
----arrived in.
+---them here, and the whole is rebuilt by replaying the entries in the chain's order (Ledger.Order), the last change
+---winning. Every player who holds the same entries gets the same rosters, rulesets, permissions and sessions, whatever
+---order the entries arrived in.
 ---@class Prorata.State
 local State = {}
 ns.State = State
@@ -26,44 +26,30 @@ function State.IsChange(entry)
     return APPLY[entry.kind] ~= nil
 end
 
--- The last change applied to each guild's state, by time and ID; not saved: Rebuild sets it.
----@type table<Prorata.Guild, { time: number, id: string }>
-local last = setmetatable({}, { __mode = "k" })
-
----@return boolean
-local function before(timeA, idA, timeB, idB)
-    if timeA ~= timeB then return timeA < timeB end
-    return idA < idB
-end
-
 ---Rebuilds the guild's rosters, rulesets, permissions and sessions from its entries.
 ---@param guild Prorata.Guild
 function State.Rebuild(guild)
     guild.rosters, guild.rulesets, guild.permissions, guild.sessions = {}, {}, {}, {}
     guild.deletedRosters, guild.deletedRulesets = {}, {}
     ns.Rulesets.All(guild)
-    local entries, ids = guild.entries, {}
-    for id, entry in pairs(entries) do
-        if APPLY[entry.kind] and type(entry.time) == "number" then ids[#ids + 1] = id end
+    local entries = guild.entries
+    for _, id in ipairs(ns.Ledger.Order(guild)) do
+        local entry = entries[id]
+        if APPLY[entry.kind] and type(entry.time) == "number" then APPLY[entry.kind](guild, id, entry) end
     end
-    table.sort(ids, function(a, b) return before(entries[a].time, a, entries[b].time, b) end)
-    for _, id in ipairs(ids) do APPLY[entries[id].kind](guild, id, entries[id]) end
-    local newest = ids[#ids]
-    last[guild] = newest and { time = entries[newest].time, id = newest } or { time = -math.huge, id = "" }
 end
 
----An entry was added to the guild's ledger: a change after the last one applied is applied; one that takes its place
----before it rebuilds the whole.
+---An entry was added to the guild's ledger: a change that comes last in the replay is applied; one that takes its
+---place before others rebuilds the whole.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param entry Prorata.Entry
-function State.Added(guild, id, entry)
+---@param last boolean whether it comes last: written here, after every entry held
+function State.Added(guild, id, entry, last)
     local apply = APPLY[entry.kind]
     if not apply then return end
-    local applied = last[guild]
-    if applied and type(entry.time) == "number" and before(applied.time, applied.id, entry.time, id) then
+    if last then
         apply(guild, id, entry)
-        last[guild] = { time = entry.time, id = id }
     else
         State.Rebuild(guild)
     end

@@ -6,6 +6,11 @@ local _, ns = ...
 ---fixed by reverting its entry, or by amending a one-player entry; the standings are replayed from the entries
 ---(Standings), and the rosters, rulesets, permissions and sessions too (State). A change to those changes no standing,
 ---and can't be reverted: another change undoes it.
+---
+---The entries make one chain per guild: each names its parents, the newest entries its author held when writing it,
+---and its ID is the hash of its content, parents included (Canonical.Id). Two authors writing apart make a branch; the
+---next entry naming both joins them. The replay follows the chain: an entry after its parents, and entries that don't
+---descend from each other by time, then ID (Ledger.Order).
 ---@class Prorata.Ledger
 local Ledger = {}
 ns.Ledger = Ledger
@@ -23,6 +28,7 @@ ns.Ledger = Ledger
 ---@field kind Prorata.EntryKind
 ---@field time number seconds, from time(): when it was written
 ---@field author string the GUID of the character that wrote it
+---@field parents string[]? the IDs of the newest entries its author held when writing it, sorted; none for the first
 ---@field reason Prorata.EntryReason? why: "session" (a player's part in a session), "bonus" (present at a session's start, in a separate entry of earlier test builds), "starting" (the roster's starting EP), "loot", "correction", "decay"
 ---@field players string[]? the GUIDs it applies to; a decay without players applies to everyone in the roster's ledger
 ---@field amount number? EP or GP; negative to take some away. A player's session entry: the session EP, 0 when skipped
@@ -57,19 +63,171 @@ local function isNumber(value)
     return type(value) == "number" and value == value and value ~= math.huge and value ~= -math.huge
 end
 
----Writes an entry.
+-- Order ------------------------------------------------------------------------------------------
+
+-- Each guild's replay order and heads, made when first needed and kept up to date by what this client writes; not
+-- saved.
+---@type table<Prorata.Guild, { entries: table, order: string[], heads: table<string, true> }>
+local orders = setmetatable({}, { __mode = "k" })
+
+---Whether entry a, with ID a, is replayed before entry b among entries that don't descend from each other: by time,
+---then ID.
+---@return boolean
+local function earlier(entries, a, b)
+    local ta, tb = tonumber(entries[a].time) or 0, tonumber(entries[b].time) or 0
+    if ta ~= tb then return ta < tb end
+    return a < b
+end
+
+---The guild's replay order and heads: Kahn's topological sort, the earliest ready entry first (a binary heap).
 ---@param guild Prorata.Guild
----@param entry table a Prorata.Entry without its time and author
+---@return { entries: table, order: string[], heads: table<string, true> }
+local function build(guild)
+    local entries = guild.entries
+    local waiting, children, heads = {}, {}, {}
+    for id in pairs(entries) do heads[id] = true end
+    for id, entry in pairs(entries) do
+        local n = 0
+        if type(entry.parents) == "table" then
+            for _, parent in ipairs(entry.parents) do
+                if entries[parent] and parent ~= id then
+                    n = n + 1
+                    local list = children[parent] or {}
+                    list[#list + 1] = id
+                    children[parent] = list
+                    heads[parent] = nil
+                end
+            end
+        end
+        waiting[id] = n
+    end
+
+    local heap = {}
+    local function push(id)
+        heap[#heap + 1] = id
+        local i = #heap
+        while i > 1 do
+            local up = math.floor(i / 2)
+            if not earlier(entries, heap[i], heap[up]) then break end
+            heap[i], heap[up] = heap[up], heap[i]
+            i = up
+        end
+    end
+    local function pop()
+        local top, n = heap[1], #heap
+        heap[1] = heap[n]
+        heap[n] = nil
+        n = n - 1
+        local i = 1
+        while true do
+            local left, right, least = 2 * i, 2 * i + 1, i
+            if left <= n and earlier(entries, heap[left], heap[least]) then least = left end
+            if right <= n and earlier(entries, heap[right], heap[least]) then least = right end
+            if least == i then break end
+            heap[i], heap[least] = heap[least], heap[i]
+            i = least
+        end
+        return top
+    end
+
+    for id, n in pairs(waiting) do
+        if n == 0 then push(id) end
+    end
+    local order, placed = {}, {}
+    while heap[1] do
+        local id = pop()
+        order[#order + 1] = id
+        placed[id] = true
+        for _, child in ipairs(children[id] or {}) do
+            waiting[child] = waiting[child] - 1
+            if waiting[child] == 0 then push(child) end
+        end
+    end
+    -- A loop can't come from hashes: only from forged IDs. What it holds goes last, by time.
+    do
+        local rest = {}
+        for id in pairs(entries) do
+            if not placed[id] then rest[#rest + 1] = id end
+        end
+        table.sort(rest, function(a, b) return earlier(entries, a, b) end)
+        for _, id in ipairs(rest) do order[#order + 1] = id end
+    end
+    local made = { entries = entries, order = order, heads = heads }
+    orders[guild] = made
+    return made
+end
+
+---@param guild Prorata.Guild
+---@return { entries: table, order: string[], heads: table<string, true> }
+local function current(guild)
+    local made = orders[guild]
+    if made and made.entries == guild.entries then return made end
+    return build(guild)
+end
+
+---The guild's entry IDs in the order they are replayed: an entry after its parents; entries that don't descend from
+---each other, written apart, by time, then ID. Every client holding the same entries gets the same order. Don't
+---change the list.
+---@param guild Prorata.Guild
+---@return string[]
+function Ledger.Order(guild)
+    return current(guild).order
+end
+
+---The guild's heads, sorted: the entries no other names as a parent. A new entry names them as its parents.
+---@param guild Prorata.Guild
+---@return string[]
+function Ledger.Heads(guild)
+    local heads = {}
+    for id in pairs(current(guild).heads) do heads[#heads + 1] = id end
+    table.sort(heads)
+    return heads
+end
+
+---Forgets the guild's replay order: call after changing its entries other than through the Ledger.
+---@param guild Prorata.Guild
+function Ledger.Forget(guild)
+    orders[guild] = nil
+end
+
+---Writes an entry: its parents are the guild's heads, its ID the hash of its content. It descends from every entry
+---held, so it comes last in the replay.
+---@param guild Prorata.Guild
+---@param entry table a Prorata.Entry without its time, author and parents
 ---@param now number
 ---@param author string
 ---@return string id
 local function add(guild, entry, now, author)
+    local made = current(guild)
+    local parents = Ledger.Heads(guild)
     entry.time = now
     entry.author = author
-    local id = ns.Ids.New(author, now)
+    if parents[1] then entry.parents = parents end
+    local id = ns.Canonical.Id(entry)
+    -- The same content with the same parents is the same entry: already written.
+    if guild.entries[id] then return id end
     guild.entries[id] = entry
-    ns.State.Added(guild, id, entry)
+    made.order[#made.order + 1] = id
+    made.heads = { [id] = true }
+    ns.State.Added(guild, id, entry, true)
     return id
+end
+
+---Adds an entry another client wrote, as sync brings it: its ID is the hash of its content. It takes its place in the
+---replay by its parents and time.
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry
+---@return string? id nil for an entry that isn't one
+---@return boolean? new false when it was held already
+function Ledger.Receive(guild, entry)
+    if type(entry) ~= "table" or not isNumber(entry.time) or type(entry.author) ~= "string" then return nil end
+    local ok, id = pcall(ns.Canonical.Id, entry)
+    if not ok then return nil end
+    if guild.entries[id] then return id, false end
+    guild.entries[id] = entry
+    Ledger.Forget(guild)
+    ns.State.Added(guild, id, entry, false)
+    return id, true
 end
 
 ---Writes a change to a ruleset, a permission or a session (Rulesets, Permissions, Sessions).
@@ -217,14 +375,12 @@ end
 function Ledger.Amends(guild, roster, reverted)
     reverted = reverted or Ledger.RevertedSet(guild, roster)
     local amends, ids = {}, {}
-    for id, entry in pairs(guild.entries) do
-        if entry.kind == "amend" and entry.roster == roster and not reverted[id] then
-            local other = ids[entry.target]
-            local o = other and guild.entries[other]
-            if not o or o.time < entry.time or (o.time == entry.time and other < id) then
-                ids[entry.target] = id
-                amends[entry.target] = entry
-            end
+    -- In replay order: the last one written over the others.
+    for _, id in ipairs(Ledger.Entries(guild, roster)) do
+        local entry = guild.entries[id]
+        if entry.kind == "amend" and not reverted[id] then
+            ids[entry.target] = id
+            amends[entry.target] = entry
         end
     end
     return amends, ids
@@ -513,22 +669,15 @@ function Ledger.Revert(guild, id, now, author)
     return add(guild, { roster = target.roster, kind = "revert", target = id, session = target.session }, now, author)
 end
 
----The roster's entry IDs in the order they are replayed: by time, then by ID. An entry written offline and received
----later still takes its place by time.
+---The roster's entry IDs in the order they are replayed (Ledger.Order).
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@return string[]
 function Ledger.Entries(guild, roster)
-    local ids = {}
-    for id, entry in pairs(guild.entries) do
-        if entry.roster == roster then ids[#ids + 1] = id end
+    local ids, entries = {}, guild.entries
+    for _, id in ipairs(Ledger.Order(guild)) do
+        if entries[id].roster == roster then ids[#ids + 1] = id end
     end
-    local entries = guild.entries
-    table.sort(ids, function(a, b)
-        local ta, tb = entries[a].time, entries[b].time
-        if ta ~= tb then return ta < tb end
-        return a < b
-    end)
     return ids
 end
 
@@ -586,12 +735,9 @@ end
 ---@return number? time
 ---@return string? author GUID
 function Ledger.LastDecay(guild, roster)
-    local reverted, last = Ledger.RevertedSet(guild, roster), nil
-    for id, entry in pairs(guild.entries) do
-        if entry.roster == roster and entry.kind == "decay" and not entry.players and not reverted[id]
-            and (not last or entry.time > last.time) then
-            last = entry
-        end
+    local reverted, ids = Ledger.RevertedSet(guild, roster), Ledger.Entries(guild, roster)
+    for i = #ids, 1, -1 do
+        local entry = guild.entries[ids[i]]
+        if entry.kind == "decay" and not entry.players and not reverted[ids[i]] then return entry.time, entry.author end
     end
-    if last then return last.time, last.author end
 end
