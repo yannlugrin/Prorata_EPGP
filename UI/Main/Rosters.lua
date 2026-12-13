@@ -163,8 +163,8 @@ end
 
 local HALF = (ROSTERS_WIDTH - 4) / 2
 
-panel.NewButton = addButton(L["New"], ROSTERS_LEFT, LINE_2)
-panel.NewButton:SetScript("OnClick", function()
+---Asks for a name and creates the roster, then chooses it and shows it in the Rosters tab, where its settings are.
+function Main.NewRoster()
     Dialogs.AskName(L["The new roster's name:"], nil, L["Create"], function(name)
         if not Current.Can("rosters") then return end
         local id, err = Rosters.Create(Current.Guild(), name, Current.Now(), Current.Player())
@@ -173,9 +173,13 @@ panel.NewButton:SetScript("OnClick", function()
             return
         end
         Current.SetRoster(id)
+        Main.SelectTab(panel)
         ns.Changed()
     end)
-end)
+end
+
+panel.NewButton = addButton(L["New"], ROSTERS_LEFT, LINE_2)
+panel.NewButton:SetScript("OnClick", Main.NewRoster)
 
 panel.RenameButton = addButton(L["Rename"], ROSTERS_LEFT + HALF + 4, LINE_2)
 panel.RenameButton:SetScript("OnClick", function()

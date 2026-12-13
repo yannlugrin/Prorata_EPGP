@@ -25,7 +25,7 @@ Manual tests in the WoW: Forever client, for what can't be checked offline: the 
 ## Main window: Standings
 
 - `/prorata` opens the window, `/prorata` again or Escape closes it; it moves by its title bar and comes in front of the game's windows when clicked.
-- Without a roster: "No roster yet" and how to create one. With rosters but none chosen: "No roster chosen"; the dropdown lists the active rosters and choosing one shows it.
+- Without a roster: "No roster yet", "Create one with the button below." and a *New roster* button; it asks for the name, then the Rosters tab opens on the new roster, chosen. Without *Manage the rosters*: no button, "An officer creates the rosters in the Rosters tab.". With rosters but none chosen: "No roster chosen"; the dropdown lists the active rosters and choosing one shows it.
 - The list: rank, class icon, name in its class colour, EP, GP, priority; your own row has the gold bar. Hovering a row shows the exact values.
 - Clicking Name, EP, GP or Priority sorts by it (names A to Z, numbers from the highest first), again reverses it; the arrow shows which. The rank stays the priority's.
 - A guest in an open session shows "guest"; a player below the minimum EP shows it and keeps their rank. *Show players who aren't members*, right of the roster dropdown (hidden without a roster), adds the others of the ledger, marked "not a member"; the footer counts members and guests.
@@ -89,7 +89,7 @@ Restart the client first: the tab is a new file. In a guild, with *Manage the ro
 
 Alone, the group is you; with a friend, try the greyed players too.
 
-- Without a roster: "No roster yet" and how to create one.
+- Without an active roster: "No roster yet" with the *New roster* button, as in the Standings tab; the Rosters tab opens on the new roster.
 - No session open: the leader has a *Roster* dropdown with the active rosters, set to the roster chosen in the Standings tab. Picking another one changes the amounts below but not the Standings tab. A member who isn't the leader sees the roster as text, and the session EP and the start bonus as a line of text, with no fields and no *Session EP once a day* checkbox.
 - The group is listed with its state (short tags on one line: "Guest" for a player who isn't a member, nothing for a member) and the EP at start (session EP + start bonus), white. No row is greyed, only amounts.
 - *Session EP* and *Start bonus* (leader only) show the roster's settings. Typing changes every amount at once; only digits, at most 4 for the session EP (9999) and 3 for the bonus (999); emptied, it counts as 0. Picking another roster, or starting the session, brings back the roster's settings.

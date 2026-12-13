@@ -252,6 +252,10 @@ panel.NoRoster.Text:SetWidth(EMPTY_TEXT_WIDTH)
 panel.NoRoster.Heading = panel.NoRoster:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 panel.NoRoster.Heading:SetPoint("BOTTOM", panel.NoRoster.Text, "TOP", 0, 12)
 
+panel.NoRoster.NewButton = Lists.CreateButton(panel.NoRoster, L["New roster"])
+panel.NoRoster.NewButton:SetPoint("TOP", panel.NoRoster.Text, "BOTTOM", 0, -16)
+panel.NoRoster.NewButton:SetScript("OnClick", function() Main.NewRoster() end)
+
 -- Sorting ----------------------------------------------------------------------------------------
 
 -- Names from A to Z first, numbers from the highest.
@@ -292,12 +296,14 @@ function panel:Refresh()
         region:SetShown(roster ~= nil)
     end
     if not roster then
+        local canCreate = Lists.SetAllowed(self.NoRoster.NewButton, "rosters", nil, not hasRosters)
         if hasRosters then
             self.NoRoster.Heading:SetText(L["No roster chosen"])
             self.NoRoster.Text:SetText(L["Choose a roster above to see its standings."])
         else
             self.NoRoster.Heading:SetText(L["No roster yet"])
-            self.NoRoster.Text:SetText(L["Create one with /prorata roster create <name>."])
+            self.NoRoster.Text:SetText(canCreate and L["Create one with the button below."]
+                or L["An officer creates the rosters in the Rosters tab."])
         end
         return
     end

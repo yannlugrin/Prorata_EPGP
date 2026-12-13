@@ -462,6 +462,10 @@ panel.Empty.Text:SetWidth(EMPTY_TEXT_WIDTH)
 panel.Empty.Heading = panel.Empty:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
 panel.Empty.Heading:SetPoint("BOTTOM", panel.Empty.Text, "TOP", 0, 12)
 
+panel.Empty.NewButton = Lists.CreateButton(panel.Empty, L["New roster"])
+panel.Empty.NewButton:SetPoint("TOP", panel.Empty.Text, "BOTTOM", 0, -16)
+panel.Empty.NewButton:SetScript("OnClick", function() Main.NewRoster() end)
+
 -- Refresh ----------------------------------------------------------------------------------------
 
 ---@param guild Prorata.Guild
@@ -572,8 +576,10 @@ function panel:Refresh()
     shownSession = nil
 
     if not roster then
+        local canCreate = Lists.SetAllowed(self.Empty.NewButton, "rosters")
         self.Empty.Heading:SetText(L["No roster yet"])
-        self.Empty.Text:SetText(L["Create one with /prorata roster create <name>."])
+        self.Empty.Text:SetText(canCreate and L["Create one with the button below."]
+            or L["An officer creates the rosters in the Rosters tab."])
     elseif session then
         showSession(guild, session)
     else

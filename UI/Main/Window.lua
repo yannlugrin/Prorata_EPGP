@@ -4,6 +4,7 @@ local addonName, ns = ...
 ---The main window and its tabs.
 ---@class Prorata.Main
 ---@field Window Frame
+---@field NewRoster fun() defined by the Rosters tab
 local Main = {}
 ns.Main = Main
 
