@@ -49,6 +49,8 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 ### Changed
 
 - One chosen roster for every tab and the commands: the Raid tab's, before a session, is no longer apart; once started, the session keeps its roster whatever the other tabs show. At login, the first roster you are a member of is chosen (the first one if you are in none, until a sync brings yours); a reload keeps the one you chose.
+- *My default roster*, in the Rosters tab: the roster chosen at login for this character, instead of the first you are a member of.
+- The rosters you are a member of have a thin gold bar on their left, in the Rosters tab and the roster dropdowns.
 
 ## [0.1.0-beta.1] - 2026-12-11
 

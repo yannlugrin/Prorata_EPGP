@@ -59,6 +59,22 @@ function Lists.CreateRowMark(row)
     return mark
 end
 
+-- The row mark in a line of text: a thin gold bar, 2 pixels by 12 (a height of 0 would make the width a ratio of the
+-- text's height), drawn in the gap before it.
+local TEXT_MARK = ("|TInterface\\Buttons\\WHITE8X8:12:2:-3:0:8:8:0:8:0:8:%d:%d:%d|t"):format(
+    math.floor(NORMAL_FONT_COLOR.r * 255), math.floor(NORMAL_FONT_COLOR.g * 255), math.floor(NORMAL_FONT_COLOR.b * 255))
+
+---A roster's name in a roster dropdown: "(archived)" after it when it is; the row mark before it when the player is a
+---member.
+---@param guild Prorata.Guild
+---@param id string
+---@return string
+function Lists.RosterName(guild, id)
+    local roster = guild.rosters[id]
+    local name = roster.archived and ns.L["%s (archived)"]:format(roster.name) or roster.name
+    return ns.Rosters.IsMember(guild, id, ns.Current.Player()) and TEXT_MARK .. name or name
+end
+
 ---Lights a row up while the mouse is over it, as the game's lists do: a button row by its highlight texture; another
 ---row by hand, which stays lit over its own buttons.
 ---@param row Frame
@@ -154,8 +170,8 @@ function Lists.CreateRosterDropdown(panel, chosen, choose)
         for _, id in ipairs(ns.Rosters.List(guild, true)) do
             local roster = guild.rosters[id]
             if not roster.archived or id == current then
-                local text = roster.archived and L["%s (archived)"]:format(roster.name) or roster.name
-                root:CreateRadio(text, function() return chosen() == id end, function() choose(id) end)
+                root:CreateRadio(Lists.RosterName(guild, id), function() return chosen() == id end,
+                    function() choose(id) end)
             end
         end
     end)

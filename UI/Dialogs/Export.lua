@@ -68,9 +68,7 @@ dialog.Rosters:SetupMenu(function(_, root)
         dialog:Refresh()
     end)
     for _, id in ipairs(rosters(guild)) do
-        local roster = guild.rosters[id]
-        local text = roster.archived and L["%s (archived)"]:format(roster.name) or roster.name
-        root:CreateRadio(text, function() return state.roster == id end, function()
+        root:CreateRadio(ns.Lists.RosterName(guild, id), function() return state.roster == id end, function()
             state.roster = id
             dialog:Refresh()
         end)

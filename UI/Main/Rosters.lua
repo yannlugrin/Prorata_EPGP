@@ -109,6 +109,7 @@ addTitle(L["Rosters"], Lists.TOP_BAR_LEFT)
 
 ---@class Prorata.RosterRow: Button
 ---@field Selected Texture
+---@field Mine Texture the player is a member
 ---@field Name FontString
 ---@field Count FontString
 ---@field GetElementData fun(self): Prorata.RosterEntry
@@ -119,6 +120,7 @@ local function initRosterRow(row, entry)
     if not row.Name then
         row.Selected = Lists.CreateRowHighlight(row)
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
+        row.Mine = Lists.CreateRowMark(row)
         row.Count = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         row.Count:SetPoint("RIGHT", -4, 0)
         row.Name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -132,6 +134,7 @@ local function initRosterRow(row, entry)
         end)
     end
     row.Selected:SetShown(entry.chosen)
+    row.Mine:SetShown(Rosters.IsMember(Current.Guild(), entry.id, Current.Player()))
     local archived = entry.roster.archived
     row.Name:SetText(archived and L["%s (archived)"]:format(entry.roster.name) or entry.roster.name)
     row.Name:SetFontObject(archived and "GameFontDisable" or "GameFontHighlight")
@@ -565,6 +568,23 @@ panel.RevertButton:SetScript("OnClick", function()
     panel:Refresh()
 end)
 
+-- The player's own choice, under the settings: the roster chosen at login.
+panel.Favorite = Dialogs.CreateCheckbox(panel, L["My default roster"], panel, "BOTTOMLEFT", SETTINGS_LEFT, LINE_1)
+panel.Favorite:SetScript("OnClick", function(self)
+    local id = chosen()
+    if not id then return end
+    Current.SetFavoriteRoster(self:GetChecked() and id or nil)
+    panel:Refresh()
+end)
+panel.Favorite:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L["My default roster"], 1, 1, 1, 1, true)
+    GameTooltip:AddLine(L["Chosen when you log in, instead of the first roster you are a member of. For this character only."],
+        NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
+    GameTooltip:Show()
+end)
+panel.Favorite:SetScript("OnLeave", GameTooltip_Hide)
+
 -- Refresh ----------------------------------------------------------------------------------------
 
 ---A number as a field shows it: 100, 12.5.
@@ -646,6 +666,9 @@ local function refreshSettings(guild, id, roster)
     panel.Ruleset:SetShown(several)
     panel.Ruleset:SetEnabled(canEdit)
     panel.Ruleset:GenerateMenu()
+    -- Not on an archived roster: it is never chosen at login.
+    panel.Favorite:SetShown(roster ~= nil and not roster.archived)
+    panel.Favorite:SetChecked(id ~= nil and Current.FavoriteRoster() == id)
     Lists.SetAllowed(panel.SaveButton, "rosters", hasPending(), roster ~= nil and not roster.archived)
     Lists.SetAllowed(panel.RevertButton, "rosters", hasPending(), roster ~= nil and not roster.archived)
 end

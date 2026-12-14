@@ -8,7 +8,10 @@ ns.Store = Store
 ---Account-wide saved data (ProrataDB.global).
 ---@class Prorata.Data
 ---@field guilds table<string, Prorata.Guild> each guild's data, by guild key: "club:<guild club ID>", "none" outside a guild
----@field chosenRosters table<string, string> the roster chosen for the commands, by guild key
+---@field chosenRosters table<string, string> the roster chosen for the tabs and the commands, by guild key; forgotten at
+---login
+---@field favoriteRosters table<string, string> by character GUID: the roster chosen at login, in place of the first
+---they are a member of
 ---@field key { seed: string, public: string }? the account's key pair, in hexadecimal, made at the first login (Keys)
 ---@field seenKeys table<string, table<string, true>>? by character GUID: the other keys than this account's seen
 ---signing entries under their name, told once (Alerts)
@@ -51,6 +54,7 @@ Store.DEFAULTS = {
     global = {
         guilds = {},
         chosenRosters = {},
+        favoriteRosters = {},
     },
     profile = {
         launcher = { hide = false, showInCompartment = true },
@@ -125,7 +129,7 @@ function Store.Init()
     ns.data = db.global
     ns.settings = db.profile
     if ns.data.version ~= Store.DATA_VERSION then
-        ns.data.guilds, ns.data.chosenRosters = {}, {}
+        ns.data.guilds, ns.data.chosenRosters, ns.data.favoriteRosters = {}, {}, {}
         ns.data.version = Store.DATA_VERSION
     end
     for _, guild in pairs(ns.data.guilds) do ns.State.Rebuild(guild) end

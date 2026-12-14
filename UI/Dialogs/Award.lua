@@ -89,7 +89,7 @@ dialog.Roster:SetupMenu(function(_, root)
     if not ns.data then return end
     local guild = Current.Guild()
     for _, id in ipairs(ns.Rosters.List(guild)) do
-        root:CreateRadio(guild.rosters[id].name, function() return state.roster == id end, function()
+        root:CreateRadio(Lists.RosterName(guild, id), function() return state.roster == id end, function()
             state.roster, state.edited = id, false
             dialog:Refresh()
         end)

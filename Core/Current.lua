@@ -116,14 +116,14 @@ function Current.Guild()
 end
 
 ---The roster chosen in the guild played, the same in every tab and for the commands: the one picked, while it exists;
----else the first the player is a member of, kept as picked; else the first, until they are a member of one (after a
----first sync, for instance).
+---else their favorite, or the first they are a member of, kept as picked; else the first, until they are a member of
+---one (after a first sync, for instance).
 ---@return string? id
 function Current.Roster()
     local key, guild = Current.GuildKey(), Current.Guild()
     local id = ns.data.chosenRosters[key]
     if id and guild.rosters[id] then return id end
-    local default, theirs = ns.Rosters.Default(guild, Current.Player())
+    local default, theirs = ns.Rosters.Default(guild, Current.Player(), Current.FavoriteRoster())
     if theirs then ns.data.chosenRosters[key] = default end
     return default
 end
@@ -131,6 +131,18 @@ end
 ---@param id string?
 function Current.SetRoster(id)
     ns.data.chosenRosters[Current.GuildKey()] = id
+end
+
+---The player's favorite roster, chosen at login (this character's), if it still exists.
+---@return string? id
+function Current.FavoriteRoster()
+    local id = ns.data.favoriteRosters[Current.Player()]
+    if id and Current.Guild().rosters[id] then return id end
+end
+
+---@param id string?
+function Current.SetFavoriteRoster(id)
+    ns.data.favoriteRosters[Current.Player()] = id
 end
 
 ---At login, not after a reload: the rosters picked are forgotten, each guild's default comes back.
