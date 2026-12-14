@@ -10,6 +10,8 @@ ns.Store = Store
 ---@field guilds table<string, Prorata.Guild> each guild's data, by guild key: "club:<guild club ID>", "none" outside a guild
 ---@field chosenRosters table<string, string> the roster chosen for the commands, by guild key
 ---@field key { seed: string, public: string }? the account's key pair, in hexadecimal, made at the first login (Keys)
+---@field seenKeys table<string, table<string, true>>? by character GUID: the other keys than this account's seen
+---signing entries under their name, told once (Alerts)
 ---@field version integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset
 
 ---One guild's data. The ledger is what its members share; the rosters, rulesets, permissions and sessions are made

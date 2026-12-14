@@ -19,6 +19,7 @@ local addonName, ns = ...
 ---@field Checking Prorata.Checking
 ---@field Registry Prorata.Registry
 ---@field Endorsing Prorata.Endorsing
+---@field Alerts Prorata.Alerts
 ---@field Versions Prorata.Versions
 ---@field Live Prorata.Live
 ---@field Sync Prorata.Sync
@@ -104,6 +105,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Checking.Start()
         ns.Live.Start()
         ns.Endorsing.Start()
+        ns.Alerts.Start()
         ns.Launcher.Register()
         -- Players coming online or into the zone don't always change the group: look every few seconds.
         C_Timer.NewTicker(10, ns.Current.CheckSessions)

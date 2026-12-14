@@ -59,6 +59,12 @@ local USES = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-hand"] }
 
 local DECAYS = { ep = L["EP decay"], gp = L["GP decay"] }
 
+-- In front of an entry not confirmed (Registry.Status): an icon, the tooltip saying why.
+local STATUS_ICONS = {
+    unconfirmed = "|TInterface\\RaidFrame\\ReadyCheck-Waiting:12:12|t ",
+    conflict = "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t ",
+}
+
 -- The kinds to show, in the filter's order; each says whether an entry is of it.
 local KINDS = {
     { key = "ep", label = L["EP"], test = function(e) return e.kind == "ep" or e.kind == "amend" end },
@@ -359,6 +365,14 @@ local function showTooltip(row)
         GameTooltip:AddLine(L["Already counted for %s by an earlier entry."]:format(ns.Commands.Names(guild, line.counted)),
             GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b, true)
     end
+    local status = ns.Registry.Status(guild, entry)
+    if status == "unconfirmed" then
+        GameTooltip:AddLine(L["Not confirmed yet: its author's key isn't registered in the guild yet."],
+            GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b, true)
+    elseif status == "conflict" then
+        GameTooltip:AddLine(L["Conflict: signed with a key not registered for %s, while another of their keys is. An officer should check it."]
+            :format(ns.Characters.Name(guild, entry.author)), RED_FONT_COLOR.r, RED_FONT_COLOR.g, RED_FONT_COLOR.b, true)
+    end
     GameTooltip:Show()
 end
 
@@ -412,7 +426,7 @@ local function initRow(row, line)
     row.Related:SetShown(line.id ~= selected and related[line.id] == true)
     row.Undoable:SetShown(undoable[line.id] == true)
     row.Time:SetText(ns.Store.FormatDate(entry.time, "noYear", true))
-    row.Entry:SetText(what(guild, entry))
+    row.Entry:SetText((STATUS_ICONS[ns.Registry.Status(guild, entry)] or "") .. what(guild, entry))
 
     local players = playersOf(guild, entry)
     local text = ""

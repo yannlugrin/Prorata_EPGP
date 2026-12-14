@@ -985,6 +985,36 @@ do
     Registry.Write(g, "club:1", { plain }, 5, T0 + 14, P4)
     Registry.Write(g, "club:1", { plain }, 5, T0 + 15, P4)
     check(next(Registry.Plan(g, P4, owner.public, held, 5)) == nil, "nor after two key entries, even not full")
+
+    -- An entry's standing, from the ledger alone.
+    local roster = next(g.rosters)
+    as(owner)
+    local mine = ns.Ledger.AwardEP(g, roster, { P2 }, 1, "correction", T0 + 20, P1)
+    check(Registry.Status(g, g.entries[mine]) == "confirmed", "signed with its author's registered key: confirmed")
+    local fresh2 = ns.Ledger.AwardEP(g, roster, { P2 }, 1, "correction", T0 + 21, P2)
+    check(Registry.Status(g, g.entries[fresh2]) == "unconfirmed", "its author with no key registered: not confirmed yet")
+    check(Registry.Status(g, g.entries[done.full]) == "confirmed", "a key entry: confirmed")
+    as(witness)
+    local odd = ns.Ledger.AwardEP(g, roster, { P2 }, 100, "correction", T0 + 22, P1)
+    check(Registry.Status(g, g.entries[odd]) == "conflict", "another key than its author's registered one: a conflict")
+    check(Registry.Conflicts(g)[P1][witness.public] == 1 and Registry.Conflicts(g)[P2] == nil,
+        "conflicts counted by author and key; not confirmed yet isn't one")
+    check(Registry.OtherKeys(g, P1, owner.public)[witness.public] == 1 and next(Registry.OtherKeys(g, P2, owner.public)) == nil,
+        "the author's own client finds the entries under their name signed with another key")
+    as(officer)
+    local undo = ns.Ledger.Revert(g, odd, T0 + 23, OFFICER)
+    check(undo and Registry.Conflicts(g)[P1] == nil and Registry.Status(g, g.entries[odd]) == "conflict",
+        "undone, a conflict is no longer counted, and still shows")
+    as(witness)
+    local second = ns.Ledger.AwardEP(g, roster, { P2 }, 2, "correction", T0 + 24, P1)
+    Registry.Write(g, "club:1", nil, 5, T0 + 25, P1)
+    check(Registry.Status(g, g.entries[second]) == "confirmed" and Registry.Status(g, g.entries[odd]) == "confirmed",
+        "a key entry for the other key confirms everything signed with it, earlier entries included")
+    check(Registry.Vouched(g, P1, owner.public) and Registry.Vouched(g, OFFICER, officer.public)
+        and not Registry.Vouched(g, P1, witness.public) and not Registry.Vouched(g, P2, owner.public),
+        "the ledger vouches for an endorsed key and the root; not for a key entry nobody endorsed, nor no key entry")
+    check(next(Registry.OtherKeys(g, P1, witness.public)) == nil and Registry.OtherKeys(g, P1, owner.public)[witness.public] == 3,
+        "the owner's client is told of a key the ledger doesn't vouch for, never of one it does")
     ns.data = nil
 end
 

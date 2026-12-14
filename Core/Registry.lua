@@ -290,3 +290,81 @@ function Registry.Plan(guild, character, key, held, rank)
     end
     return { ask = "officer", anyone = needed and not officer }
 end
+
+-- Standing ---------------------------------------------------------------------------------------
+
+---@alias Prorata.EntryStatus "confirmed"|"unconfirmed"|"conflict"
+
+---An entry's standing, from the ledger alone: confirmed when its key is registered for its author; not confirmed yet
+---while its author has no key registered; a conflict when it is signed with a key not registered for its author while
+---another is. A key entry registers its own key: always confirmed.
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry
+---@return Prorata.EntryStatus
+function Registry.Status(guild, entry)
+    local keys = guild.keys and guild.keys[entry.author]
+    if keys and type(entry.pubkey) == "string" and keys[entry.pubkey] then return "confirmed" end
+    if keys and next(keys) then return "conflict" end
+    return "unconfirmed"
+end
+
+---The guild's entries in conflict and not undone: how many, by author then key.
+---@param guild Prorata.Guild
+---@return table<string, table<string, integer>>
+function Registry.Conflicts(guild)
+    local reverted, found = {}, {}
+    for id, entry in pairs(guild.entries) do
+        if Registry.Status(guild, entry) == "conflict" then
+            local roster = entry.roster
+            if roster and not reverted[roster] then reverted[roster] = ns.Ledger.RevertedSet(guild, roster) end
+            if not (roster and reverted[roster][id]) then
+                local byKey = found[entry.author] or {}
+                found[entry.author] = byKey
+                local key = tostring(entry.pubkey)
+                byKey[key] = (byKey[key] or 0) + 1
+            end
+        end
+    end
+    return found
+end
+
+---Whether the ledger vouches for a character's key: the root, or registered by a key entry other players endorsed.
+---@param guild Prorata.Guild
+---@param character string
+---@param key string
+---@return boolean
+function Registry.Vouched(guild, character, key)
+    local record = Registry.Record(guild, character, key)
+    if not record then return false end
+    if record.root then return true end
+    for _, id in ipairs(record.entries) do
+        local entry = guild.entries[id]
+        if entry and type(entry.endorsements) == "table" and Registry.Endorsers(entry.endorsements, character) > 0 then
+            return true
+        end
+    end
+    return false
+end
+
+---The entries under a character's name signed with another key than the one given that the ledger doesn't vouch for
+---(Registry.Vouched), key entries included: how many, by key. The character's own client tells them (Alerts): another
+---computer of theirs, or someone writing as them.
+---@param guild Prorata.Guild
+---@param character string
+---@param key string
+---@return table<string, integer>
+function Registry.OtherKeys(guild, character, key)
+    local found, vouched = {}, {}
+    for _, entry in pairs(guild.entries) do
+        local other = entry.pubkey
+        if entry.author == character and type(other) == "string" and other ~= key then
+            if vouched[other] == nil then vouched[other] = Registry.Vouched(guild, character, other) end
+        else
+            other = nil
+        end
+        if other and not vouched[other] then
+            found[entry.pubkey] = (found[entry.pubkey] or 0) + 1
+        end
+    end
+    return found
+end
