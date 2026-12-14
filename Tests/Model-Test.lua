@@ -676,11 +676,50 @@ do
     check(guild.sessions.stale == nil and guild.sessions[id].ended == T0 + 6 and guild.sessions[id].leader == P1
         and guild.sessions[second].leader == OFFICER, "the sessions are rebuilt from the ledger alone")
     check(count(ns.Sessions.Players(guild, id)) == 3, "with their players")
-    local startId
+    local endId
     for entryId, entry in pairs(guild.entries) do
-        if entry.kind == "session" and entry.change == "start" and entry.session == id then startId = entryId end
+        if entry.kind == "session" and entry.change == "end" and entry.session == id then endId = entryId end
     end
-    check(select(2, ns.Ledger.Revert(guild, startId, T0 + 7, OFFICER)) == "change", "a session's start can't be undone")
+    check(select(2, ns.Ledger.Revert(guild, endId, T0 + 7, OFFICER)) == "change", "a session's end can't be undone")
+end
+
+-- Undoing a whole session ------------------------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
+    local before = ns.Ledger.AwardEP(guild, main, { P1 }, 30, "correction", T0 + 1, OFFICER)
+    local id = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 2, P1, T0, true)
+    assert(id and before)
+    local award = ns.Ledger.Award(guild, main, P2, "[Sword]", "need", 50, T0 + 3, P1, { session = id })
+    local part
+    for entryId, entry in pairs(guild.entries) do
+        if entry.session == id and entry.players and entry.players[1] == P1 and entry.kind == "ep" then part = entryId end
+    end
+    local single = ns.Ledger.Revert(guild, part, T0 + 4, OFFICER)
+    local start = guild.sessions[id].start
+    check(guild.entries[start] and ns.Ledger.IsSessionStart(guild.entries[start]), "a session knows its start entry")
+    check(ns.Ledger.LastByAuthor(guild, main, P1) == award, "the leader's last entry to undo is never the start")
+
+    local undo = ns.Ledger.Revert(guild, start, T0 + 5, OFFICER)
+    local balances = ns.Standings.Balances(guild, main)
+    check(undo and near(balances[P1].ep, 30) and (balances[P2] == nil or (near(balances[P2].ep, 0)
+        and near(balances[P2].gp, 0))), "undoing its start takes back the whole session: its EP and its awards")
+    local reverted = ns.Ledger.RevertedSet(guild, main)
+    check(reverted[award] and not reverted[before] and not reverted[single], "what it named, nothing else, not its undos")
+    check(select(2, ns.Ledger.CanRevert(guild, award)) == "reverted", "its entries can't be undone one by one")
+    check(ns.Sessions.Open(guild, main)[1] == nil and ns.Sessions.RoleOf(guild, P1, main) == nil
+        and ns.Sessions.OpenBy(guild, P1) == nil, "an undone session is over: no role left in it")
+    local late = receive(guild, { roster = main, kind = "ep", reason = "session", session = id, players = { P3 },
+        amount = 100, unique = "session:" .. id, time = T0 + 6, author = P1, parents = {} })
+    check(ns.Ledger.RevertedSet(guild, main)[late] and ns.Standings.Balances(guild, main)[P3] == nil,
+        "an entry of it received later doesn't count either")
+
+    check(ns.Ledger.CanRevert(guild, undo), "the session's undo can be undone")
+    ns.Ledger.Revert(guild, undo, T0 + 7, OFFICER)
+    balances = ns.Standings.Balances(guild, main)
+    check(near(balances[P1].ep, 30) and near(balances[P2].ep, 120) and near(balances[P2].gp, 50)
+        and near(balances[P3].ep, 100), "redone, the session counts again, but the entry undone on its own")
+    check(ns.Sessions.Open(guild, main)[1] == id, "and it is open again")
 end
 
 -- Amends -----------------------------------------------------------------------------------------

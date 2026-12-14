@@ -10,7 +10,8 @@ ns.Versions = Versions
 -- carries its sender's public key. 3: key asks and endorsements, whispered. 4: endorsements vouching for the endorsed
 -- character's guild rank. 5: rank asks and endorsements, whispered. 6: an officer can witness; three keys. 7: no rank
 -- asks; endorsements vouch for the key alone. 8: sessions witnessed (witness asks and signatures, whispered).
-Versions.PROTOCOL = 8
+--- 9: a session's start undone undoes the whole session.
+Versions.PROTOCOL = 9
 
 ---@class Prorata.Version
 ---@field major integer

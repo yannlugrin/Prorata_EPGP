@@ -670,7 +670,31 @@ function Ledger.RevertedSet(guild, roster)
     for target in pairs(revertsOf) do
         if isReverted(target, 0) then reverted[target] = true end
     end
+    -- A session's start undone undoes the whole session: every entry that names it (its players' EP, their amends, its
+    -- awards and loot, its changes), not its undos, which keep undoing what they undid once the session is redone.
+    local undoneSessions
+    for target in pairs(reverted) do
+        local entry = guild.entries[target]
+        if entry and Ledger.IsSessionStart(entry) then
+            undoneSessions = undoneSessions or {}
+            undoneSessions[entry.session] = true
+        end
+    end
+    if undoneSessions then
+        for id, entry in pairs(guild.entries) do
+            if entry.roster == roster and entry.kind ~= "revert" and undoneSessions[entry.session] then
+                reverted[id] = true
+            end
+        end
+    end
     return reverted
+end
+
+---Whether an entry is a session's start: undoing it undoes the whole session.
+---@param entry Prorata.Entry
+---@return boolean
+function Ledger.IsSessionStart(entry)
+    return entry.kind == "session" and entry.change == "start" and type(entry.session) == "string"
 end
 
 ---What doesn't count in the roster's replay, by entry ID: true for a reverted entry; for an entry with a uniqueness
@@ -787,7 +811,7 @@ function Ledger.Chains(guild, roster, reverted, ids)
     return { root = root, top = top, redo = redo }
 end
 
----Whether the entry can be undone: not a change, not undone already, its roster active, and the step of its chain that
+---Whether the entry can be undone: not a change (but a session's start, which undoes the whole session), not undone already, its roster active, and the step of its chain that
 ---can be undone (Prorata.Chains): an entry no amend in effect replaces, its last amend in effect, or the undo a redo
 ---can give back.
 ---@param guild Prorata.Guild
@@ -799,7 +823,7 @@ end
 function Ledger.CanRevert(guild, id, reverted, chains)
     local target = guild.entries[id]
     if not target then return false, "missing" end
-    if ns.State.IsChange(target) then return false, "change" end
+    if ns.State.IsChange(target) and not Ledger.IsSessionStart(target) then return false, "change" end
     if guild.rosters[target.roster] and guild.rosters[target.roster].archived then return false, "archived" end
     reverted = reverted or Ledger.RevertedSet(guild, target.roster)
     if reverted[id] then return false, "reverted" end
@@ -815,7 +839,8 @@ function Ledger.CanRevert(guild, id, reverted, chains)
     return false, "superseded"
 end
 
----Reverts an entry: the standings are replayed without it. Reverting a revert gives its entry back. Only what is in
+---Reverts an entry: the standings are replayed without it; a session's start, without the whole session. Reverting a
+---revert gives its entry back. Only what is in
 ---effect can be reverted (Ledger.CanRevert): an amended entry's last amend first, then the entry; and an undo only
 ---as a redo, its chain's last.
 ---@param guild Prorata.Guild
@@ -843,7 +868,8 @@ function Ledger.Entries(guild, roster)
     return ids
 end
 
----The last entry the author wrote in the roster that can be undone (Ledger.CanRevert), not a revert.
+---The last entry the author wrote in the roster that can be undone (Ledger.CanRevert), not a revert, not a session's
+---start.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@param author string
@@ -854,7 +880,8 @@ function Ledger.LastByAuthor(guild, roster, author)
     local chains = Ledger.Chains(guild, roster, reverted, ids)
     for i = #ids, 1, -1 do
         local entry = guild.entries[ids[i]]
-        if entry.author == author and entry.kind ~= "revert" and Ledger.CanRevert(guild, ids[i], reverted, chains) then
+        if entry.author == author and entry.kind ~= "revert" and entry.kind ~= "session"
+            and Ledger.CanRevert(guild, ids[i], reverted, chains) then
             return ids[i]
         end
     end

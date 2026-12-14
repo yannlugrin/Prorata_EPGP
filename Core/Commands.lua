@@ -675,11 +675,54 @@ local function decay(rest)
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
----Reverts the last entry this player wrote in the chosen roster: with a guild rank that handles EP and GP, or in an
----open session they lead or are master looter of.
-local function undo()
+---The roster's last session that can be undone whole: its start entry's ID.
+---@param guild Prorata.Guild
+---@param roster string
+---@return string? id
+local function lastSession(guild, roster)
+    local ids = ns.Ledger.Entries(guild, roster)
+    local reverted = ns.Ledger.RevertedSet(guild, roster)
+    local chains = ns.Ledger.Chains(guild, roster, reverted, ids)
+    for i = #ids, 1, -1 do
+        local entry = guild.entries[ids[i]]
+        if ns.Ledger.IsSessionStart(entry) and ns.Ledger.CanRevert(guild, ids[i], reverted, chains) then return ids[i] end
+    end
+end
+
+---/prorata undo session [confirm]: shows, then undoes, the chosen roster's last session whole: its EP, amends, awards
+---and loot. A guild rank that handles EP and GP.
+---@param guild Prorata.Guild
+---@param roster string
+---@param confirmed boolean
+local function undoSession(guild, roster, confirmed)
+    local start = lastSession(guild, roster)
+    if not start then
+        ns.Print(L["No session to undo in this roster."])
+        return
+    end
+    local entry = guild.entries[start]
+    local text = ("%s, %s"):format(when(entry.time), describe(guild, entry))
+    if not confirmed then
+        ns.Print(L["Last session of %s: %s. Type /prorata undo session confirm to undo it whole: its EP, amends, awards and loot."]
+            :format(guild.rosters[roster].name, text))
+        return
+    end
+    if not permitted("epgp") then return end
+    ns.Ledger.Revert(guild, start, Current.Now(), Current.Player())
+    ns.Print(L["Undone: %s"]:format(text))
+end
+
+---/prorata undo: reverts the last entry this player wrote in the chosen roster, with a guild rank that handles EP and
+---GP, or in an open session they lead or are master looter of. /prorata undo session: the last session, whole.
+---@param rest string
+local function undo(rest)
     local guild, roster = activeRoster()
     if not roster then return end
+    local word, after = (rest or ""):lower():match("^(%S*)%s*(.-)$")
+    if word == "session" then
+        undoSession(guild, roster, after == "confirm")
+        return
+    end
     local last = ns.Ledger.LastByAuthor(guild, roster, Current.Player())
     if not last then
         ns.Print(L["Nothing of yours to undo in this roster."])
@@ -840,6 +883,7 @@ local function help()
         "/prorata loot — " .. L["open or close the loot window"],
         "/prorata decay — " .. L["the last decay, and how to run one"],
         "/prorata undo — " .. L["undo your last entry in the chosen roster"],
+        "/prorata undo session — " .. L["undo the chosen roster's last session whole"],
         "/prorata standings [all] — " .. L["the standings; all shows the players who aren't members too"],
         "/prorata log — " .. L["the last ten entries"],
         "/prorata settings — " .. L["open the settings"],

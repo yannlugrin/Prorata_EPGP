@@ -108,12 +108,14 @@ function Current.CanAward(guild, roster)
 end
 
 ---Whether the player may undo an entry: their guild rank handles EP and GP, or it is theirs, in an open session they
----lead or are master looter of.
+---lead or are master looter of; a whole session (its start), only that rank.
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry?
 ---@return boolean
 function Current.CanUndo(guild, entry)
     if Current.Can("epgp") then return true end
+    -- A whole session: only a guild rank that handles EP and GP.
+    if entry and ns.Ledger.IsSessionStart(entry) then return false end
     if not entry or entry.author ~= Current.Player() or type(entry.session) ~= "string" then return false end
     local session, me = guild.sessions[entry.session], Current.Player()
     return session ~= nil and not session.ended and (session.leader == me or session.looter == me)

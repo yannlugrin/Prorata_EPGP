@@ -482,7 +482,8 @@ local REPLACED = {
     superseded = L["Only the last step of this chain can be undone, or its last undo."],
 }
 
----Whether the entry can be undone (Ledger.CanRevert): not a change (a roster's, a session's start or end), not undone
+---Whether the entry can be undone (Ledger.CanRevert): not a change (a roster's, a session's end; a session's start
+---undoes the whole session), not undone
 ---yet, its roster active, and its chain's step that can be undone: the last in effect, or the last undo (a redo).
 ---@param guild Prorata.Guild
 ---@param id string?
@@ -517,7 +518,11 @@ panel.UndoButton:HookScript("OnLeave", GameTooltip_Hide)
 panel.UndoButton:SetScript("OnClick", function()
     local guild, id = Current.Guild(), selected
     if not canUndo(guild, id) then return end
-    local text = L["Undo this entry? %s"]:format(ns.Commands.Describe(guild, guild.entries[id]))
+    local entry = guild.entries[id]
+    local text = ns.Ledger.IsSessionStart(entry)
+        and L["Undo this whole session? Its EP, amends, awards and loot stop counting. %s"]:format(
+            ns.Commands.Describe(guild, entry))
+        or L["Undo this entry? %s"]:format(ns.Commands.Describe(guild, entry))
     StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
         if not Current.CanUndo(guild, guild.entries[id]) or not canUndo(guild, id) then return end
         Ledger.Revert(guild, id, Current.Now(), Current.Player())
@@ -566,6 +571,14 @@ function panel:Refresh()
     for _, id in ipairs(ids) do
         local entry = guild.entries[id]
         if entry.kind == "revert" and reverted[entry.target] and not reverted[id] then undos[entry.target] = entry end
+    end
+    -- An undone session's entries: its start's undo undid them.
+    for _, id in ipairs(ids) do
+        local entry = guild.entries[id]
+        local session = type(entry.session) == "string" and guild.sessions[entry.session]
+        if reverted[id] and not undos[id] and entry.kind ~= "revert" and session and undos[session.start] then
+            undos[id] = undos[session.start]
+        end
     end
 
     -- The entry chosen's family: the entry first written, and every amend and undo that leads back to it.

@@ -46,6 +46,7 @@ Sessions.WITNESSES = 2
 ---@field onceADay boolean the session EP goes to a player only once a day in the roster, unless the leader gives it
 ---@field sessionEP number
 ---@field startBonusEP number
+---@field start string its start entry's ID: undoing it undoes the whole session (Ledger.RevertedSet)
 
 ---A player's part in a session, from their entry and its amends.
 ---@class Prorata.SessionPlayer
@@ -202,9 +203,9 @@ end
 ---Applies a session's start, lead, master looter or end (State). A start, a lead or a looter without its witnesses
 ---changes nothing.
 ---@param guild Prorata.Guild
----@param _ string the entry's ID
+---@param entryId string the entry's ID
 ---@param entry Prorata.Entry
-function Sessions.Apply(guild, _, entry)
+function Sessions.Apply(guild, entryId, entry)
     local id = entry.session
     if type(id) ~= "string" then return end
     if entry.change == "start" then
@@ -216,6 +217,7 @@ function Sessions.Apply(guild, _, entry)
             roster = entry.roster, started = entry.time, startedBy = entry.author, leader = entry.author,
             looter = type(entry.looter) == "string" and entry.looter or nil,
             onceADay = entry.onceADay == true, sessionEP = entry.sessionEP, startBonusEP = entry.startBonusEP,
+            start = entryId,
         }
         return
     end
@@ -553,9 +555,13 @@ end
 ---@param roster string?
 ---@return string[]
 function Sessions.Open(guild, roster)
-    local ids = {}
+    local ids, reverted = {}, {}
     for id, session in pairs(guild.sessions) do
-        if not session.ended and (not roster or session.roster == roster) then ids[#ids + 1] = id end
+        if not session.ended and (not roster or session.roster == roster) then
+            -- An undone session is over: nobody writes in it, and its leader and master looter have no role left.
+            reverted[session.roster] = reverted[session.roster] or ns.Ledger.RevertedSet(guild, session.roster)
+            if not reverted[session.roster][session.start] then ids[#ids + 1] = id end
+        end
     end
     table.sort(ids, function(a, b)
         local sa, sb = guild.sessions[a].started, guild.sessions[b].started

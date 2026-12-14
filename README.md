@@ -52,6 +52,7 @@ The settings are in Options › AddOns › Prorata, one page per subject (Genera
 | `/prorata award [<item link> [need\|offspec\|greed\|disenchant\|bank] [name]]` | Award an item to a player, need by default, at its price for that outcome (off-spec and greed are a percentage of it, 0% by default) and for the winner's use: hunter by class, tank by group role. Disenchant and bank cost nothing and are kept in the ledger for the record. In your open session's roster, else the chosen one; `/prorata undo` takes it back. Without a name, the award window opens on the item and the outcome; without anything, empty |
 | `/prorata decay` | The date of the last decay; `/prorata decay confirm` reduces everyone's EP and GP by the roster's percentage |
 | `/prorata undo` | Undo your last entry in the chosen roster |
+| `/prorata undo session [confirm]` | Show the chosen roster's last session; with `confirm`, undo it whole: its EP, amends, awards and loot (a rank that handles EP and GP) |
 | `/prorata standings [all]` | The standings in chat; `all` shows the players who aren't members too |
 | `/prorata log` | The last ten entries of the chosen roster's ledger, roster changes included |
 | `/prorata loot` | Open or close the loot window |
