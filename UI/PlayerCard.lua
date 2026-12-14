@@ -29,6 +29,8 @@ local USES = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-hand"] }
 
 ---@type string? the player shown
 local shownPlayer
+---@type string? the roster chosen in the card, which the footer's buttons work on; not the main window's
+local selectedRoster
 
 -- Window -----------------------------------------------------------------------------------------
 
@@ -79,18 +81,37 @@ local rosterColumnsWidth = Lists.LayOut(ROSTER_COLUMNS)
 local rosterColumnByKey = {}
 for _, column in ipairs(ROSTER_COLUMNS) do rosterColumnByKey[column.key] = column end
 
----@class Prorata.CardRosterRow: Frame
+---@class Prorata.CardRosterRow: Button
+---@field Selected Texture
 ---@field Name FontString
 ---@field membership FontString
 ---@field ep FontString
 ---@field gp FontString
 ---@field priority FontString
 ---@field rank FontString
+---@field GetElementData fun(self): Prorata.PlayerStanding
+
+---What a click on a roster does.
+---@param row Prorata.CardRosterRow
+local function showRosterTooltip(row)
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+    GameTooltip:SetText(row.Name:GetText() or "", 1, 1, 1, 1)
+    GameTooltip:AddLine(L["Click: the buttons below work on this roster."], GREEN_FONT_COLOR:GetRGB())
+    GameTooltip:Show()
+end
 
 ---@param row Prorata.CardRosterRow
 ---@param line Prorata.PlayerStanding
 local function initRosterRow(row, line)
     if not row.Name then
+        row.Selected = Lists.CreateRowHighlight(row)
+        Lists.AddHoverHighlight(row)
+        row:SetScript("OnClick", function(self)
+            selectedRoster = self:GetElementData().roster
+            card:Refresh()
+        end)
+        row:SetScript("OnEnter", showRosterTooltip)
+        row:SetScript("OnLeave", GameTooltip_Hide)
         row.Name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         row.Name:SetPoint("LEFT", 4, 0)
         row.Name:SetPoint("RIGHT", row, "RIGHT", -rosterColumnsWidth - 4, 0)
@@ -103,6 +124,7 @@ local function initRosterRow(row, line)
         end
     end
     local guild = Current.Guild()
+    row.Selected:SetShown(line.roster == selectedRoster)
     row.Name:SetText(guild.rosters[line.roster].name)
     row.membership:SetText(line.member and L["Member"] or line.attending and L["Guest"] or L["Not a member"])
     if line.entries then
@@ -131,7 +153,7 @@ local function initRosterRow(row, line)
     end
 end
 
-local rostersInset, _, rostersBox = Lists.CreateList(card, 4, ROSTER_COLUMNS, ROW_HEIGHT, "Frame", initRosterRow,
+local rostersInset, _, rostersBox = Lists.CreateList(card, 4, ROSTER_COLUMNS, ROW_HEIGHT, "Button", initRosterRow,
     L["Roster"])
 -- Below the portrait, at the window's left.
 rostersLabel:SetPoint("TOPLEFT", card.Keys, "BOTTOMLEFT", LEFT - (Lists.TOP_BAR_LEFT + 6), -12)
@@ -227,26 +249,43 @@ card.NoLoot:SetText(L["No item yet."])
 
 local footer = Lists.CreateFooter(card)
 
----The roster to show their history in: the chosen one when they have entries there, else the first where they do.
+---The roster chosen when the card opens: the main window's when they are a member or have entries there, else the
+---first where they do, else the main window's, else the first.
+---@param rows Prorata.PlayerStanding[]
 ---@return string?
-local function historyRoster()
-    local guild, chosen = Current.Guild(), Current.Roster()
-    local first
-    for _, line in ipairs(ns.Standings.ForPlayer(guild, shownPlayer)) do
-        if line.entries then
+local function defaultRoster(rows)
+    local chosen = Current.Roster()
+    local first, listed
+    for _, line in ipairs(rows) do
+        if line.roster == chosen then listed = chosen end
+        if line.entries or line.member then
             if line.roster == chosen then return chosen end
             first = first or line.roster
         end
     end
-    return first
+    return first or listed or (rows[1] and rows[1].roster)
 end
 
+-- The footer's buttons work on the roster chosen in the card.
 card.HistoryButton = Lists.CreateButton(footer.Content, L["Show in History"])
 card.HistoryButton:SetPoint("RIGHT", -6, 0)
 card.HistoryButton:SetScript("OnClick", function()
-    local roster = shownPlayer and historyRoster()
-    if roster then ns.HistoryTab:ShowPlayer(shownPlayer, roster) end
+    if shownPlayer and selectedRoster then ns.HistoryTab:ShowPlayer(shownPlayer, selectedRoster) end
 end)
+
+-- An officer's correction and award, for this player. No decay here: it is the whole roster's.
+card.CorrectionButton = Lists.CreateButton(footer.Content, L["EP/GP correction"])
+card.CorrectionButton:SetPoint("LEFT", 6, 0)
+card.CorrectionButton:SetScript("OnClick", function()
+    if shownPlayer and selectedRoster then ns.CorrectionDialog.Open(selectedRoster, shownPlayer) end
+end)
+
+card.AwardButton = Lists.CreateButton(footer.Content, L["Award"])
+card.AwardButton:SetPoint("LEFT", card.CorrectionButton, "RIGHT", 4, 0)
+card.AwardButton:SetScript("OnClick", function()
+    if shownPlayer and selectedRoster then ns.AwardDialog.Open(nil, nil, selectedRoster, shownPlayer) end
+end)
+
 
 -- Refresh ----------------------------------------------------------------------------------------
 
@@ -292,18 +331,27 @@ function card:Refresh()
     table.sort(keys)
     self.Keys:SetText(keys[1] and table.concat(keys, "\n") or GRAY_FONT_COLOR:WrapTextInColorCode(L["No key registered yet."]))
 
-    rostersBox:SetDataProvider(CreateDataProvider(ns.Standings.ForPlayer(guild, guid)),
-        ScrollBoxConstants.RetainScrollPosition)
+    -- The roster chosen stays while it is listed.
+    local rows = ns.Standings.ForPlayer(guild, guid)
+    local listed = false
+    for _, line in ipairs(rows) do listed = listed or line.roster == selectedRoster end
+    if not listed then selectedRoster = defaultRoster(rows) end
+    rostersBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
     local loot = ns.Standings.Loot(guild, guid)
     lootBox:SetDataProvider(CreateDataProvider(loot), ScrollBoxConstants.RetainScrollPosition)
     self.NoLoot:SetShown(loot[1] == nil)
-    self.HistoryButton:SetEnabled(historyRoster() ~= nil)
+    local roster = selectedRoster
+    self.HistoryButton:SetEnabled(roster ~= nil)
+    -- Only for a guild rank that handles EP and GP; the rosters listed are active ones.
+    Lists.SetAllowed(self.CorrectionButton, "epgp", roster ~= nil)
+    Lists.SetAllowed(self.AwardButton, "epgp", roster ~= nil)
 end
 
 ---Opens the card on a player, or brings it to them.
 ---@param guid string
 function PlayerCard.Open(guid)
-    shownPlayer = guid
+    -- Each opening starts from the main window's roster.
+    shownPlayer, selectedRoster = guid, nil
     card:Show()
     card:Refresh()
 end

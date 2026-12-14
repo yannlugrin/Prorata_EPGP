@@ -35,6 +35,7 @@ local OUTCOMES = {
 
 ---@class Prorata.AwardState
 ---@field roster string?
+---@field locked boolean the roster was given (Standings, the player card): shown, not chosen
 ---@field link string?
 ---@field outcome Prorata.Outcome
 ---@field winner string? GUID
@@ -44,7 +45,7 @@ local OUTCOMES = {
 ---@field edited boolean the GP was typed
 
 ---@type Prorata.AwardState
-local state = { outcome = "need", tank = false, offHand = false, edited = false }
+local state = { outcome = "need", tank = false, offHand = false, edited = false, locked = false }
 
 ---A player a winner is chosen among.
 ---@class Prorata.AwardCandidate
@@ -94,8 +95,10 @@ dialog.Roster:SetupMenu(function(_, root)
         end)
     end
 end)
+-- A roster given, in place of the dropdown.
+dialog.RosterName = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+Dialogs.Place(dialog.RosterName, dialog, ROSTER_Y)
 dialog.RosterHint = dialog:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-dialog.RosterHint:SetPoint("LEFT", dialog.Roster, "RIGHT", 10, 0)
 
 -- Item -------------------------------------------------------------------------------------------
 
@@ -422,9 +425,19 @@ end)
 function dialog:Refresh()
     local guild = Current.Guild()
     if state.roster and (not guild.rosters[state.roster] or guild.rosters[state.roster].archived) then
+        -- A roster given and archived since: nothing left to award in.
+        if state.locked then
+            self:Hide()
+            return
+        end
         state.roster = nil
     end
     local roster = state.roster and guild.rosters[state.roster]
+    self.Roster:SetShown(not state.locked)
+    self.RosterName:SetShown(state.locked)
+    self.RosterName:SetText(roster and roster.name or "")
+    self.RosterHint:ClearAllPoints()
+    self.RosterHint:SetPoint("LEFT", state.locked and self.RosterName or self.Roster, "RIGHT", 10, 0)
     self.Roster:GenerateMenu()
     self.FromGroup:GenerateMenu()
     local session = Current.SessionOf(guild, state.roster)
@@ -536,16 +549,20 @@ function dialog:Refresh()
     end
 end
 
----Opens the dialog, on an item and an outcome when given, in the roster given, else your session's, else the chosen one.
+---Opens the dialog, on an item and an outcome when given; in the roster given (Standings, the player card), which can't
+---be changed there, else in your session's or the chosen one, picked in a dropdown; with its winner when given (the
+---player card).
 ---@param link string?
 ---@param outcome Prorata.Outcome? need by default
 ---@param roster string?
-function Award.Open(link, outcome, roster)
-    state.roster = roster or Current.AwardRoster(Current.Guild())
-    state.link, state.winner, state.edited, state.outcome = link, nil, false, outcome or "need"
+---@param winner string? the winner's GUID
+function Award.Open(link, outcome, roster, winner)
+    local guild = Current.Guild()
+    state.roster, state.locked = roster or Current.AwardRoster(guild), roster ~= nil
+    state.link, state.winner, state.edited, state.outcome = link, winner, false, outcome or "need"
     state.tank, state.offHand = false, false
     dialog.LinkInput:SetText(link or "")
-    nameInput:SetText("")
+    nameInput:SetText(winner and ns.Characters.Name(guild, winner) or "")
     dialog:Show()
     dialog:Refresh()
 end

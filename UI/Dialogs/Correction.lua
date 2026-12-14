@@ -208,10 +208,12 @@ function dialog:Refresh()
     end
 end
 
----Opens the dialog on a roster: the whole roster, no amount, no note.
+---Opens the dialog on a roster: the whole roster, or one player chosen (the player card); no amount, no note.
 ---@param roster string
-function Correction.Open(roster)
-    choice:Reset(roster, true)
+---@param player string? the GUID of the player chosen
+function Correction.Open(roster, player)
+    choice:Reset(roster, player == nil)
+    if player then choice:Add(player) end
     state.change, state.amount = CHANGES[1], 0
     dialog.Amount:SetText("")
     dialog.Note:SetText("")

@@ -174,6 +174,7 @@ L["Click: no EP for this player."] = true
 L["Click: open or close the window"] = true
 L["Click: open the player's card."] = true
 L["Click: take off the list."] = true
+L["Click: the buttons below work on this roster."] = true
 L["Close answers now"] = true
 L["Conflict"] = true
 L["Conflict, undone"] = true
