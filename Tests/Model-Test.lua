@@ -10,7 +10,7 @@ local ns = {}
 for _, file in ipairs({
     "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Sync.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
-    "Core/Permissions.lua", "Core/Registry.lua",
+    "Core/Permissions.lua", "Core/Registry.lua", "Core/Export.lua",
 }) do
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
@@ -1735,6 +1735,84 @@ do
     local id, response, tank, offHand = Loot.ParseAnswer(Loot.AnswerMessage("1a2b-3", "offSpec", true, false):sub(3))
     check(id == "1a2b-3" and response == "offSpec" and tank == true and offHand == false, "answer round trip")
     check(Loot.ParseAnswer("x;maybe;0;0") == nil and Loot.ParseAnswer("x;need;0") == nil, "a bad answer is refused")
+end
+
+-- Export ---------------------------------------------------------------------------------------------
+
+do
+    local Export = ns.Export
+    check(Export.Field("a,b", ",") == '"a,b"' and Export.Field("a,b", "\t") == "a,b", "a field is quoted when it holds the separator")
+    check(Export.Field('say "hi"', "\t") == '"say ""hi"""' and Export.Field("a\nb", ",") == '"a\nb"',
+        "a quote or a line break is quoted, its quotes doubled")
+    check(Export.Field(nil, ",") == "" and Export.Field(12, ",") == "12", "nothing is empty, a number its digits")
+    check(Export.Plain("|cffa335ee|Hitem:19019::::|h[Thunderfury]|h|r") == "[Thunderfury]"
+        and Export.Plain("a || b") == "a | b", "a link keeps its text, colours go")
+
+    local guild, main = fresh({ startingEP = 0 })
+    ns.Characters.Record(guild, P1, "Ann Smith", "MAGE")
+    ns.Characters.Record(guild, P2, "Bob, Jr", "WARRIOR")
+    ns.Characters.Record(guild, OFFICER, "Olga", "PRIEST")
+    ns.Rosters.AddMember(guild, main, P1, T0 + 1, OFFICER)
+    local options = { separator = ",", date = function(t) return os.date("!%Y-%m-%d %H:%M:%S", t) end }
+    local ep = ns.Ledger.Correct(guild, main, { P1, P2 }, "ep", 150, T0 + 2, OFFICER, "Raid, late")
+    local link = "|cffa335ee|Hitem:19019::::|h[Thunderfury]|h|r"
+    ns.Ledger.Award(guild, main, P1, link, "need", 120.5, T0 + 3, OFFICER, { use = "tank" })
+    local wrong = ns.Ledger.Correct(guild, main, { P2 }, "gp", 10, T0 + 4, OFFICER, "Oops")
+    ns.Ledger.Revert(guild, wrong, T0 + 5, OFFICER)
+    ns.Ledger.Decay(guild, main, 10, T0 + 6, OFFICER, nil, "Weekly decay", "ep")
+
+    local text, rows = Export.Standings(guild, { main }, options)
+    local lines = {}
+    for l in text:gmatch("([^\n]*)\n") do lines[#lines + 1] = l end
+    check(rows == 2 and #lines == 3, "a line a player of the ledger, after the header")
+    check(lines[1] == "roster,roster_id,rank,name,player_id,class,member,ep,gp,priority", "the standings' header")
+    check(lines[2] == ('Main,%s,1,"Bob, Jr",%s,WARRIOR,no,135.00,0.00,1.35'):format(main, P2),
+        "by priority, a player who isn't a member too, their name quoted, with their ID: " .. lines[2])
+    check(lines[3] == ("Main,%s,2,Ann Smith,%s,MAGE,yes,135.00,120.50,0.61"):format(main, P1), "a member: " .. lines[3])
+
+    options.separator = "\t"
+    options.describe = function(_, entry) return entry.kind == "decay" and "|cffffffffEP decay|r" or nil end
+    text, rows = Export.Ledger(guild, { main }, options)
+    lines = {}
+    for l in text:gmatch("([^\n]*)\n") do lines[#lines + 1] = l end
+    local function fields(l)
+        local list = {}
+        for f in (l .. "\t"):gmatch("([^\t]*)\t") do list[#list + 1] = f end
+        return list
+    end
+    local header = fields(lines[1])
+    check(#header == #Export.LEDGER_COLUMNS and header[1] == "roster" and header[#header] == "description", "the ledger's header")
+    local column = {}
+    for i, name in ipairs(header) do column[name] = i end
+    local byId = {}
+    for i = 2, #lines do
+        local f = fields(lines[i])
+        check(#f == #header, "every line has every column: " .. lines[i])
+        byId[f[column.id]] = f
+    end
+    check(rows == #lines - 1 and rows == #ns.Ledger.Entries(guild, main), "a line an entry of the roster")
+    local first = fields(lines[2])
+    check(first[column.kind] == "roster" and first[column.change] == "create" and first[column.time] == os.date("!%Y-%m-%d %H:%M:%S", T0),
+        "the oldest first, with its change and time")
+    local e = byId[ep]
+    check(e and e[column.ep] == "150" and e[column.players] == "Ann Smith; Bob, Jr" and e[column.player_ids] == P1 .. "; " .. P2
+        and e[column.note] == "Raid, late" and e[column.author] == "Olga" and e[column.author_id] == OFFICER
+        and e[column.roster_id] == main and e[column.undone] == "no", "an EP correction, its players, note and author, with their IDs")
+    local award
+    for _, f in pairs(byId) do if f[column.item_id] == "19019" then award = f end end
+    check(award and award[column.item] == "Thunderfury" and award[column.gp] == "120.5" and award[column.outcome] == "need"
+        and award[column.use] == "tank", "an award: its item's ID and name, its GP, outcome and use")
+    check(byId[wrong][column.undone] == "yes" and byId[wrong][column.gp] == "10", "an undone entry says so")
+    local undo, decay
+    for _, f in pairs(byId) do
+        if f[column.kind] == "revert" then undo = f end
+        if f[column.kind] == "decay" then decay = f end
+    end
+    check(undo[column.target] == wrong and undo[column.players] == "Bob, Jr" and undo[column.player_ids] == P2,
+        "an undo names its entry and its players")
+    check(decay[column.percent] == "10" and decay[column.only] == "ep" and decay[column.players] == "" and decay[column.player_ids] == ""
+        and decay[column.description] == "EP decay", "a decay, for everyone, its description plain")
+    check(select(1, Export.Ledger(guild, { main }, options)) == text, "the same ledger gives the same text")
 end
 
 -- Dates ----------------------------------------------------------------------------------------------

@@ -40,6 +40,7 @@ Core\Prices.lua
 Core\Rulesets.lua
 Core\Permissions.lua
 Core\Registry.lua
+Core\Export.lua
 Core\Loot.lua
 Core\Current.lua
 Core\Signing.lua
@@ -60,6 +61,7 @@ UI\FormulaSettings.lua
 UI\Dialogs\Correction.lua
 UI\Dialogs\Decay.lua
 UI\Dialogs\Award.lua
+UI\Dialogs\Export.lua
 UI\Loot.lua
 UI\LootPopups.lua
 UI\Main\Window.lua

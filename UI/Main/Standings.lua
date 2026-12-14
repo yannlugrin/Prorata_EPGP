@@ -227,9 +227,16 @@ ScrollUtil.InitScrollBoxListWithScrollBar(listBox, listBar, listView)
 
 local footer = Lists.CreateFooter(panel)
 
+-- Everyone's: the standings as text to copy.
+panel.ExportButton = Lists.CreateButton(footer.Content, L["Export"])
+panel.ExportButton:SetPoint("RIGHT", -6, 0)
+panel.ExportButton:SetScript("OnClick", function()
+    ns.ExportDialog.Open("standings", Current.Roster())
+end)
+
 -- The officers' changes to the chosen roster, not on an archived one.
 panel.DecayButton = Lists.CreateButton(footer.Content, L["Decay"])
-panel.DecayButton:SetPoint("RIGHT", -6, 0)
+panel.DecayButton:SetPoint("RIGHT", panel.ExportButton, "LEFT", -4, 0)
 panel.DecayButton:SetScript("OnClick", function()
     ns.DecayDialog.Open(Current.Roster())
 end)

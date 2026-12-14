@@ -33,6 +33,7 @@ local addonName, ns = ...
 ---@field Prices Prorata.Prices
 ---@field Rulesets Prorata.Rulesets
 ---@field Permissions Prorata.Permissions
+---@field Export Prorata.Export
 ---@field Current Prorata.Current
 ---@field Commands Prorata.Commands
 ---@field Skin Prorata.Skin
@@ -43,6 +44,7 @@ local addonName, ns = ...
 ---@field CorrectionDialog Prorata.CorrectionDialog
 ---@field DecayDialog Prorata.DecayDialog
 ---@field AwardDialog Prorata.AwardDialog
+---@field ExportDialog Prorata.ExportDialog
 ---@field Loot Prorata.Loot
 ---@field LootWindow Prorata.LootWindow
 ---@field LootPopups Prorata.LootPopups

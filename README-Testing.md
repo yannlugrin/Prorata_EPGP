@@ -156,6 +156,15 @@ Alone, the group is you; with a friend, try the greyed players too.
 - Two clients (needs sync, step 4 on): the leader passes the lead to the other player, who keeps the first leader in the group; within 10 seconds the new leader's chat says "You lead the session on <roster> now.", their Raid tab shows the session with "Started by <first> at …, led by <new>", and *End session*.
 - *End session*: the tab is back to the group, the dropdown back, ready for another session; History shows "Session ended". A member who isn't the leader sees no clickable amount and no *End session*.
 
+## Export
+
+- Standings: *Export* at the right of the Standings footer (every rank) opens the window on the chosen roster, *Standings*, *Spreadsheet (tabs)*; the text is selected, the footer says "<n> rows. Press Ctrl+C to copy them.", n the players in the roster's ledger, members or not. Ctrl+C, then paste into a spreadsheet: one column each for roster, roster_id, rank, name, player_id (`Player-…`), class (`MAGE`), member (yes/no), ep, gp, priority (2 decimals), by priority.
+- Ledger: *Export* in the History footer opens it on *Ledger*: one row an entry, the oldest first, with roster_id, author_id and player_ids (the GUIDs, in the order of the names); an award has the item's ID and name, without colour codes; an undone entry says "yes" under undone; a decay for everyone has no players; the description column is the `/prorata log` line.
+- *Rosters* › *All rosters*: every active roster's rows, one after another, the roster's name first; an archived roster appears only when it is the one chosen.
+- *CSV file (commas)*: the same text with commas; a name or note holding a comma is between quotes. Pasted into a text editor and saved as .csv, a spreadsheet opens it in columns.
+- Typing in the text puts it back; *Select all* selects it again after a click in it; Escape leaves the text, then closes the window.
+- `/prorata export` opens it on the standings, `/prorata export ledger` on the ledger, both on the chosen roster.
+
 ## Award dialog
 
 Some items in your bags help; a few players in a group, a hunter among them, are best.

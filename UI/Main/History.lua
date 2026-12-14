@@ -492,8 +492,15 @@ local function canUndo(guild, id)
     return ok, err and REPLACED[err]
 end
 
+-- Everyone's: the ledger as text to copy.
+panel.ExportButton = Lists.CreateButton(footer.Content, L["Export"])
+panel.ExportButton:SetPoint("RIGHT", -6, 0)
+panel.ExportButton:SetScript("OnClick", function()
+    ns.ExportDialog.Open("ledger", Current.Roster())
+end)
+
 panel.UndoButton = Lists.CreateButton(footer.Content, L["Undo"])
-panel.UndoButton:SetPoint("RIGHT", -6, 0)
+panel.UndoButton:SetPoint("RIGHT", panel.ExportButton, "LEFT", -4, 0)
 -- Disabled, it still says why.
 panel.UndoButton:SetMotionScriptsWhileDisabled(true)
 panel.UndoButton:HookScript("OnEnter", function(self)
