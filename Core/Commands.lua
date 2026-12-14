@@ -236,11 +236,13 @@ local function listRosters(includeArchived)
     end
 end
 
----Whether the player's guild rank has the permission; else says so.
+---Whether the player may do it, their guild rank allowing it in the game and in the ledger (Current.Can); else says
+---why.
 ---@param key Prorata.Permission
+---@param draft table? what it writes, when it may be a raid's entry
 ---@return boolean
-local function permitted(key)
-    if Current.Can(key) then return true end
+local function permitted(key, draft)
+    if Current.Can(key, draft) then return true end
     ns.Print(Current.Denied(key))
     return false
 end
@@ -427,7 +429,7 @@ end
 ---/prorata start [nolimit]: opens a session on the chosen roster with the group. The session EP goes once a day to each
 ---player, unless "nolimit".
 local function startSession(rest)
-    if not permitted("epgp") then return end
+    if not permitted("epgp", { kind = "session" }) then return end
     local guild, roster = activeRoster()
     if not roster or not leaderOnly() then return end
     local members = Current.GroupMembers()
@@ -454,7 +456,7 @@ end
 
 ---/prorata reward [name]: gives the session EP of this player's open session, on any roster, to a player it skipped.
 local function rewardPlayer(rest)
-    if not permitted("epgp") then return end
+    if not permitted("epgp", { kind = "session" }) then return end
     if not leaderOnly() then return end
     local guild, me = Current.Guild(), Current.Player()
     local id = ns.Sessions.OpenBy(guild, me)
@@ -599,7 +601,11 @@ local function award(rest)
     local word, who = after:match("^(%S*)%s*(.-)$")
     local outcome = OUTCOME_WORDS[word:lower()]
     if not outcome then outcome, who = "need", after end
-    if not permitted("epgp") then return end
+    -- The game's rank first; the ledger's once the roster, and whether it's a raid's award, is known.
+    if not Current.CanInGame("epgp") then
+        ns.Print(Current.Denied("epgp"))
+        return
+    end
     if who == "" then
         ns.AwardDialog.Open(item, outcome)
         return
@@ -635,6 +641,7 @@ local function award(rest)
     end
     local opens = ns.Sessions.Open(guild, roster)
     local open = session or opens[#opens]
+    if not permitted("epgp", { kind = "gp", roster = roster, session = open }) then return end
     local id = ns.Ledger.Award(guild, roster, guid, item, outcome, amount, Current.Now(), Current.Player(),
         { use = use, session = open })
     if id then ns.Print(describe(guild, guild.entries[id])) end
@@ -663,7 +670,10 @@ end
 
 ---Reverts the last entry this player wrote in the chosen roster.
 local function undo()
-    if not permitted("epgp") then return end
+    if not Current.CanInGame("epgp") then
+        ns.Print(Current.Denied("epgp"))
+        return
+    end
     local guild, roster = activeRoster()
     if not roster then return end
     local last = ns.Ledger.LastByAuthor(guild, roster, Current.Player())
@@ -671,6 +681,8 @@ local function undo()
         ns.Print(L["Nothing of yours to undo in this roster."])
         return
     end
+    local target = guild.entries[last]
+    if not permitted("epgp", { kind = "revert", roster = roster, session = target.session }) then return end
     ns.Ledger.Revert(guild, last, Current.Now(), Current.Player())
     ns.Print(L["Undone: %s"]:format(describe(guild, guild.entries[last])))
 end
@@ -702,18 +714,21 @@ end
 local function log()
     local guild, roster = chosenRoster()
     if not roster then return end
-    local ids = ns.Ledger.Entries(guild, roster)
+    local ids, denied = ns.Ledger.Entries(guild, roster, true), guild.denied or {}
     if #ids == 0 then
         ns.Print(L["The ledger of this roster is empty."])
         return
     end
-    local skipped = ns.Ledger.Skipped(guild, roster, ids)
+    local skipped = ns.Ledger.Skipped(guild, roster, ns.Ledger.Entries(guild, roster))
     for i = #ids, math.max(1, #ids - 9), -1 do
         local entry = guild.entries[ids[i]]
         local line = ("%s %s: %s"):format(when(entry.time), ns.Characters.Name(guild, entry.author), describe(guild, entry))
         if entry.note then line = ("%s (%s)"):format(line, entry.note) end
         local skip = skipped[ids[i]]
-        if skip == true then
+        if denied[ids[i]] then
+            -- Its author's rank didn't allow it: it doesn't count.
+            line = L["%s (not allowed)"]:format(line)
+        elseif skip == true then
             line = L["%s (undone)"]:format(line)
         elseif skip then
             -- Given once per player: an earlier entry already counted it for them.
@@ -741,15 +756,20 @@ function Commands.CharacterName(guild, guid)
     return guid
 end
 
----The names of endorsements' players, a witnessed officer marked: "Okrag Sorn (officer), Bank Storn"; nil for none.
+---The names of endorsements' players, each one whose rank is an officer's marked, the witness too when it is one:
+---"Okrag Sorn (officer), Bank Storn"; nil for none.
 ---@param guild Prorata.Guild
 ---@param endorsements Prorata.Endorsement[]?
 ---@return string?
 function Commands.Endorsers(guild, endorsements)
     local list = {}
+    local function add(e)
+        local name = Commands.CharacterName(guild, e.by)
+        list[#list + 1] = ns.Registry.IsOfficer(guild, e.rank) and L["%s (officer)"]:format(name) or name
+    end
     for _, e in ipairs(endorsements or {}) do
-        if e.officer then list[#list + 1] = L["%s (officer)"]:format(Commands.CharacterName(guild, e.officer.by)) end
-        list[#list + 1] = Commands.CharacterName(guild, e.by)
+        if e.officer then add(e.officer) end
+        add(e)
     end
     return list[1] and table.concat(list, ", ") or nil
 end
@@ -760,7 +780,7 @@ end
 ---@return string state
 ---@return string? endorsers
 function Commands.KeyState(guild, record)
-    local state = record.full and L["endorsed by an officer and a witness"]
+    local state = record.full and L["fully endorsed"]
         or record.root and L["the guild's first key"]
         or L["waiting for an officer's and a witness's endorsement"]
     local last = guild.entries[record.full or record.entries[#record.entries]]

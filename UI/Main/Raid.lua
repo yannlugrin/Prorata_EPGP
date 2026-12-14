@@ -412,7 +412,7 @@ local function initAttendeeRow(row, entry)
         -- What a click gives: the session EP; the start bonus is given at the start only.
         local sessionEP = Sessions.Amounts(guild, shownSession)
         setAmount(row.Amount, sessionEP, false,
-            canManage and Current.Can("epgp") and L["Click: give the EP to this player."] or nil)
+            canManage and Current.Can("epgp", { kind = "session" }) and L["Click: give the EP to this player."] or nil)
     end
 end
 
@@ -488,7 +488,7 @@ panel.Empty.NewButton:SetScript("OnClick", function() Main.NewRoster() end)
 ---@param guild Prorata.Guild
 ---@param roster string
 local function showStart(guild, roster)
-    canStart = Current.IsLeader() and Current.Can("epgp")
+    canStart = Current.IsLeader() and Current.Can("epgp", { kind = "session" })
     local members = Current.GroupMembers()
     local skipped = Sessions.Preview(guild, roster, members, Current.DayStart(), onceADay)
     local entries, ticked = {}, 0
@@ -566,7 +566,7 @@ function panel:Refresh()
     local session = Sessions.OpenBy(guild, Current.Player())
     local roster = session and guild.sessions[session].roster or nextRoster(guild)
     -- A leader whose guild rank doesn't handle EP and GP sees the start as the others do.
-    local leader = Current.IsLeader() and Current.Can("epgp")
+    local leader = Current.IsLeader() and Current.Can("epgp", { kind = "session" })
     if roster ~= choicesRoster then
         resetChoices()
         choicesRoster = roster

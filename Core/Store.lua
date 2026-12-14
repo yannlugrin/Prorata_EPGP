@@ -42,6 +42,8 @@ ns.Store = Store
 ---account holds for that character's key, checked, until its key entry is written (Endorsing); not shared
 ---@field ranks table<string, Prorata.RankRecord>? by character GUID: each member's guild rank as the ledger records
 ---it, from full key entries and rank entries; made from the ledger (Registry)
+---@field denied table<string, Prorata.Permission>? by entry ID: the entries that don't count, their author's guild rank,
+---as the ledger recorded it there, lacking the permission given; made from the ledger (State)
 ---@field root string? the root key entry's ID: the first one, an officer's, which needs no endorsement; made from the
 ---ledger (Registry)
 

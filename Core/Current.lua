@@ -54,14 +54,37 @@ function Current.RankName(index)
     return ns.L["rank %d"]:format(index + 1)
 end
 
----Whether the player's guild rank has the permission. Outside a guild, everything is allowed; in a guild whose rank
----the game doesn't give yet, nothing.
+---Whether the player's guild rank, as the game gives it, has the permission. Outside a guild, everything is allowed; in
+---a guild whose rank the game doesn't give yet, nothing.
 ---@param key Prorata.Permission
 ---@return boolean
-function Current.Can(key)
+function Current.CanInGame(key)
     if Current.GuildKey() == "none" then return true end
     local rank = Current.RankIndex()
     return rank ~= nil and ns.Permissions.Allows(Current.Guild(), key, rank)
+end
+
+---Whether the ledger, as it stands, lets the player write an entry needing the permission: their guild rank recorded in
+---it has the permission (State.Allowed judges every entry so). Nothing is checked before the ledger has a root.
+---@param key Prorata.Permission
+---@return boolean
+local function canInLedger(key)
+    local guild = Current.Guild()
+    if not guild.root then return true end
+    local rank = ns.Registry.Rank(guild, Current.Player())
+    return rank ~= nil and ns.Permissions.Allows(guild, key, rank)
+end
+
+---Whether the player may do what needs the permission: their guild rank allows it in the game and in the ledger, so
+---that what they write counts. `draft`, what the action writes (kind, roster, session), when it may be a raid's: an
+---entry of an open session needs the game's rank only, the ledger never checking a raid's entries (Permissions.Needed).
+---@param key Prorata.Permission
+---@param draft table? { kind: string, roster: string?, session: string? }
+---@return boolean
+function Current.Can(key, draft)
+    if not Current.CanInGame(key) then return false end
+    if draft and ns.Permissions.Needed(Current.Guild(), draft) == nil then return true end
+    return canInLedger(key)
 end
 
 -- What a rank without the permission is told.
@@ -72,11 +95,16 @@ local DENIED = {
     epgp = ns.L["Your guild rank can't handle EP and GP."],
 }
 
----Why the player can't, for a permission their guild rank doesn't have.
+---Why the player can't, for a permission they don't have (Current.Can): their rank in the game lacks it, or the ledger
+---doesn't record their rank yet, or not their new one.
 ---@param key Prorata.Permission
 ---@return string
 function Current.Denied(key)
-    return DENIED[key]
+    if not Current.CanInGame(key) then return DENIED[key] end
+    if ns.Registry.Rank(Current.Guild(), Current.Player()) == nil then
+        return ns.L["Your guild rank isn't recorded in the ledger yet. It's done automatically, with nothing for you to do, once an officer and another player with Prorata are online."]
+    end
+    return ns.L["Your new guild rank isn't recorded in the ledger yet. It's done automatically, with nothing for you to do, once an officer and another player with Prorata are online."]
 end
 
 ---@return string
@@ -434,7 +462,7 @@ end
 function Current.CheckSessions()
     if not ns.data then return end
     -- Without the permission, the session gives no more EP; the leader can still end it.
-    if not Current.IsLeader() or not Current.Can("epgp") then return end
+    if not Current.IsLeader() or not Current.Can("epgp", { kind = "session" }) then return end
     local guild, me = Current.Guild(), Current.Player()
     local members = Current.GroupMembers()
     local changed = takeOver(guild, members)

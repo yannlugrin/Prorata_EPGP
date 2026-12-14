@@ -65,6 +65,9 @@ local STATUS_ICONS = {
     conflict = "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t ",
 }
 
+-- In front of an entry that doesn't count, its author's rank not allowing it (State.Allowed).
+local DENIED_ICON = "|TInterface\\RaidFrame\\ReadyCheck-NotReady:12:12|t "
+
 -- The kinds to show, in the filter's order; each says whether an entry is of it.
 local KINDS = {
     { key = "ep", label = L["EP"], test = function(e) return e.kind == "ep" or e.kind == "amend" end },
@@ -118,7 +121,7 @@ panel.PlayerFilter:SetupMenu(function(_, root)
     if not roster then return end
     -- Everyone in the roster's ledger, by name.
     local seen, players = {}, {}
-    for _, id in ipairs(Ledger.Entries(guild, roster)) do
+    for _, id in ipairs(Ledger.Entries(guild, roster, true)) do
         for _, guid in ipairs(guild.entries[id].players or {}) do
             if not seen[guid] then
                 seen[guid] = true
@@ -324,6 +327,7 @@ panel.EmptyList:SetWidth(EMPTY_TEXT_WIDTH)
 ---@field undone Prorata.Entry? the undo that reverted it
 ---@field amended Prorata.Entry? its last amend
 ---@field counted string[]? the players an earlier entry already counted it for
+---@field denied Prorata.Permission? the permission its author's rank lacked: it doesn't count
 
 ---@class Prorata.HistoryRow: Button
 ---@field Selected Texture
@@ -365,6 +369,11 @@ local function showTooltip(row)
     if line.counted then
         GameTooltip:AddLine(L["Already counted for %s by an earlier entry."]:format(ns.Commands.Names(guild, line.counted)),
             GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b, true)
+    end
+    if line.denied then
+        GameTooltip:AddLine(L["Not allowed: when it was written, the ledger didn't record a guild rank for %s with the permission “%s”. It doesn't count."]
+            :format(ns.Characters.Name(guild, entry.author), ns.Permissions.Name(line.denied)),
+            RED_FONT_COLOR.r, RED_FONT_COLOR.g, RED_FONT_COLOR.b, true)
     end
     local status = ns.Registry.Status(guild, entry)
     if status == "unconfirmed" then
@@ -423,7 +432,8 @@ local function initRow(row, line)
     row.Related:SetShown(line.id ~= selected and related[line.id] == true)
     row.Undoable:SetShown(undoable[line.id] == true)
     row.Time:SetText(ns.Store.FormatDate(entry.time, "noYear", true))
-    row.Entry:SetText((STATUS_ICONS[ns.Registry.Status(guild, entry)] or "") .. what(guild, entry))
+    local icon = line.denied and DENIED_ICON or STATUS_ICONS[ns.Registry.Status(guild, entry)] or ""
+    row.Entry:SetText(icon .. what(guild, entry))
 
     local players = playersOf(guild, entry)
     local text = ""
@@ -441,8 +451,9 @@ local function initRow(row, line)
     row.Amount:SetText(amountOf(line))
     row.Author:SetText(ns.Characters.Name(guild, entry.author))
 
-    -- What the *Show undone entries* box hides is greyed: an undone entry, its undo, and an amended entry.
-    local grey = line.undone ~= nil or line.amended ~= nil or entry.kind == "revert"
+    -- What the *Show undone entries* box hides is greyed: an undone entry, its undo, and an amended entry; and an
+    -- entry that doesn't count, its author's rank not allowing it.
+    local grey = line.undone ~= nil or line.amended ~= nil or entry.kind == "revert" or line.denied ~= nil
     for _, region in ipairs({ row.Time, row.Entry, row.Players, row.Amount, row.Author }) do
         region:SetAlpha(grey and 0.45 or 1)
     end
@@ -473,6 +484,7 @@ end)
 local REPLACED = {
     amended = L["An amend replaces this entry: undo its last amend first."],
     superseded = L["Only the last step of this chain can be undone, or its last undo."],
+    denied = L["This entry doesn't count: there is nothing to undo."],
 }
 
 ---Whether the entry can be undone (Ledger.CanRevert): not a change (a roster's, a session's start or end), not undone
@@ -481,6 +493,13 @@ local REPLACED = {
 ---@param id string?
 ---@return boolean
 ---@return string? why the text saying why, when something else replaces the entry
+---What undoing the entry writes, for Current.Can: an undo of a raid's entry is a raid's.
+---@param entry Prorata.Entry
+---@return table
+local function undoDraft(entry)
+    return { kind = "revert", roster = entry.roster, session = entry.session }
+end
+
 local function canUndo(guild, id)
     local entry = id and guild.entries[id]
     if not entry or not guild.rosters[entry.roster] then return false end
@@ -512,7 +531,8 @@ panel.UndoButton:SetScript("OnClick", function()
     if not canUndo(guild, id) then return end
     local text = L["Undo this entry? %s"]:format(ns.Commands.Describe(guild, guild.entries[id]))
     StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
-        if not Current.Can("epgp") or not canUndo(guild, id) then return end
+        local entry = guild.entries[id]
+        if not entry or not Current.Can("epgp", undoDraft(entry)) or not canUndo(guild, id) then return end
         Ledger.Revert(guild, id, Current.Now(), Current.Player())
         ns.Print(L["Undone: %s"]:format(ns.Commands.Describe(guild, guild.entries[id])))
         ns.Changed()
@@ -551,7 +571,9 @@ function panel:Refresh()
     end
     if not roster then return end
 
-    local ids = Ledger.Entries(guild, roster)
+    -- The entries that count, and those listed greyed that don't, their author's rank not allowing them.
+    local ids, denied = Ledger.Entries(guild, roster), guild.denied or {}
+    local listed = Ledger.Entries(guild, roster, true)
     local skipped = Ledger.Skipped(guild, roster, ids)
     -- Each undone entry's undo: the one that counts, not undone itself.
     local undos, reverted = {}, Ledger.RevertedSet(guild, roster)
@@ -583,8 +605,8 @@ function panel:Refresh()
     end
 
     local lines = {}
-    for i = #ids, 1, -1 do
-        local id = ids[i]
+    for i = #listed, 1, -1 do
+        local id = listed[i]
         local entry = guild.entries[id]
         local undone = undos[id]
         -- Unticked, the entries that no longer count as written go: undone, their undos, and the amended ones.
@@ -604,13 +626,14 @@ function panel:Refresh()
                     counted = {}
                     for guid in pairs(skip) do counted[#counted + 1] = guid end
                 end
-                lines[#lines + 1] = { id = id, entry = entry, undone = undone, counted = counted, amended = amends[id] }
+                lines[#lines + 1] = { id = id, entry = entry, undone = undone, counted = counted, amended = amends[id],
+                    denied = denied[id] }
             end
         end
     end
     listBox:SetDataProvider(CreateDataProvider(lines), ScrollBoxConstants.RetainScrollPosition)
     self.EmptyList:SetShown(lines[1] == nil)
-    self.EmptyList:SetText(#ids == 0 and L["The ledger of this roster is empty."] or L["No entry matches."])
+    self.EmptyList:SetText(#listed == 0 and L["The ledger of this roster is empty."] or L["No entry matches."])
     -- What this account wrote and hasn't signed yet: signed in the background, outside combat.
     local toSign = ns.Signing.Pending(guild)
     local counts = toSign > 0 and L["%d entries, %d to sign"]:format(#lines, toSign) or L["%d entries"]:format(#lines)
@@ -625,7 +648,9 @@ function panel:Refresh()
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()
 
-    Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived)
+    local chosen = selected and guild.entries[selected]
+    Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived,
+        chosen and undoDraft(chosen) or nil)
 end
 
 ---Opens the History tab on an entry (the Audit tab): its roster chosen, every filter cleared, the entry chosen and

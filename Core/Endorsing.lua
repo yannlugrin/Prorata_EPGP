@@ -6,12 +6,12 @@ local _, ns = ...
 ---Asking: every few seconds, out of combat, once the guild is greeted and sync is quiet (a key entry written before the
 ---guild's entries arrive could take a root that exists already), Registry.Plan says what the key needs. A key entry is
 ---written when it can be; else one guild member online with Prorata is asked by whisper: an officer for their
----endorsement, then a player who isn't one to witness it (any member for a key needed at once, when no officer can be
----asked). The endorsements that come back are checked, then held in the saved data until the key entry is written.
+---endorsement, then another player to witness it, one who isn't an officer first (any member for a key needed at once,
+---when no officer can be asked). The endorsements that come back are checked, then held in the saved data until the key entry is written.
 ---
 ---Giving: a guild member who asks gets this character's endorsement of the key their messages carry (the game
----guarantees who sent them) and of the rank its guild list shows them at; a witness's only when this character isn't an
----officer and the officer's rank shows in its own guild list. Signed and checked in the background, in turn with the entries (Signing.Run).
+---guarantees who sent them) and of the rank its guild list shows them at; a witness's only when the officer's rank
+---shows in its own guild list. Signed and checked in the background, in turn with the entries (Signing.Run).
 ---@class Prorata.Endorsing
 local Endorsing = {}
 ns.Endorsing = Endorsing
@@ -81,8 +81,10 @@ local function ask(guild, guildKey, me, plan, held)
     local officers, others = {}, {}
     for _, member in ipairs(ns.Current.GuildMembers()) do
         local version = ns.Versions.Of(member.guid)
+        -- Not a character of this account (the ledger registers its key for them): it shares this key.
         if member.online and member.guid ~= me and member.rankIndex and version
-            and version.protocol >= ns.Versions.PROTOCOL and now - (asked[member.guid] or -ASK_AGAIN) >= ASK_AGAIN then
+            and version.protocol >= ns.Versions.PROTOCOL and now - (asked[member.guid] or -ASK_AGAIN) >= ASK_AGAIN
+            and not ns.Registry.SharesKey(guild, member.guid, ns.Keys.Public()) then
             if ns.Registry.IsOfficer(guild, member.rankIndex) then
                 officers[#officers + 1] = member
             else
@@ -92,8 +94,13 @@ local function ask(guild, guildKey, me, plan, held)
     end
     local target
     if plan.ask == "witness" then
-        for _, member in ipairs(others) do
-            if member.guid ~= plan.officer.by then target = target or member end
+        -- Any player but the officer: one who isn't an officer first.
+        for _, list in ipairs({ others, officers }) do
+            for _, member in ipairs(list) do
+                if member.guid ~= plan.officer.by and not ns.Registry.SharesKey(guild, member.guid, plan.officer.pubkey) then
+                    target = target or member
+                end
+            end
         end
     else
         for _, member in ipairs(officers) do
@@ -148,7 +155,11 @@ end
 ---@param officer any
 function Endorsing.OnAsk(guid, _, key, guildKey, officer)
     local me = ns.Current.Player()
-    if guildKey ~= ns.Current.GuildKey() or guildKey == "none" or not isKey(key) or guid == me then return end
+    -- Another character of this account shares its key: its endorsement wouldn't count.
+    if guildKey ~= ns.Current.GuildKey() or guildKey == "none" or not isKey(key) or guid == me
+        or key == ns.Keys.Public() then
+        return
+    end
     ---@cast key string
     local rank = ns.Current.RankIndex()
     local asker = guildMember(guid)
@@ -157,9 +168,9 @@ function Endorsing.OnAsk(guid, _, key, guildKey, officer)
     local has, name = asker.rankIndex, asker.name
     local guild = ns.Current.Guild()
     if officer ~= nil then
-        -- A witness checks the officer's rank in its own guild list, and isn't an officer itself.
-        if not ns.Registry.Valid(officer, true) or ns.Registry.IsOfficer(guild, rank) or officer.by == guid
-            or officer.by == me then
+        -- A witness, an officer or not, checks the officer's rank in its own guild list.
+        if not ns.Registry.Valid(officer, true) or officer.by == guid
+            or officer.by == me or officer.pubkey == ns.Keys.Public() or officer.pubkey == key then
             return
         end
         local member = guildMember(officer.by)

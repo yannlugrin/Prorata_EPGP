@@ -2,19 +2,20 @@ local _, ns = ...
 ---@cast ns Prorata.Namespace
 
 ---Recording guild rank changes in the ledger (Registry): a rank entry with an officer's endorsement of the new rank,
----witnessed by a player who isn't an officer, both having checked it in their own guild list.
+---witnessed by another player, an officer or not, both having checked it in their own guild list.
 ---
 ---Recording: every few seconds, out of combat, once the guild is greeted and sync is quiet, an officer's client looks in
 ---its guild list (offline members included) for a member whose rank differs from the one the ledger records; one with
 ---none recorded yet is left to their key entry. A change this officer made (promote, demote, a rank set: hooked) is
 ---recorded as soon as the guild list shows it; another, after a while, to leave it to the officer who made it. The
----officer endorses the new rank, then asks one member online with Prorata who isn't an officer to witness it, and writes
+---officer endorses the new rank, then asks another member online with Prorata to witness it (one who isn't an officer
+---first), and writes
 ---the rank entry. A player whose own rank differs from the ledger's, after a longer while, asks an officer for their
 ---endorsement, then a witness, and writes their own rank entry. Before writing, the ledger is read again: a rank recorded
 ---meanwhile isn't written twice.
 ---
 ---Giving: an officer endorses a member's rank when that member asks for it and its guild list shows that rank; a
----player who isn't an officer witnesses an officer's endorsement when its guild list shows both ranks. Signed and checked
+---player witnesses an officer's endorsement when its guild list shows both ranks. Signed and checked
 ---in the background (Signing.Run).
 ---@class Prorata.Ranking
 local Ranking = {}
@@ -72,8 +73,21 @@ local function madeByMe(member)
     return at ~= nil and GetTime() - at < MADE_RECENTLY
 end
 
----Whispers a rank ask to one member online with Prorata: an officer for their endorsement (`officer` nil), else a
----player who isn't one, to witness `officer`; none twice within a few minutes, and one ask at a time.
+---Whether two characters share a key registered for both: one account's.
+---@param guild Prorata.Guild
+---@param a string GUID
+---@param b string GUID
+---@return boolean
+local function sharesAny(guild, a, b)
+    for key in pairs(guild.keys and guild.keys[b] or {}) do
+        if ns.Registry.SharesKey(guild, a, key) then return true end
+    end
+    return false
+end
+
+---Whispers a rank ask to one member online with Prorata: an officer for their endorsement (`officer` nil), else
+---another player to witness `officer`, one who isn't an officer first; none twice within a few minutes, and one ask at
+---a time.
 ---@param guild Prorata.Guild
 ---@param guildKey string
 ---@param character string the GUID of the member whose rank it is
@@ -83,18 +97,26 @@ local function ask(guild, guildKey, character, rank, officer)
     local now = GetTime()
     if now < waitingUntil then return end
     local me = ns.Current.Player()
+    local officers, others = {}, {}
     for _, member in ipairs(ns.Current.GuildMembers()) do
         local version = ns.Versions.Of(member.guid)
         if member.online and member.guid ~= me and member.guid ~= character and member.rankIndex and version
             and version.protocol >= ns.Versions.PROTOCOL and now - (asked[member.guid] or -ASK_AGAIN) >= ASK_AGAIN
-            and ns.Registry.IsOfficer(guild, member.rankIndex) == (officer == nil)
-            and not (officer and member.guid == officer.by) then
-            asked[member.guid] = now
-            waitingUntil = now + ASK_WAIT
-            ns.Live.Whisper("R", member.name, guildKey, character, rank, officer)
-            return
+            and not (officer and member.guid == officer.by)
+            -- Three keys: not a character of this account, nor of the officer's or the member's.
+            and not ns.Registry.SharesKey(guild, member.guid, ns.Keys.Public())
+            and not (officer and ns.Registry.SharesKey(guild, member.guid, officer.pubkey))
+            and not sharesAny(guild, member.guid, character) then
+            local list = ns.Registry.IsOfficer(guild, member.rankIndex) and officers or others
+            list[#list + 1] = member
         end
     end
+    -- An officer's endorsement from an officer; a witness, one who isn't an officer first.
+    local target = officer == nil and officers[1] or officer and (others[1] or officers[1])
+    if not target then return end
+    asked[target.guid] = now
+    waitingUntil = now + ASK_WAIT
+    ns.Live.Whisper("R", target.name, guildKey, character, rank, officer)
 end
 
 ---The member this officer should record a rank for, and that rank: a change it made, at once; another one seen for a
@@ -106,7 +128,9 @@ end
 local function toRecord(guild, me)
     local now, later = GetTime(), nil
     for _, member in ipairs(ns.Current.GuildMembers()) do
+        -- Not a character of this account: it shares this officer's key.
         local recorded = member.rankIndex and member.guid ~= me and ns.Registry.Rank(guild, member.guid)
+            and not ns.Registry.SharesKey(guild, member.guid, ns.Keys.Public())
         if recorded and recorded ~= member.rankIndex then
             local seen = member.guid .. " " .. member.rankIndex
             seenSince[seen] = seenSince[seen] or now
@@ -204,12 +228,17 @@ function Ranking.OnAsk(guid, guildKey, character, rank, officer)
     if myRank == nil or not asker or not member or member.rankIndex ~= rank then return end
     local guild = ns.Current.Guild()
     if officer == nil then
-        -- An officer endorses only the asker's own rank.
-        if guid ~= character or not ns.Registry.IsOfficer(guild, myRank) then return end
+        -- An officer endorses only the asker's own rank, and not with the key of the asker's account.
+        if guid ~= character or not ns.Registry.IsOfficer(guild, myRank)
+            or ns.Registry.SharesKey(guild, character, ns.Keys.Public()) then
+            return
+        end
     else
-        -- A witness isn't an officer, checks the officer's rank in its own guild list, and is asked by the officer or by
-        -- the member whose rank it is.
-        if not ns.Registry.Valid(officer, true) or ns.Registry.IsOfficer(guild, myRank) or officer.by == me
+        -- A witness, an officer or not, checks the officer's rank in its own guild list, and is asked by the officer or
+        -- by the member whose rank it is.
+        if not ns.Registry.Valid(officer, true) or officer.by == me or officer.pubkey == ns.Keys.Public()
+            or ns.Registry.SharesKey(guild, character, ns.Keys.Public())
+            or ns.Registry.SharesKey(guild, character, officer.pubkey)
             or officer.by == character or (guid ~= officer.by and guid ~= character) then
             return
         end

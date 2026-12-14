@@ -5,8 +5,8 @@ local _, ns = ...
 ---and carries other players' endorsements of it. An endorsement is another player's signature on "this character uses
 ---this key and has this guild rank" (a rank entry's: "this character has this guild rank"), with their own character
 ---and guild rank; the endorser checked that rank in their own guild list. A witness's also covers an officer's
----endorsement, whose rank they checked too. A key, or a rank, is fully endorsed by an officer's endorsement and a
----witness's who isn't an officer, neither of them the character endorsed, with the permissions the ledger holds at that
+---endorsement, whose rank they checked too. A key, or a rank, is fully endorsed by an officer's endorsement and another
+---player's witnessing it, an officer or not, neither of them the character endorsed, with the permissions the ledger holds at that
 ---point of the chain. The first key entry of an officer is the root, which needs none. A member's rank is the one their
 ---full key entry vouches for, then their rank entries'; the root's, its own. Made from the ledger by the replay (State),
 ---like the rosters.
@@ -37,7 +37,7 @@ Registry.MAX_ENTRIES = 2
 ---@class Prorata.KeyRecord
 ---@field entries string[] its key entries' IDs, in replay order
 ---@field root boolean? whether its first key entry is the root
----@field full string? the ID of its key entry endorsed by an officer and a witness
+---@field full string? the ID of its key entry fully endorsed: by an officer and a witness
 
 ---@param value any
 ---@param length integer
@@ -156,18 +156,35 @@ function Registry.Verify(entry, guildKey)
     return true
 end
 
+---Whether a public key is the character's: the one given (the key a key entry registers), or one registered for them.
+---A WoW account's characters share one key: an endorser with it is the character's own player.
+---@param guild Prorata.Guild
+---@param character string GUID
+---@param pubkey string
+---@param key string?
+---@return boolean
+function Registry.SharesKey(guild, character, pubkey, key)
+    if pubkey == key then return true end
+    local keys = guild.keys and guild.keys[character]
+    return keys ~= nil and keys[pubkey] ~= nil
+end
+
 ---Whether endorsements make a key or a rank fully endorsed, with the guild's permissions as they are: an officer's
----endorsement witnessed by a player who isn't an officer, neither of them the character endorsed nor each other.
+---endorsement witnessed by another player, an officer or not; three players, by three keys: the officer's, the
+---witness's and the character's all differ (an account's characters share one key, so an alt can't witness).
 ---@param guild Prorata.Guild
 ---@param character string the GUID of the character endorsed
 ---@param endorsements any
+---@param key string? the key a key entry registers
 ---@return boolean
-function Registry.IsFull(guild, character, endorsements)
+function Registry.IsFull(guild, character, endorsements, key)
     if type(endorsements) ~= "table" then return false end
     for _, e in ipairs(endorsements) do
         local officer = Registry.Valid(e) and e.officer
-        if officer and Registry.IsOfficer(guild, officer.rank) and not Registry.IsOfficer(guild, e.rank)
-            and officer.by ~= character and e.by ~= character and e.by ~= officer.by then
+        if officer and Registry.IsOfficer(guild, officer.rank)
+            and officer.by ~= character and e.by ~= character and e.by ~= officer.by and officer.pubkey ~= e.pubkey
+            and not Registry.SharesKey(guild, character, officer.pubkey, key)
+            and not Registry.SharesKey(guild, character, e.pubkey, key) then
             return true
         end
     end
@@ -188,12 +205,13 @@ function Registry.Apply(guild, id, entry)
     keys[entry.pubkey] = record
     record.entries[#record.entries + 1] = id
     guild.ranks = guild.ranks or {}
-    if not guild.root and isRank(entry.rank) and Registry.IsOfficer(guild, entry.rank) then
+    -- The root as a first replay found it (State.Rebuild), or the first key entry of an officer.
+    if guild.root == id or (not guild.root and isRank(entry.rank) and Registry.IsOfficer(guild, entry.rank)) then
         guild.root = id
         record.root = true
         guild.ranks[entry.author] = { rank = entry.rank, id = id, root = true }
     end
-    if not record.full and isRank(entry.rank) and Registry.IsFull(guild, entry.author, entry.endorsements) then
+    if not record.full and isRank(entry.rank) and Registry.IsFull(guild, entry.author, entry.endorsements, entry.pubkey) then
         record.full = id
         guild.ranks[entry.author] = { rank = entry.rank, id = id }
     end
@@ -303,21 +321,24 @@ function Registry.Hold(held, e)
     held[#held + 1] = e
 end
 
----The players other than the owner whose endorsement is held, a witnessed officer's included.
+---The players other than the owner whose endorsement is held, a witnessed officer's included, counted by key: an
+---account's characters, sharing one, are one player; the owner's own key, given, doesn't count.
 ---@param held Prorata.Endorsement[]
 ---@param owner string
+---@param key string? the owner's key
 ---@return integer
-function Registry.Endorsers(held, owner)
+function Registry.Endorsers(held, owner, key)
     local seen, n = {}, 0
-    local function add(by)
-        if by ~= owner and not seen[by] then
-            seen[by] = true
+    local function add(e)
+        local id = e.pubkey or e.by
+        if e.by ~= owner and id ~= key and not seen[id] then
+            seen[id] = true
             n = n + 1
         end
     end
     for _, e in ipairs(held) do
-        add(e.by)
-        if e.officer then add(e.officer.by) end
+        add(e)
+        if e.officer then add(e.officer) end
     end
     return n
 end
@@ -325,7 +346,7 @@ end
 ---What a character's key needs next, given the endorsements held for it (Endorsing).
 ---@class Prorata.KeyPlan
 ---@field write Prorata.Endorsement[]? a key entry to write now, with these endorsements (none for an officer alone)
----@field ask "officer"|"witness"? whom to ask for an endorsement: an officer; or a player who isn't one, to witness
+---@field ask "officer"|"witness"? whom to ask for an endorsement: an officer; or another player, to witness
 ---`officer`
 ---@field officer Prorata.Endorsement? the officer's endorsement to have witnessed
 ---@field anyone boolean? asking for an officer's: any member will do when no officer can be asked, the key being
@@ -346,13 +367,14 @@ function Registry.Plan(guild, character, key, held, rank)
     local count = record and #record.entries or 0
     if (record and record.full) or count >= Registry.MAX_ENTRIES then return {} end
     for _, e in ipairs(held) do
-        if Registry.IsFull(guild, character, { e }) then return { write = { e } } end
+        if Registry.IsFull(guild, character, { e }, key) then return { write = { e } } end
     end
     local needed = count == 0 and Registry.Wrote(guild, character, key)
     local officer = rank ~= nil and Registry.IsOfficer(guild, rank)
-    if needed and (officer or Registry.Endorsers(held, character) >= 2) then return { write = held } end
+    if needed and (officer or Registry.Endorsers(held, character, key) >= 2) then return { write = held } end
     for _, e in ipairs(held) do
-        if not e.officer and e.by ~= character and Registry.IsOfficer(guild, e.rank) then
+        if not e.officer and e.by ~= character and Registry.IsOfficer(guild, e.rank)
+            and not Registry.SharesKey(guild, character, e.pubkey, key) then
             return { ask = "witness", officer = e }
         end
     end
@@ -441,12 +463,13 @@ end
 
 ---A line of the Audit tab: what needs an officer's eye.
 ---@class Prorata.AuditLine
----@field kind "conflict"|"key"|"removed" an entry in conflict; a key not fully endorsed; an entry removed for a bad
----signature
+---@field kind "conflict"|"denied"|"key"|"removed" an entry in conflict; an entry its author's rank doesn't allow; a key
+---not fully endorsed; an entry removed for a bad signature
 ---@field time number the entry's; a key's: its newest entry's
 ---@field author string? the GUID of the entry's author, or of the key's owner; nil for a removal of an earlier build
----@field id string? an entry's ID (conflict, removed)
----@field entry Prorata.Entry? a conflict's entry
+---@field id string? an entry's ID (conflict, denied, removed)
+---@field entry Prorata.Entry? a conflict's or a denied entry
+---@field needed Prorata.Permission? a denied entry: the permission its author's rank lacked
 ---@field undone boolean? a conflict: undone
 ---@field key string? the key: a conflict's, a key's
 ---@field count integer? a key: the entries signed with it, key entries aside
@@ -455,8 +478,8 @@ end
 ---theirs as far as the ledger knows
 ---@field removed Prorata.Removed? a removal: what was kept of the entry
 
----What needs an officer's eye, newest first: the entries in conflict, undone ones included; the keys used in the ledger
----that aren't fully endorsed, their owner's conflicts aside (those are listed by entry); the entries removed for a bad
+---What needs an officer's eye, newest first: the entries in conflict, undone ones included; the entries that don't
+---count, their author's rank not allowing them (State.Allowed); the keys used in the ledger that aren't fully endorsed, their owner's conflicts aside (those are listed by entry); the entries removed for a bad
 ---signature.
 ---@param guild Prorata.Guild
 ---@return Prorata.AuditLine[]
@@ -489,6 +512,13 @@ function Registry.Audit(guild)
                 lines[#lines + 1] = { kind = "key", time = seen.time, author = author, key = key, count = seen.count,
                     record = record, vouched = vouched and not Registry.Vouched(guild, author, key) }
             end
+        end
+    end
+    for id, needed in pairs(guild.denied or {}) do
+        local entry = guild.entries[id]
+        if entry then
+            lines[#lines + 1] = { kind = "denied", time = tonumber(entry.time) or 0, author = entry.author, id = id,
+                entry = entry, needed = needed }
         end
     end
     for id, removed in pairs(guild.rejected or {}) do

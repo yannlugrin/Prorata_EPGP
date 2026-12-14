@@ -16,6 +16,20 @@ ns.Permissions = Permissions
 ---@type Prorata.Permission[]
 Permissions.KEYS = { "permissions", "config", "rosters", "epgp" }
 
+---A permission's name, as the settings show it.
+---@param key Prorata.Permission
+---@return string
+function Permissions.Name(key)
+    local L = ns.L
+    local names = {
+        permissions = L["Change the permissions"],
+        config = L["Change the GP prices"],
+        rosters = L["Manage the rosters"],
+        epgp = L["Handle EP and GP"],
+    }
+    return names[key] or key
+end
+
 ---The lowest rank allowed by default: ranks 0 to 2.
 Permissions.DEFAULT_RANK = 2
 
@@ -85,6 +99,27 @@ function Permissions.Set(guild, key, rank, now, author, authorRank)
         ns.Ledger.Record(guild, { kind = "permission", key = key, old = old, new = rank }, now, author)
     end
     return true
+end
+
+---The permission an entry needs to count (State: rights checked on receipt), or nil. Nothing related to a raid needs
+---one, since a group leader or master looter can be anyone: a session's start, end and lead changes, and the entries
+---written in a session of the same roster (session EP, awards, loot, their amends and undos). Key and rank entries count
+---by their endorsements. The rest: a permission change needs "permissions"; a ruleset's (formula, prices), "config"; a
+---roster's, and the starting EP of a member added, "rosters"; any other EP or GP (corrections, decays, awards outside a
+---session, their amends and undos), "epgp".
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry
+---@return Prorata.Permission?
+function Permissions.Needed(guild, entry)
+    local kind = entry.kind
+    if kind == "key" or kind == "rank" or kind == "session" then return nil end
+    if kind == "permission" then return "permissions" end
+    if kind == "ruleset" then return "config" end
+    if kind == "roster" then return "rosters" end
+    local session = type(entry.session) == "string" and guild.sessions and guild.sessions[entry.session]
+    if session and session.roster == entry.roster then return nil end
+    if kind == "ep" and entry.reason == "starting" then return "rosters" end
+    return "epgp"
 end
 
 ---Makes a permission entry's change (State); an unknown permission or rank changes nothing.
