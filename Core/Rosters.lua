@@ -30,8 +30,8 @@ ns.Rosters = Rosters
 ---@field settings Prorata.RosterSettings
 ---@field ruleset string? the ID of the ruleset it uses; the default one without
 ---@field members table<string, Prorata.Membership> by GUID
----@field standby table<string, { at: number, by: string }> by GUID: the players on standby, who get a part in each of
----the roster's sessions without being in its group
+---@field standby table<string, { at: number, by: string }> by GUID: the players put on standby, who get a part in each
+---of the roster's sessions without being in its group; only those put on it since the daily reset count
 
 ---A new roster's settings.
 Rosters.DEFAULT_SETTINGS = {
@@ -276,14 +276,18 @@ function Rosters.RemoveMember(guild, id, guid, now, author)
     return true
 end
 
----The roster's players on standby.
+---The roster's players on standby: put on its list since the day began. The list is for the day: at the daily reset,
+---it starts empty, without an entry.
 ---@param guild Prorata.Guild
 ---@param id string
+---@param dayStart number when the day began: the last daily reset
 ---@return string[] GUIDs
-function Rosters.Standby(guild, id)
+function Rosters.Standby(guild, id, dayStart)
     local list = {}
     local roster = guild.rosters[id]
-    for guid in pairs(roster and roster.standby or {}) do list[#list + 1] = guid end
+    for guid, added in pairs(roster and roster.standby or {}) do
+        if added.at >= dayStart then list[#list + 1] = guid end
+    end
     table.sort(list)
     return list
 end
@@ -291,29 +295,51 @@ end
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param guid string
+---@param dayStart number when the day began: the last daily reset
 ---@return boolean
-function Rosters.IsStandby(guild, id, guid)
+function Rosters.IsStandby(guild, id, guid, dayStart)
     local roster = guild.rosters[id]
-    return roster ~= nil and roster.standby[guid] ~= nil
+    local added = roster and roster.standby[guid]
+    return added ~= nil and added.at >= dayStart
 end
 
----Puts a player on the roster's standby list, or takes them off it: on it, they get a part in each of the roster's
----sessions without being in its group (Sessions).
+---Puts a player on the roster's standby list for the day, or takes them off it: on it, they get a part in each of the
+---roster's sessions without being in its group (Sessions).
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param guid string
 ---@param standby boolean
 ---@param now number
 ---@param author string
+---@param dayStart number when the day began: the last daily reset
 ---@return boolean ok
 ---@return "roster"|"archived"|"unchanged"? error
-function Rosters.SetStandby(guild, id, guid, standby, now, author)
+function Rosters.SetStandby(guild, id, guid, standby, now, author, dayStart)
     local roster = guild.rosters[id]
     if not roster then return false, "roster" end
     if roster.archived then return false, "archived" end
-    if Rosters.IsStandby(guild, id, guid) == standby then return false, "unchanged" end
+    if Rosters.IsStandby(guild, id, guid, dayStart) == standby then return false, "unchanged" end
     ns.Ledger.RecordChange(guild, id, standby and "standby" or "unstandby", now, author, { players = { guid } })
     return true
+end
+
+---Takes every player of the day off the roster's standby list, in one entry.
+---@param guild Prorata.Guild
+---@param id string
+---@param now number
+---@param author string
+---@param dayStart number when the day began: the last daily reset
+---@return boolean ok
+---@return "roster"|"archived"|"empty"? error
+---@return integer? count the players taken off
+function Rosters.ClearStandby(guild, id, now, author, dayStart)
+    local roster = guild.rosters[id]
+    if not roster then return false, "roster" end
+    if roster.archived then return false, "archived" end
+    local players = Rosters.Standby(guild, id, dayStart)
+    if players[1] == nil then return false, "empty" end
+    ns.Ledger.RecordChange(guild, id, "unstandby", now, author, { players = players })
+    return true, nil, #players
 end
 
 ---The roster IDs, by name; archived ones only when asked.

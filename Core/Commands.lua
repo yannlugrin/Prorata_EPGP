@@ -887,6 +887,7 @@ local function help()
         "/prorata reward [name] — " .. L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"],
         "/prorata standby [add|remove <name>] — " .. L["the chosen roster's standby list, or add or remove a player; the target without a name"],
         "/prorata standby confirm — " .. L["confirm you are there as a standby player, for any character of your account"],
+        "/prorata standby clear [confirm] — " .. L["take everyone off the chosen roster's standby list"],
         "/prorata ep <amount> [name|raid] — " .. L["give EP, or take it with a negative amount"],
         "/prorata gp <amount> [name] — " .. L["correct GP, or take some away with a negative amount; items go through award"],
         "/prorata item <item> [GP|reset] — " .. L["an item's price; with a number, set it in place of the formula's; reset puts the formula's back"],
@@ -929,6 +930,20 @@ local function standby(rest)
     end
     local guild, roster = activeRoster()
     if not roster then return end
+    local dayStart = Current.DayStart()
+    if word == "clear" then
+        if not permitted("epgp") then return end
+        local listed = #ns.Rosters.Standby(guild, roster, dayStart)
+        if listed == 0 then
+            ns.Print(L["No player on standby in %s."]:format(guild.rosters[roster].name))
+        elseif who:lower() ~= "confirm" then
+            ns.Print(L["%d players are on standby in %s. Type /prorata standby clear confirm to take them all off the list."]
+                :format(listed, guild.rosters[roster].name))
+        elseif ns.Rosters.ClearStandby(guild, roster, Current.Now(), Current.Player(), dayStart) then
+            ns.Print(L["Standby list of %s cleared: %d players taken off."]:format(guild.rosters[roster].name, listed))
+        end
+        return
+    end
     if word == "add" or word == "remove" then
         if not permitted("epgp") then return end
         local guid = Current.FindPlayer(guild, who)
@@ -936,7 +951,8 @@ local function standby(rest)
             ns.Print(L["No player found: give a name, or target the player."])
             return
         end
-        local ok, err = ns.Rosters.SetStandby(guild, roster, guid, word == "add", Current.Now(), Current.Player())
+        local ok, err = ns.Rosters.SetStandby(guild, roster, guid, word == "add", Current.Now(), Current.Player(),
+            dayStart)
         local name = ns.Characters.Name(guild, guid)
         if ok then
             ns.Print((word == "add" and L["%s is on standby in %s."] or L["%s is no longer on standby in %s."])
@@ -947,7 +963,7 @@ local function standby(rest)
         end
         return
     end
-    local list = ns.Rosters.Standby(guild, roster)
+    local list = ns.Rosters.Standby(guild, roster, dayStart)
     if list[1] == nil then
         ns.Print(L["No player on standby in %s."]:format(guild.rosters[roster].name))
     else

@@ -473,7 +473,7 @@ function standbyParts(guild, id, group, now, author, dayStart)
     if not session.standbyEP then return false end
     local inGroup, players, written = {}, Sessions.Players(guild, id), false
     for _, presence in ipairs(group) do inGroup[presence.guid] = true end
-    for _, guid in ipairs(ns.Rosters.Standby(guild, session.roster)) do
+    for _, guid in ipairs(ns.Rosters.Standby(guild, session.roster, dayStart)) do
         if not inGroup[guid] and not players[guid] then
             standbyPart(guild, id, guid, now, author, dayStart)
             written = true

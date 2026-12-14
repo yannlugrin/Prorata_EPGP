@@ -691,10 +691,10 @@ do
         and not ns.Rosters.SetSetting(guild, main, "standbyConfirm", 0.5, T0, OFFICER)
         and not ns.Rosters.SetSetting(guild, main, "standbyPercent", 101, T0, OFFICER), "standby settings in bounds")
     check(guild.rosters[main].settings.standbyConfirm == 1, "standby players confirm by default")
-    check(ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER)
-        and ns.Rosters.SetStandby(guild, main, P4, true, T0 + 1, OFFICER), "players put on standby")
-    check(select(2, ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER)) == "unchanged", "once")
-    check(#ns.Rosters.Standby(guild, main) == 2 and ns.Rosters.IsStandby(guild, main, P3), "the roster's standby list")
+    check(ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER, T0)
+        and ns.Rosters.SetStandby(guild, main, P4, true, T0 + 1, OFFICER, T0), "players put on standby")
+    check(select(2, ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER, T0)) == "unchanged", "once")
+    check(#ns.Rosters.Standby(guild, main, T0) == 2 and ns.Rosters.IsStandby(guild, main, P3, T0), "the roster's standby list")
 
     local id = ns.Sessions.Start(guild, main, here(P1, P4), T0 + 2, P1, T0, true)
     assert(id)
@@ -710,14 +710,14 @@ do
     check(select(2, ns.Sessions.Confirm(guild, id, P3, T0 + 3, P3, T0)) == "confirmed", "once")
     check(select(2, ns.Sessions.Confirm(guild, id, P1, T0 + 3, P1, T0)) == "absent", "only a standby player confirms")
 
-    ns.Rosters.SetStandby(guild, main, P5, true, T0 + 4, OFFICER)
+    ns.Rosters.SetStandby(guild, main, P5, true, T0 + 4, OFFICER, T0)
     local _, written = ns.Sessions.Update(guild, id, here(P1, P4), T0 + 5, P1, T0)
     check(written and ns.Sessions.Players(guild, id)[P5].skip == "unconfirmed",
         "put on standby during the session: the leader's client gives them a part")
     check(ns.Sessions.AddStandby(guild, id, P6, T0 + 5, P1, T0)
         and ns.Sessions.Players(guild, id)[P6].standby, "the leader adds a standby player to their session")
     check(select(2, ns.Sessions.AddStandby(guild, id, P6, T0 + 5, P1, T0)) == "player", "once")
-    check(not ns.Rosters.IsStandby(guild, main, P6), "only to that session")
+    check(not ns.Rosters.IsStandby(guild, main, P6, T0), "only to that session")
     check(ns.Sessions.Reward(guild, id, P5, T0 + 6, P1) and ns.Sessions.Players(guild, id)[P5].earned == 50,
         "the leader confirms one: the standby EP")
     check(#ns.Sessions.StandbyParts(guild) == 3, "the standby parts of the open sessions")
@@ -737,10 +737,28 @@ do
     check(ns.Sessions.Players(guild, third)[P4].earned == 50 and ns.Sessions.Players(guild, third)[P4].standby,
         "without confirming, a standby player gets the EP at once")
 
-    ns.Rosters.SetStandby(guild, main, P4, false, T0 + 12, OFFICER)
+    ns.Rosters.SetStandby(guild, main, P4, false, T0 + 12, OFFICER, T0)
     ns.State.Rebuild(guild)
-    check(not ns.Rosters.IsStandby(guild, main, P4) and ns.Rosters.IsStandby(guild, main, P3)
+    check(not ns.Rosters.IsStandby(guild, main, P4, T0) and ns.Rosters.IsStandby(guild, main, P3, T0)
         and guild.sessions[id].standbyEP == 50, "the standby list and the sessions rebuilt from the ledger")
+
+    -- The list is for the day: after the daily reset, it starts empty.
+    local tomorrow = T0 + 24 * 60 * 60
+    check(ns.Rosters.Standby(guild, main, tomorrow)[1] == nil and not ns.Rosters.IsStandby(guild, main, P3, tomorrow),
+        "the list starts empty after the daily reset")
+    local fourth = ns.Sessions.Start(guild, main, here(P2), tomorrow + 1, P2, tomorrow, true)
+    check(fourth and ns.Sessions.Players(guild, fourth)[P3] == nil, "so the next day's raids leave them out")
+    check(ns.Rosters.SetStandby(guild, main, P3, true, tomorrow + 2, OFFICER, tomorrow),
+        "and they can be put on it again")
+    check(select(2, ns.Rosters.SetStandby(guild, main, P5, false, tomorrow + 2, OFFICER, tomorrow)) == "unchanged",
+        "yesterday's player is no longer on it")
+
+    -- Cleared at once by an officer.
+    ns.Rosters.SetStandby(guild, main, P5, true, tomorrow + 3, OFFICER, tomorrow)
+    local ok, _, cleared = ns.Rosters.ClearStandby(guild, main, tomorrow + 4, OFFICER, tomorrow)
+    check(ok and cleared == 2 and ns.Rosters.Standby(guild, main, tomorrow)[1] == nil, "an officer clears the list")
+    check(select(2, ns.Rosters.ClearStandby(guild, main, tomorrow + 5, OFFICER, tomorrow)) == "empty",
+        "an empty list isn't cleared")
 end
 
 -- Standby in two raids of one roster on the same day: EP once ---------------------------------------
@@ -749,7 +767,7 @@ local DAY = 24 * 60 * 60
 
 do
     local guild, main = fresh({ sessionEP = 100, startBonusEP = 20, standbyPercent = 80 })
-    ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER)
+    ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER, T0)
     local first = ns.Sessions.Start(guild, main, here(P1), T0 + 2, P1, T0, true)
     local second = ns.Sessions.Start(guild, main, here(P2), T0 + 3, P2, T0, true)
     assert(first and second)
@@ -771,13 +789,14 @@ do
     check(ns.Sessions.Players(guild, first)[P3].earned == 100 and near(ns.Standings.Balances(guild, main)[P3].ep, 100),
         "joining the raid they were confirmed in replaces the standby EP")
 
-    -- The next day, a new day.
+    -- The next day, a new day: on the list again, they get EP again.
+    ns.Rosters.SetStandby(guild, main, P3, true, T0 + DAY, OFFICER, T0 + DAY)
     local third = ns.Sessions.Start(guild, main, here(P4), T0 + DAY + 1, P4, T0 + DAY, true)
     check(third and ns.Sessions.Confirm(guild, third, P3, T0 + DAY + 2, P3, T0 + DAY), "the next day, again")
 
     -- Two raids unconfirmed, confirmed from the account: the oldest only.
     local guild2, main2 = fresh({ sessionEP = 100, standbyPercent = 50 })
-    ns.Rosters.SetStandby(guild2, main2, P3, true, T0 + 1, OFFICER)
+    ns.Rosters.SetStandby(guild2, main2, P3, true, T0 + 1, OFFICER, T0)
     local a = ns.Sessions.Start(guild2, main2, here(P1), T0 + 2, P1, T0, true)
     local b = ns.Sessions.Start(guild2, main2, here(P2), T0 + 3, P2, T0, true)
     assert(a and b)

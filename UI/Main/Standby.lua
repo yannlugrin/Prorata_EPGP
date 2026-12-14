@@ -41,7 +41,7 @@ panel.Intro:SetPoint("TOPRIGHT", -14, INTRO_TOP)
 panel.Intro:SetJustifyH("LEFT")
 panel.Intro:SetJustifyV("TOP")
 panel.Intro:SetWordWrap(true)
-panel.Intro:SetText(L["Players on call outside the group: they get EP from the raids of their roster. When asked, they confirm they are there, from any of their characters."])
+panel.Intro:SetText(L["Players on call outside the group: they get EP from the raids of their roster, for the day; the lists start empty at the daily reset. When asked, they confirm they are there, from any of their characters."])
 
 -- List -------------------------------------------------------------------------------------------
 
@@ -222,20 +222,22 @@ panel.EmptyList:SetText(L["No player on standby."])
 ---@param guild Prorata.Guild
 ---@return Prorata.StandbyLine[]
 local function linesOf(guild)
-    local lines = {}
+    local lines, dayStart = {}, Current.DayStart()
     local function add(roster, session, guid, player)
         lines[#lines + 1] = {
             key = roster .. ":" .. (session or "") .. ":" .. guid, guid = guid, roster = roster, session = session,
-            player = player, pool = Rosters.IsStandby(guild, roster, guid),
+            player = player, pool = Rosters.IsStandby(guild, roster, guid, dayStart),
         }
     end
     for _, roster in ipairs(Rosters.List(guild)) do
-        local pool = Rosters.Standby(guild, roster)
+        local pool = Rosters.Standby(guild, roster, dayStart)
         local open = Sessions.Open(guild, roster)
         for _, session in ipairs(open) do
             local players = Sessions.Players(guild, session)
             for guid, player in pairs(players) do
-                if player.standby or Rosters.IsStandby(guild, roster, guid) then add(roster, session, guid, player) end
+                if player.standby or Rosters.IsStandby(guild, roster, guid, dayStart) then
+                    add(roster, session, guid, player)
+                end
             end
             for _, guid in ipairs(pool) do
                 if not players[guid] then add(roster, session, guid, nil) end
@@ -360,7 +362,7 @@ local function addStandby()
         ns.Print(L["%s is on standby in your raid on %s."]:format(name, roster))
     else
         local roster = guild.rosters[target.roster].name
-        local ok, err = Rosters.SetStandby(guild, target.roster, guid, true, now, me)
+        local ok, err = Rosters.SetStandby(guild, target.roster, guid, true, now, me, Current.DayStart())
         if not ok then
             fail(err == "unchanged" and L["%s is already on standby in %s."]:format(name, roster)
                 or L["The roster is archived."])
@@ -417,7 +419,7 @@ function dialog:Refresh()
     if target.session then
         self.Note:SetText(L["They get EP from this raid only."])
     else
-        self.Note:SetText(L["They get EP from every raid of %s until an officer takes them off the list."]
+        self.Note:SetText(L["They get EP from every raid of %s today, until the daily reset or an officer takes them off the list."]
             :format(guild.rosters[target.roster].name))
     end
     self.AddButton:SetEnabled(true)
@@ -439,7 +441,8 @@ panel.RemoveButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     for _, line in ipairs(linesOf(guild)) do
         if line.key == selected and line.pool then
-            if Rosters.SetStandby(guild, line.roster, line.guid, false, Current.Now(), Current.Player()) then
+            if Rosters.SetStandby(guild, line.roster, line.guid, false, Current.Now(), Current.Player(),
+                Current.DayStart()) then
                 ns.Print(L["%s is no longer on standby in %s."]:format(ns.Characters.Name(guild, line.guid),
                     guild.rosters[line.roster].name))
             end
@@ -456,8 +459,34 @@ panel.RemoveButton:SetScript("OnEnter", function(self)
 end)
 panel.RemoveButton:SetScript("OnLeave", GameTooltip_Hide)
 
+-- Clears a roster's list, chosen in a menu of those with players, after a confirmation.
+panel.ClearButton = Lists.CreateButton(footer.Content, L["Clear list"])
+panel.ClearButton:SetPoint("RIGHT", panel.RemoveButton, "LEFT", -4, 0)
+panel.ClearButton:SetScript("OnClick", function(self)
+    local guild, dayStart = Current.Guild(), Current.DayStart()
+    MenuUtil.CreateContextMenu(self, function(_, root)
+        for _, roster in ipairs(Rosters.List(guild)) do
+            local count = #Rosters.Standby(guild, roster, dayStart)
+            if count > 0 then
+                local name = guild.rosters[roster].name
+                root:CreateButton(L["%s (%d players)"]:format(name, count), function()
+                    local text = L["Take everyone off the standby list of %s? %d players; what they got stays."]
+                        :format(name, count)
+                    StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
+                        if Rosters.ClearStandby(Current.Guild(), roster, Current.Now(), Current.Player(),
+                            Current.DayStart()) then
+                            ns.Print(L["Standby list of %s cleared: %d players taken off."]:format(name, count))
+                        end
+                        ns.Changed()
+                    end)
+                end)
+            end
+        end
+    end)
+end)
+
 panel.AddButton = Lists.CreateButton(footer.Content, L["Add standby"])
-panel.AddButton:SetPoint("RIGHT", panel.RemoveButton, "LEFT", -4, 0)
+panel.AddButton:SetPoint("RIGHT", panel.ClearButton, "LEFT", -4, 0)
 panel.AddButton:SetScript("OnClick", function()
     if dialog:IsShown() then dialog:Refresh() else dialog:Show() end
 end)
@@ -495,13 +524,22 @@ function panel:Refresh()
 
     local canAdd = targets()[1] ~= nil
     local officer = Current.Can("epgp")
+    local listed = false
+    for _, line in ipairs(lines) do
+        if line.pool then listed = true end
+    end
     self.RemoveButton:SetShown(officer)
     self.RemoveButton:SetEnabled(selectedLine ~= nil and selectedLine.pool)
+    self.ClearButton:SetShown(officer)
+    self.ClearButton:SetEnabled(listed)
     self.AddButton:SetShown(canAdd)
-    if canAdd then
-        self.AddButton:SetPoint("RIGHT", self.RemoveButton, officer and "LEFT" or "RIGHT", officer and -4 or 0, 0)
+    self.AddButton:ClearAllPoints()
+    if officer then
+        self.AddButton:SetPoint("RIGHT", self.ClearButton, "LEFT", -4, 0)
+    else
+        self.AddButton:SetPoint("RIGHT", -6, 0)
     end
-    local anchor = canAdd and self.AddButton or officer and self.RemoveButton or nil
+    local anchor = canAdd and self.AddButton or officer and self.ClearButton or nil
     self.ConfirmButton:ClearAllPoints()
     if anchor then
         self.ConfirmButton:SetPoint("RIGHT", anchor, "LEFT", -4, 0)
