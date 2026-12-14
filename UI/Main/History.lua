@@ -77,6 +77,7 @@ local KINDS = {
     { key = "roster", label = L["Roster changes"], test = function(e) return e.kind == "roster" end },
 }
 
+---@class Prorata.HistoryTab: Frame
 local panel = CreateFrame("Frame", nil, window)
 panel:SetAllPoints()
 ns.HistoryTab = panel
@@ -622,6 +623,19 @@ function panel:Refresh()
     self.KindFilter:GenerateMenu()
 
     Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived)
+end
+
+---Opens the History tab on an entry (the Audit tab): its roster chosen, every filter cleared, the entry chosen and
+---scrolled to, to undo it from there.
+---@param id string
+function panel:ShowEntry(id)
+    local entry = Current.Guild().entries[id]
+    if not entry or not entry.roster then return end
+    Current.SetRoster(entry.roster)
+    shownRoster, playerFilter, hiddenKinds, showUndone, selected = entry.roster, nil, {}, true, id
+    Main.SelectTab(self)
+    self:Refresh()
+    listBox:ScrollToElementDataByPredicate(function(line) return line.id == id end, ScrollBoxConstants.AlignCenter)
 end
 
 panel:SetScript("OnShow", panel.Refresh)

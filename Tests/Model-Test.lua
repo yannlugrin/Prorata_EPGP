@@ -1015,6 +1015,31 @@ do
         "the ledger vouches for an endorsed key and the root; not for a key entry nobody endorsed, nor no key entry")
     check(next(Registry.OtherKeys(g, P1, witness.public)) == nil and Registry.OtherKeys(g, P1, owner.public)[witness.public] == 3,
         "the owner's client is told of a key the ledger doesn't vouch for, never of one it does")
+
+    -- The Audit tab's lines.
+    as(keyOf("\9"))
+    local forgedEP = ns.Ledger.AwardEP(g, roster, { P2 }, 50, "correction", T0 + 30, P1)
+    ns.Ledger.Reject(g, fresh2)
+    check(type(g.rejected[fresh2]) == "table" and g.rejected[fresh2].author == P2 and g.rejected[fresh2].kind == "ep"
+        and g.rejected[fresh2].time == T0 + 21, "a removed entry keeps its author, time and kind for the Audit tab")
+    local lines = Registry.Audit(g)
+    local function line(kind, test)
+        for _, l in ipairs(lines) do
+            if l.kind == kind and test(l) then return l end
+        end
+    end
+    local conflict = line("conflict", function(l) return l.id == forgedEP end)
+    check(conflict and not conflict.undone and conflict.author == P1, "a conflict is listed by entry")
+    check(line("conflict", function(l) return l.id == odd end) == nil, "an entry whose key got registered no longer is")
+    check(line("key", function(l) return l.key == keyOf("\9").public end) == nil, "nor its key, listed by entry instead")
+    local rootLine = line("key", function(l) return l.author == OFFICER end)
+    check(rootLine and rootLine.record.root and not rootLine.vouched, "the root, not fully endorsed yet, is listed")
+    local otherKey = line("key", function(l) return l.author == P1 and l.key == witness.public end)
+    check(otherKey and otherKey.vouched and otherKey.count == 2, "a key not vouched for while another of its owner's is: flagged")
+    check(line("key", function(l) return l.author == P1 and l.key == owner.public end) == nil, "a fully endorsed key isn't")
+    local removed = line("removed", function(l) return l.id == fresh2 end)
+    check(removed and removed.author == P2 and removed.removed.kind == "ep", "a removed entry is listed, with its author")
+    check(lines[1].time >= lines[#lines].time and lines[1].id == forgedEP, "newest first")
     ns.data = nil
 end
 

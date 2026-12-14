@@ -31,7 +31,8 @@ ns.Store = Store
 ---changed from Permissions.DEFAULT_RANK; made from the ledger
 ---@field checked table<string, true>? by entry ID: the entries whose signature checked (Ledger.Confirm), and this account's
 ---own once signed
----@field rejected table<string, true>? by entry ID: entries removed for a bad signature, refused from then on (Ledger.Reject)
+---@field rejected table<string, Prorata.Removed|true>? by entry ID: entries removed for a bad signature, refused from then
+---on (Ledger.Reject): their author, time, kind and roster; true from earlier builds
 ---@field keys table<string, table<string, Prorata.KeyRecord>> by character GUID, then public key: the keys registered by
 ---key entries; made from the ledger (Registry)
 ---@field endorsing table<string, { key: string, held: Prorata.Endorsement[] }>? by character GUID: the endorsements this

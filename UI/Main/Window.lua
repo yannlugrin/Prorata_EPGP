@@ -6,6 +6,7 @@ local addonName, ns = ...
 ---@field Window Frame
 ---@field NewRoster fun() defined by the Rosters tab
 ---@field SetNotice fun(text: string?) a line under the title bar, above every tab; nil removes it
+---@field SetTabShown fun(panel: Frame, shown: boolean)
 ---@field WIDTH number
 local Main = {}
 ns.Main = Main
@@ -48,8 +49,25 @@ end
 
 -- Tabs -------------------------------------------------------------------------------------------
 
----@type { tab: Button, panel: Frame }[] in tab order
+---@type { tab: Button, panel: Frame, hidden: boolean? }[] in tab order
 local tabs = {}
+
+---Anchors the shown tabs one after the other, along the window's bottom.
+local function lineUpTabs()
+    local previous
+    for _, entry in ipairs(tabs) do
+        entry.tab:ClearAllPoints()
+        entry.tab:SetShown(not entry.hidden)
+        if not entry.hidden then
+            if previous then
+                entry.tab:SetPoint("LEFT", previous, "RIGHT", TAB_SPACING, 0)
+            else
+                entry.tab:SetPoint("TOPLEFT", window, "BOTTOMLEFT", 12, 2)
+            end
+            previous = entry.tab
+        end
+    end
+end
 
 -- Notice -----------------------------------------------------------------------------------------
 
@@ -93,18 +111,27 @@ function Main.AddTab(label, panel)
     local tab = CreateFrame("Button", nil, window, "PanelTabButtonTemplate")
     tab:SetID(#tabs + 1)
     tab:SetText(label)
-    if tabs[1] then
-        tab:SetPoint("LEFT", tabs[#tabs].tab, "RIGHT", TAB_SPACING, 0)
-    else
-        tab:SetPoint("TOPLEFT", window, "BOTTOMLEFT", 12, 2)
-    end
     PanelTemplates_TabResize(tab, 0)
     tab:SetScript("OnClick", function() Main.SelectTab(panel) end)
     tabs[#tabs + 1] = { tab = tab, panel = panel }
+    lineUpTabs()
     place(panel)
     PanelTemplates_SetNumTabs(window, #tabs)
     Main.SelectTab(tabs[1].panel)
     ns.Skin.Apply(function(S) S.Tab(tab) end)
+end
+
+---Shows or hides a tab (one for officers only); hiding the tab shown shows the first one.
+---@param panel Frame
+---@param shown boolean
+function Main.SetTabShown(panel, shown)
+    for _, entry in ipairs(tabs) do
+        if entry.panel == panel and entry.hidden ~= not shown then
+            entry.hidden = not shown
+            lineUpTabs()
+            if not shown and panel:IsShown() then Main.SelectTab(tabs[1].panel) end
+        end
+    end
 end
 
 -- Skin -------------------------------------------------------------------------------------------

@@ -368,3 +368,69 @@ function Registry.OtherKeys(guild, character, key)
     end
     return found
 end
+
+-- Audit ------------------------------------------------------------------------------------------
+
+---A line of the Audit tab: what needs an officer's eye.
+---@class Prorata.AuditLine
+---@field kind "conflict"|"key"|"removed" an entry in conflict; a key not fully endorsed; an entry removed for a bad
+---signature
+---@field time number the entry's; a key's: its newest entry's
+---@field author string? the GUID of the entry's author, or of the key's owner; nil for a removal of an earlier build
+---@field id string? an entry's ID (conflict, removed)
+---@field entry Prorata.Entry? a conflict's entry
+---@field undone boolean? a conflict: undone
+---@field key string? the key: a conflict's, a key's
+---@field count integer? a key: the entries signed with it, key entries aside
+---@field record Prorata.KeyRecord? a key: its registration, nil without a key entry
+---@field vouched boolean? a key: whether another key of its owner is vouched for (Registry.Vouched): then this one isn't
+---theirs as far as the ledger knows
+---@field removed Prorata.Removed? a removal: what was kept of the entry
+
+---What needs an officer's eye, newest first: the entries in conflict, undone ones included; the keys used in the ledger
+---that aren't fully endorsed, their owner's conflicts aside (those are listed by entry); the entries removed for a bad
+---signature.
+---@param guild Prorata.Guild
+---@return Prorata.AuditLine[]
+function Registry.Audit(guild)
+    local lines, reverted, used = {}, {}, {}
+    for id, entry in pairs(guild.entries) do
+        local status = Registry.Status(guild, entry)
+        if status == "conflict" then
+            local roster = entry.roster
+            if roster and not reverted[roster] then reverted[roster] = ns.Ledger.RevertedSet(guild, roster) end
+            lines[#lines + 1] = { kind = "conflict", time = tonumber(entry.time) or 0, author = entry.author, id = id,
+                entry = entry, key = entry.pubkey, undone = roster ~= nil and reverted[roster][id] == true }
+        elseif type(entry.pubkey) == "string" and type(entry.author) == "string" then
+            local byKey = used[entry.author] or {}
+            used[entry.author] = byKey
+            local key = byKey[entry.pubkey] or { count = 0, time = 0 }
+            byKey[entry.pubkey] = key
+            if entry.kind ~= "key" then key.count = key.count + 1 end
+            key.time = math.max(key.time, tonumber(entry.time) or 0)
+        end
+    end
+    for author, byKey in pairs(used) do
+        local vouched = false
+        for key in pairs(byKey) do
+            if Registry.Vouched(guild, author, key) then vouched = true end
+        end
+        for key, seen in pairs(byKey) do
+            local record = Registry.Record(guild, author, key)
+            if not (record and record.full) then
+                lines[#lines + 1] = { kind = "key", time = seen.time, author = author, key = key, count = seen.count,
+                    record = record, vouched = vouched and not Registry.Vouched(guild, author, key) }
+            end
+        end
+    end
+    for id, removed in pairs(guild.rejected or {}) do
+        local known = type(removed) == "table" and removed or nil
+        lines[#lines + 1] = { kind = "removed", time = known and tonumber(known.time) or 0, id = id,
+            author = known and known.author, removed = known }
+    end
+    table.sort(lines, function(a, b)
+        if a.time ~= b.time then return a.time > b.time end
+        return (a.id or a.key or "") < (b.id or b.key or "")
+    end)
+    return lines
+end

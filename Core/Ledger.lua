@@ -299,16 +299,26 @@ function Ledger.Shareable(entry)
     return type(entry.sig) == "string"
 end
 
+---What is kept of an entry removed for a bad signature.
+---@class Prorata.Removed
+---@field author string
+---@field time number
+---@field kind Prorata.EntryKind
+---@field roster string?
+
 ---Removes an entry whose signature doesn't check: a forged or altered entry. Its ID is refused from then on (never
 ---inserted, never asked for), the same on every client, and the entries naming it stay. Like Ledger.Insert, it leaves
 ---the state for Ledger.Settle.
 ---@param guild Prorata.Guild
 ---@param id string
 function Ledger.Reject(guild, id)
+    local entry = guild.entries[id]
     guild.entries[id] = nil
     if guild.checked then guild.checked[id] = nil end
     guild.rejected = guild.rejected or {}
-    guild.rejected[id] = true
+    -- What the Audit tab says of it.
+    guild.rejected[id] = entry and { author = entry.author, time = entry.time, kind = entry.kind, roster = entry.roster }
+        or true
     Ledger.Forget(guild)
     unsettled[guild] = true
 end
