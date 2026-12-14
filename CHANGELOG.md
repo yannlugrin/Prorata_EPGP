@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- The GP formula's defaults: base 5.525 and item level step 10, so an epic chest of item level 65 costs 500 GP and the previous raid's items, 5 item levels lower, cost 71% of the new ones. When a new raid comes out, multiply the base by 0.707 to keep its chest at 500. A new roster's base GP is 500.
+
 ## [0.1.0-beta.2] - 2026-12-14
 
 A beta to test the shared ledger with your guild. Everyone in the test needs this version: older ones can't read its messages. Your Prorata data is cleared once at the first login, so start fresh together.

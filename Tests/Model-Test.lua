@@ -1360,7 +1360,7 @@ do
     check(#changes == 7, "every roster change is recorded, an unchanged setting not")
     check(changes[1].change == "create" and changes[1].new == "Main", "the creation, with its name")
     check(changes[2].change == "rename" and changes[2].old == "Main" and changes[2].new == "Main raid", "a rename, before and after")
-    check(changes[3].change == "setting" and changes[3].key == "baseGP" and changes[3].old == 100 and changes[3].new == 50
+    check(changes[3].change == "setting" and changes[3].key == "baseGP" and changes[3].old == 500 and changes[3].new == 50
         and changes[3].author == OTHER, "a setting, before and after, with its author")
     check(changes[4].change == "add" and changes[5].change == "remove" and changes[4].players[1] == P1, "members added and removed")
     check(changes[6].change == "archive" and changes[7].change == "unarchive", "archived and brought back")
@@ -1523,17 +1523,19 @@ do
     local ruleset = ns.Rulesets.Get(guild)
     local settings = ns.Prices.Settings(ruleset)
     local EPIC, RARE, COMMON = 4, 3, 1
-    -- epgpweb's own examples, with its constant 0.483.
+    -- epgpweb's own examples, with its constant 0.483 and its item level step 26.
     local webGuild = ns.Store.NewGuild()
     ns.Rulesets.SetPriceSetting(webGuild, ns.Rulesets.DEFAULT, "base", 0.483, T0, OFFICER)
+    ns.Rulesets.SetPriceSetting(webGuild, ns.Rulesets.DEFAULT, "ilvlStep", 26, T0, OFFICER)
     local web = ns.Prices.Settings(ns.Rulesets.Get(webGuild))
     check(ns.Prices.Price(web, 200, EPIC, "twoHand") == 199, "epgpweb: an epic two-hander of ilvl 200 is 199 GP")
     check(ns.Prices.Price(web, 226, EPIC, "twoHand") == 399, "epgpweb: an epic two-hander of ilvl 226 is 399 GP")
     check(ns.Prices.Price(web, 200, RARE, "twoHand") == 99, "epgpweb: a rare two-hander of ilvl 200 is 99 GP")
 
-    check(ns.Prices.Price(settings, 65, EPIC, "major") == 273, "an epic chest of ilvl 65 is 273 GP")
-    check(ns.Prices.Price(settings, 65, EPIC, "minor") == 136, "an epic neck of ilvl 65 is 136 GP")
-    check(ns.Prices.Price(settings, 65, EPIC, "medium") == 204, "epic shoulders of ilvl 65 are 204 GP")
+    check(ns.Prices.Price(settings, 65, EPIC, "major") == 500, "an epic chest of ilvl 65 is 500 GP")
+    check(ns.Prices.Price(settings, 65, EPIC, "minor") == 250, "an epic neck of ilvl 65 is 250 GP")
+    check(ns.Prices.Price(settings, 65, EPIC, "medium") == 375, "epic shoulders of ilvl 65 are 375 GP")
+    check(ns.Prices.Price(settings, 75, EPIC, "major") == 1000, "10 item levels more double the price")
     check(ns.Prices.Price(settings, 65, COMMON, "major") == nil, "a common item has no price")
     check(ns.Prices.Price(settings, 65, EPIC, nil) == nil, "an item without a slot has no price")
 
@@ -1585,8 +1587,9 @@ do
     end
     -- The default ruleset as the ledger makes it now.
     local function ruleset() return (ns.Rulesets.Get(guild)) end
-    -- Decimals: prices rounded down to them, outcome shares to the nearest.
-    check(set("decimals", 1), "one decimal")
+    -- Decimals: prices rounded down to them, outcome shares to the nearest. With epgpweb's step and a base whose
+    -- prices have decimals.
+    check(set("base", 48.3) and set("ilvlStep", 26) and set("decimals", 1), "one decimal")
     local settings = ns.Prices.Settings(ruleset())
     check(ns.Prices.Price(settings, 65, EPIC, "major") == 273.2, "an epic chest of ilvl 65 is 273.2 GP with one decimal")
     check(ns.Prices.Price(settings, 65, EPIC, "minor") == 136.6, "an epic neck of ilvl 65 is 136.6 GP with one decimal (136.61, rounded down)")
@@ -1598,6 +1601,8 @@ do
     check(select(2, set("decimals", 3)) == "value" and select(2, set("decimals", 1.5)) == "value",
         "decimals are 0, 1 or 2")
     set("decimals", nil)
+    set("base", nil)
+    set("ilvlStep", nil)
 
     -- GP as shown and as typed.
     local show = ns.Prices.Show
@@ -1622,9 +1627,9 @@ do
     local rare = ns.Prices.Price(settings, 65, RARE, "major")
     check(set("offsets.rare", -0.5), "a quality's offset is changed")
     settings = ns.Prices.Settings(ruleset())
-    check(ns.Prices.Price(settings, 65, RARE, "major") > rare and ns.Prices.Price(settings, 65, EPIC, "major") == 273,
+    check(ns.Prices.Price(settings, 65, RARE, "major") > rare and ns.Prices.Price(settings, 65, EPIC, "major") == 500,
         "the rare's price follows its offset, the epic's doesn't move")
-    check(ns.Prices.Price(settings, 65, LEGENDARY, "major") == 546, "a legendary is twice an epic by default")
+    check(ns.Prices.Price(settings, 65, LEGENDARY, "major") == 1000, "a legendary is twice an epic by default")
 
     -- A use turned off: the slot's price for it, and nobody asked about it; the other uses keep theirs.
     check(set("uses.tank", false), "the tank's prices turned off")
@@ -1660,10 +1665,10 @@ do
     check(modOf(settings, "mainHand", { hunter = true }) == 0.4 and modOf(settings, "mainHand", { tank = true }) == 0.6
         and modOf(settings, "mainHand", { offHand = true }) == 1.5, "a main-hand: the hunter's or the tank's, never the off-hand's")
     check(modOf(settings, "oneHand", { hunter = true, tank = true, offHand = true }) == 0.4, "the hunter's comes first")
-    -- An epic one-hander of item level 65: 273.2 × 0.4, × 0.6, × 0.25, rounded down.
+    -- An epic one-hander of item level 65: 500.07 × 0.4, × 0.6, × 0.25, rounded down.
     local groups = ns.Prices.UsePrices(settings, 65, EPIC, "oneHand")
     check(#groups == 3 and groups[1].uses[1] == "hunter" and groups[2].uses[1] == "tank"
-        and groups[3].uses[1] == "offHand" and groups[3].gp == 68, "different prices, one group each, hunter first")
+        and groups[3].uses[1] == "offHand" and groups[3].gp == 125, "different prices, one group each, hunter first")
     set("mods.tankOneHand", 0.4)
     settings = ns.Prices.Settings(ruleset())
     groups = ns.Prices.UsePrices(settings, 65, EPIC, "oneHand")
@@ -1679,14 +1684,14 @@ do
     check(select(2, set("base", 0)) == "value" and select(2, set("base", "50")) == "value"
         and select(2, set("offSpecPercent", 101)) == "value" and select(2, set("mods.twoHand", -1)) == "value",
         "a value out of its limits is refused")
-    check(set("base", 60) and set("base", 48.3) and ruleset().priceSettings.base.value == nil,
+    check(set("base", 60) and set("base", 5.525) and ruleset().priceSettings.base.value == nil,
         "the default value is kept as the default")
     local before = count(guild.entries)
-    check(set("base", 48.3) and count(guild.entries) == before, "a setting unchanged writes nothing")
+    check(set("base", 5.525) and count(guild.entries) == before, "a setting unchanged writes nothing")
     set("base", 60)
     ns.Rulesets.ResetPriceSettings(guild, ns.Rulesets.DEFAULT, T0 + 1, OTHER)
     settings = ns.Prices.Settings(ruleset())
-    check(settings.base == 48.3 and settings.uses.tank and settings.offsets.rare == -1 and settings.offSpecPercent == 0,
+    check(settings.base == 5.525 and settings.uses.tank and settings.offsets.rare == -1 and settings.offSpecPercent == 0,
         "a reset puts every setting back")
     local resets = 0
     for _, entry in pairs(guild.entries) do
@@ -1778,7 +1783,7 @@ do
 
     local raid10, err = R.Create(guild, "  Raid   10 ", DEFAULT_NAME, tick(), OFFICER)
     check(raid10 and not err and guild.rulesets[raid10].name == "Raid 10", "a ruleset is created, its name cleaned")
-    check(ns.Prices.Settings(guild.rulesets[raid10]).base == 48.3, "a new ruleset starts from the default formula")
+    check(ns.Prices.Settings(guild.rulesets[raid10]).base == 5.525, "a new ruleset starts from the default formula")
     check(select(2, R.Create(guild, "raid 10", DEFAULT_NAME, t, OFFICER)) == "taken"
         and select(2, R.Create(guild, "DEFAULT", DEFAULT_NAME, t, OFFICER)) == "taken"
         and select(2, R.Create(guild, " ", DEFAULT_NAME, t, OFFICER)) == "name"
@@ -1949,7 +1954,7 @@ do
     check(Export.Plain("|cffa335ee|Hitem:19019::::|h[Thunderfury]|h|r") == "[Thunderfury]"
         and Export.Plain("a || b") == "a | b", "a link keeps its text, colours go")
 
-    local guild, main = fresh({ startingEP = 0 })
+    local guild, main = fresh({ startingEP = 0, baseGP = 100 })
     ns.Characters.Record(guild, P1, "Ann Smith", "MAGE")
     ns.Characters.Record(guild, P2, "Bob, Jr", "WARRIOR")
     ns.Characters.Record(guild, OFFICER, "Olga", "PRIEST")

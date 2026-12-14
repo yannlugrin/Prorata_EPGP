@@ -32,7 +32,7 @@ ns.Rosters = Rosters
 ---A new roster's settings.
 Rosters.DEFAULT_SETTINGS = {
     startingEP = 0,
-    baseGP = 100,
+    baseGP = 500,
     minEP = 0,
     sessionEP = 100,
     startBonusEP = 0,
