@@ -4,6 +4,17 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.1.0-beta.2] - 2026-12-14
+
+A beta to test the shared ledger with your guild. Everyone in the test needs this version: older ones can't read its messages. Your Prorata data is cleared once at the first login, so start fresh together.
+
+- Every entry is shared with the guild and checked by every player's Prorata: everyone sees the same standings.
+- To start a raid session, the group leader needs two other group members with Prorata, on two other accounts, to witness it. Any group leader can start one.
+- Officers can undo a whole raid in one go, from History or `/prorata undo session`.
+- New: the loot window with the raiders' answers, the award window, the GP formula and rulesets, the History, Rosters and Audit tabs, the player card, and export.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Added
 
 - EP/GP correction, from the Standings tab: add or remove EP or GP for chosen players of the roster, members or in its ledger (from the group, your target, or a name with the game's name completion) or the whole roster, with a required note, and a preview of each player's EP, GP and priority after it.
@@ -67,5 +78,6 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0-beta.2...HEAD
+[0.1.0-beta.2]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.1
