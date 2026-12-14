@@ -30,6 +30,12 @@ ns.Store = Store
 ---@field checked table<string, true>? by entry ID: the entries whose signature checked (Ledger.Confirm), and this account's
 ---own once signed
 ---@field rejected table<string, true>? by entry ID: entries removed for a bad signature, refused from then on (Ledger.Reject)
+---@field keys table<string, table<string, Prorata.KeyRecord>> by character GUID, then public key: the keys registered by
+---key entries; made from the ledger (Registry)
+---@field endorsing table<string, { key: string, held: Prorata.Endorsement[] }>? by character GUID: the endorsements this
+---account holds for that character's key, checked, until its key entry is written (Endorsing); not shared
+---@field root string? the root key entry's ID: the first one, an officer's, which needs no endorsement; made from the
+---ledger (Registry)
 
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings
@@ -90,6 +96,15 @@ end
 -- rosters, rulesets and permissions made from the ledger. 3: entries named by their hash, with their parents. 4: entries
 -- carrying their author's key, signed.
 Store.DATA_VERSION = 4
+
+---The guild's key in the saved data ("club:<ID>"); nil for a guild table that isn't saved.
+---@param guild Prorata.Guild
+---@return string?
+function Store.KeyOf(guild)
+    for key, data in pairs(ns.data and ns.data.guilds or {}) do
+        if data == guild then return key end
+    end
+end
 
 ---An empty guild data table.
 ---@return Prorata.Guild

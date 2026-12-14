@@ -726,6 +726,58 @@ local function log()
     end
 end
 
+-- Keys -------------------------------------------------------------------------------------------
+
+---Prints the keys registered in the guild played, with their state and who endorsed them, then this character's own
+---when it isn't registered yet.
+local function keys()
+    local guildKey = ns.Current.GuildKey()
+    if guildKey == "none" then
+        ns.Print(L["Keys are registered in a guild only."])
+        return
+    end
+    local guild = ns.Current.Guild()
+    -- An endorser who wrote nothing may be known from the guild list only.
+    local listed = {}
+    for _, member in ipairs(ns.Current.GuildMembers()) do listed[member.guid] = member.name end
+    local function name(guid) return guild.characters[guid] and ns.Characters.Name(guild, guid) or listed[guid] or guid end
+    local lines = {}
+    for guid, list in pairs(guild.keys or {}) do
+        for key, record in pairs(list) do
+            local state = record.full and L["endorsed by an officer and a witness"]
+                or record.root and L["the guild's first key"]
+                or L["waiting for an officer's and a witness's endorsement"]
+            local last = guild.entries[record.full or record.entries[#record.entries]]
+            local endorsers = {}
+            for _, e in ipairs(last and last.endorsements or {}) do
+                if e.officer then endorsers[#endorsers + 1] = L["%s (officer)"]:format(name(e.officer.by)) end
+                endorsers[#endorsers + 1] = name(e.by)
+            end
+            local text = L["%s, key %s: %s"]:format(name(guid), key:sub(1, 8), state)
+            if endorsers[1] then text = text .. " " .. L["(endorsed by %s)"]:format(table.concat(endorsers, ", ")) end
+            lines[#lines + 1] = text
+        end
+    end
+    table.sort(lines)
+    ns.Print(L["Keys registered in %s:"]:format(GetGuildInfo("player") or guildKey))
+    if not lines[1] then ns.Print(L["none"]) end
+    for _, line in ipairs(lines) do ns.Print(line) end
+    local public = ns.Keys.Public()
+    if public and not ns.Registry.Record(guild, ns.Current.Player(), public) then
+        ns.Print(L["Your key %s isn't registered in this guild yet."]:format(public:sub(1, 8)))
+    end
+    local endorsers = {}
+    for _, e in ipairs(ns.Endorsing.Held()) do
+        if e.officer then endorsers[#endorsers + 1] = L["%s (officer)"]:format(name(e.officer.by)) end
+        endorsers[#endorsers + 1] = name(e.by)
+    end
+    if endorsers[1] then
+        ns.Print(L["Endorsements of your key waiting for its key entry: %s."]:format(table.concat(endorsers, ", ")))
+    end
+    local given = ns.Endorsing.Given()
+    if given[1] then ns.Print(L["Endorsements you gave this session: %s."]:format(table.concat(given, ", "))) end
+end
+
 -- Dispatch ---------------------------------------------------------------------------------------
 
 local function help()
@@ -751,6 +803,7 @@ local function help()
         "/prorata log — " .. L["the last ten entries"],
         "/prorata settings — " .. L["open the settings"],
         "/prorata sync — " .. L["what sync knows: the guild, the heads sent, the messages received"],
+        "/prorata keys — " .. L["the keys registered in the guild, and who endorsed them"],
     }) do
         -- The chat reads "|" as the start of an escape sequence ("|r" ends a colour): "||" shows one.
         ns.Print((line:gsub("|", "||")))
@@ -778,6 +831,7 @@ local commands = {
     log = log,
     settings = function() ns.SettingsPanel.Open() end,
     sync = function() ns.Live.Report() end,
+    keys = keys,
 }
 
 ---Runs a /prorata command line.

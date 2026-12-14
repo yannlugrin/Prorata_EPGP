@@ -39,11 +39,13 @@ Core\Standings.lua
 Core\Prices.lua
 Core\Rulesets.lua
 Core\Permissions.lua
+Core\Registry.lua
 Core\Loot.lua
 Core\Current.lua
 Core\Signing.lua
 Core\Checking.lua
 Core\Live.lua
+Core\Endorsing.lua
 Core\Comm.lua
 Core\Commands.lua
 

@@ -17,6 +17,8 @@ local addonName, ns = ...
 ---@field Keys Prorata.Keys
 ---@field Signing Prorata.Signing
 ---@field Checking Prorata.Checking
+---@field Registry Prorata.Registry
+---@field Endorsing Prorata.Endorsing
 ---@field Versions Prorata.Versions
 ---@field Live Prorata.Live
 ---@field Sync Prorata.Sync
@@ -101,6 +103,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         -- What came by sync and wasn't checked before the last logout.
         ns.Checking.Start()
         ns.Live.Start()
+        ns.Endorsing.Start()
         ns.Launcher.Register()
         -- Players coming online or into the zone don't always change the group: look every few seconds.
         C_Timer.NewTicker(10, ns.Current.CheckSessions)

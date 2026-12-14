@@ -2,7 +2,7 @@ local _, ns = ...
 ---@cast ns Prorata.Namespace
 
 ---What the ledger's changes make: the rosters with their settings and members, the rulesets with their prices, the
----permissions, the sessions. Nothing changes them but an entry: each module writes its changes as entries and applies
+---permissions, the sessions, the keys registered. Nothing changes them but an entry: each module writes its changes as entries and applies
 ---them here, and the whole is rebuilt by replaying the entries in the chain's order (Ledger.Order), the last change
 ---winning. Every player who holds the same entries gets the same rosters, rulesets, permissions and sessions, whatever
 ---order the entries arrived in.
@@ -17,19 +17,21 @@ local APPLY = {
     ruleset = function(guild, id, entry) ns.Rulesets.Apply(guild, id, entry) end,
     permission = function(guild, id, entry) ns.Permissions.Apply(guild, id, entry) end,
     session = function(guild, id, entry) ns.Sessions.Apply(guild, id, entry) end,
+    key = function(guild, id, entry) ns.Registry.Apply(guild, id, entry) end,
 }
 
----Whether the entry changes the rosters, the rulesets, the permissions or the sessions.
+---Whether the entry changes the rosters, the rulesets, the permissions, the sessions or the keys registered.
 ---@param entry Prorata.Entry
 ---@return boolean
 function State.IsChange(entry)
     return APPLY[entry.kind] ~= nil
 end
 
----Rebuilds the guild's rosters, rulesets, permissions and sessions from its entries.
+---Rebuilds the guild's rosters, rulesets, permissions, sessions and keys registered from its entries.
 ---@param guild Prorata.Guild
 function State.Rebuild(guild)
     guild.rosters, guild.rulesets, guild.permissions, guild.sessions = {}, {}, {}, {}
+    guild.keys, guild.root = {}, nil
     guild.deletedRosters, guild.deletedRulesets = {}, {}
     ns.Rulesets.All(guild)
     local entries = guild.entries

@@ -85,6 +85,16 @@ function Canonical.Bytes(entry)
     return table.concat(out)
 end
 
+---The bytes of other signed values (an endorsement, Registry): a domain of their own, then the table.
+---@param domain string
+---@param t table
+---@return string
+function Canonical.Encode(domain, t)
+    local out = { domain }
+    encodeTable(t, out)
+    return table.concat(out)
+end
+
 ---Whether the entry's signature checks with the key it carries: about 250 ms in game, spread over frames inside a
 ---coroutine (Crypto.Slice). Whether that key is its author's is for the caller to know.
 ---@param entry table

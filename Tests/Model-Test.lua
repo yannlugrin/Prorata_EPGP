@@ -10,7 +10,7 @@ local ns = {}
 for _, file in ipairs({
     "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Sync.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
-    "Core/Permissions.lua",
+    "Core/Permissions.lua", "Core/Registry.lua",
 }) do
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
@@ -849,6 +849,142 @@ do
     local mine = ns.Ledger.AwardEP(guild, main, { P1 }, 2, "correction", T0 + 5, OFFICER)
     check(not ns.Ledger.Shareable(guild.entries[mine]) and not ns.Ledger.ToCheck(guild, mine)
         and ns.Ledger.Confirm(guild, mine) == nil and guild.entries[mine], "an entry not signed yet is neither sent nor rejected")
+    ns.data = nil
+end
+
+-- Keys and endorsements --------------------------------------------------------------------------
+
+do
+    local Registry = ns.Registry
+    local function keyOf(byte)
+        local seed = byte:rep(32)
+        return { seed = ns.Crypto.ToHex(seed), public = ns.Crypto.ToHex(ns.Crypto.Ed25519.PublicKey(seed)) }
+    end
+    -- Three accounts: a player's (P1, rank 5), an officer's (rank 1), a witness's (OTHER, rank 5). Ranks 0 to 2 manage
+    -- the rosters by default.
+    local owner, officer, witness = keyOf("\1"), keyOf("\2"), keyOf("\3")
+    local function as(key) ns.data = { key = key } end
+    local function signAll(guild)
+        for _, id in ipairs(ns.Ledger.Order(guild)) do
+            local entry = guild.entries[id]
+            if not entry.sig then
+                as(entry.pubkey == owner.public and owner or entry.pubkey == officer.public and officer or witness)
+                ns.Keys.SignEntry(entry)
+            end
+        end
+    end
+
+    -- The root: the first key entry of an officer, with no endorsement.
+    as(witness)
+    local guild = fresh()
+    check(Registry.Record(guild, OTHER, witness.public) == nil, "no key registered at first")
+    local early = Registry.Write(guild, "club:1", nil, 5, T0 + 1, OTHER)
+    check(guild.root == nil and Registry.Record(guild, OTHER, witness.public).entries[1] == early,
+        "a key entry registers its author's key, but a rank that doesn't manage the rosters can't be the root")
+    check(ns.State.IsChange(guild.entries[early]) and select(2, ns.Ledger.CanRevert(guild, early)) == "change",
+        "a key entry can't be undone")
+    as(officer)
+    local rootId = Registry.Write(guild, "club:1", nil, 1, T0 + 2, OFFICER)
+    local rootRecord = Registry.Record(guild, OFFICER, officer.public)
+    check(guild.root == rootId and rootRecord.root and not rootRecord.full, "an officer's first key entry is the root")
+    check(not Registry.Wrote(guild, P1, owner.public), "a player who wrote nothing needs no key entry")
+    as(owner)
+    ns.Ledger.AwardEP(guild, next(guild.rosters), { P2 }, 5, "correction", T0 + 3, P1)
+    check(Registry.Wrote(guild, P1, owner.public) and not Registry.Wrote(guild, OTHER, witness.public),
+        "a player who wrote an entry needs one; a key entry alone doesn't count")
+
+    -- Endorsements: the officer's, then the witness's, which covers it.
+    as(officer)
+    local byOfficer = Registry.Endorse("club:1", P1, owner.public, OFFICER, 1)
+    check(Registry.Checks("club:1", P1, owner.public, byOfficer), "an officer's endorsement checks")
+    check(not Registry.Checks("club:1", P2, owner.public, byOfficer) and not Registry.Checks("club:2", P1, owner.public,
+        byOfficer), "not for another character, nor in another guild")
+    as(witness)
+    local byWitness = Registry.Endorse("club:1", P1, owner.public, OTHER, 5, byOfficer)
+    check(Registry.Checks("club:1", P1, owner.public, byWitness), "a witness's endorsement checks, the officer's inside")
+    local claimed = { by = byWitness.by, rank = byWitness.rank, pubkey = byWitness.pubkey, sig = byWitness.sig,
+        officer = { by = byOfficer.by, rank = 0, pubkey = byOfficer.pubkey, sig = byOfficer.sig } }
+    check(not Registry.Checks("club:1", P1, owner.public, claimed), "another rank for the officer doesn't check")
+
+    -- Full: an officer witnessed by a player who isn't one, neither of them the owner.
+    local function full(author, e) return Registry.IsFull(guild, { author = author, endorsements = { e } }) end
+    check(full(P1, byWitness), "an officer's endorsement witnessed by a player who isn't one: fully endorsed")
+    check(not full(P1, byOfficer), "an officer's alone isn't")
+    check(not full(OTHER, byWitness) and not full(OFFICER, byWitness), "nor endorsed by its owner")
+    check(not full(P1, { by = OTHER, rank = 1, pubkey = byWitness.pubkey, sig = byWitness.sig, officer = byOfficer }),
+        "nor witnessed by another officer")
+    check(not full(P1, { by = OFFICER, rank = 5, pubkey = byWitness.pubkey, sig = byWitness.sig, officer = byOfficer }),
+        "nor witnessed by the officer themselves")
+
+    as(owner)
+    local keyId = Registry.Write(guild, "club:1", { byWitness }, 5, T0 + 4, P1)
+    local record = Registry.Record(guild, P1, owner.public)
+    check(record.full == keyId and record.entries[1] == keyId and not record.root, "the owner's key entry registers it fully")
+    check(Registry.Verify(guild.entries[keyId], "club:1") and not Registry.Verify(guild.entries[keyId], "club:2"),
+        "its endorsements check, for its own guild only")
+
+    -- Received elsewhere: the same registry; a forged endorsement rejects the whole key entry.
+    local forged = Registry.Write(guild, "club:1", { claimed }, 5, T0 + 5, P1)
+    signAll(guild)
+    local other = ns.Store.NewGuild()
+    for _, id in ipairs(ns.Ledger.Order(guild)) do ns.Ledger.Receive(other, guild.entries[id], id) end
+    check(other.root == rootId and Registry.Record(other, P1, owner.public).full == keyId, "the same registry anywhere")
+    check(ns.Ledger.Confirm(other, keyId) == true, "a key entry whose endorsements check is confirmed")
+    check(ns.Ledger.Confirm(other, forged) == false and other.rejected[forged], "one with a forged endorsement is rejected")
+    ns.Ledger.Settle(other)
+    check(#Registry.Record(other, P1, owner.public).entries == 1, "and registers nothing")
+
+    -- Officers as the permissions stand at that point of the chain.
+    as(officer)
+    assert(ns.Permissions.Set(guild, "rosters", 0, T0 + 6, OFFICER, 0))
+    as(owner)
+    local after = Registry.Write(guild, "club:2", { byWitness }, 5, T0 + 7, P3)
+    check(Registry.Record(guild, P3, owner.public).full == nil,
+        "once rank 1 no longer manages the rosters, its endorsement doesn't make a key fully endorsed")
+    ns.State.Rebuild(guild)
+    check(Registry.Record(guild, P1, owner.public).full == keyId and Registry.Record(guild, P3, owner.public).full == nil
+        and guild.entries[after], "but a key endorsed before stays so")
+
+    -- What a key needs next.
+    as(officer)
+    local g = fresh()
+    local plan = Registry.Plan(g, OFFICER, officer.public, {}, 1)
+    check(plan.write and #plan.write == 0, "an officer who wrote an entry registers at once, with no endorsement at hand")
+    Registry.Write(g, "club:1", plan.write, 1, T0 + 10, OFFICER)
+    check(g.root and Registry.Plan(g, OFFICER, officer.public, {}, 1).ask == "officer",
+        "then asks another officer, for the full key entry")
+    plan = Registry.Plan(g, P1, owner.public, {}, 5)
+    check(plan.ask == "officer" and not plan.anyone and not plan.write, "a key not used yet: an officer is asked")
+    as(owner)
+    ns.Ledger.AwardEP(g, next(g.rosters), { P2 }, 5, "correction", T0 + 11, P1)
+    plan = Registry.Plan(g, P1, owner.public, {}, 5)
+    check(plan.ask == "officer" and plan.anyone, "used: any member will do when no officer can be asked")
+    local held = {}
+    Registry.Hold(held, byOfficer)
+    Registry.Hold(held, byOfficer)
+    check(#held == 1, "an endorser's endorsement is held once")
+    plan = Registry.Plan(g, P1, owner.public, held, 5)
+    check(plan.ask == "witness" and plan.officer == byOfficer, "an officer's held: a witness is asked for it")
+    as(witness)
+    local plain = Registry.Endorse("club:1", P1, owner.public, OTHER, 5)
+    Registry.Hold(held, plain)
+    check(Registry.Endorsers(held, P1) == 2, "two endorsers")
+    plan = Registry.Plan(g, P1, owner.public, held, 5)
+    check(plan.write and #plan.write == 2, "a key used and not registered, two endorsers: a provisional key entry")
+    as(owner)
+    Registry.Write(g, "club:1", plan.write, 5, T0 + 12, P1)
+    check(Registry.Plan(g, P1, owner.public, held, 5).ask == "witness", "after it, still a witness for the officer's")
+    Registry.Hold(held, byWitness)
+    check(#held == 3 and Registry.Endorsers(held, P1) == 2, "a witness's held beside the same player's plain one")
+    plan = Registry.Plan(g, P1, owner.public, held, 5)
+    check(plan.write and #plan.write == 1 and plan.write[1] == byWitness, "the witness's: the full key entry")
+    Registry.Write(g, "club:1", plan.write, 5, T0 + 13, P1)
+    local done = Registry.Record(g, P1, owner.public)
+    check(#done.entries == 2 and done.full, "fully endorsed by its second key entry")
+    check(next(Registry.Plan(g, P1, owner.public, held, 5)) == nil, "then nothing more")
+    Registry.Write(g, "club:1", { plain }, 5, T0 + 14, P4)
+    Registry.Write(g, "club:1", { plain }, 5, T0 + 15, P4)
+    check(next(Registry.Plan(g, P4, owner.public, held, 5)) == nil, "nor after two key entries, even not full")
     ns.data = nil
 end
 

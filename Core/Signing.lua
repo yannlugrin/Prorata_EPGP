@@ -11,9 +11,16 @@ ns.Signing = Signing
 -- Milliseconds of signing a frame, at most a slice more (Crypto.Slice: about 2 ms).
 local BUDGET_MS = 8
 
----@type { guild: Prorata.Guild, id: string, entry: Prorata.Entry }[] in the order written
+---@class Prorata.SigningItem
+---@field guild Prorata.Guild?
+---@field id string?
+---@field entry Prorata.Entry? an entry to sign
+---@field task fun()? else a task to run in the coroutine (an endorsement to sign or check, Endorsing)
+---@field done fun()? and to call once out of it
+
+---@type Prorata.SigningItem[] in the order written
 local queue = {}
----@type { guild: Prorata.Guild, id: string, entry: Prorata.Entry }[] signed, to send once out of the coroutine
+---@type Prorata.SigningItem[] signed or run, to send or finish once out of the coroutine
 local signed = {}
 ---@type table<Prorata.Entry, true>
 local queued = {}
@@ -31,8 +38,13 @@ end
 local function work()
     while queue[1] do
         local item = table.remove(queue, 1)
-        queued[item.entry] = nil
-        if toSign(item.entry) then
+        if item.task then
+            item.task()
+            signed[#signed + 1] = item
+        else
+            queued[item.entry] = nil
+        end
+        if item.entry and toSign(item.entry) then
             ns.Keys.SignEntry(item.entry)
             -- Signed here: nothing to check.
             ns.Ledger.MarkChecked(item.guild, item.id)
@@ -41,11 +53,15 @@ local function work()
     end
 end
 
----Sends what was signed.
+---Sends what was signed, and finishes the tasks run.
 local function send()
     while signed[1] do
         local item = table.remove(signed, 1)
-        ns.Live.SendEntry(item.guild, item.id, item.entry)
+        if item.task then
+            if item.done then item.done() end
+        else
+            ns.Live.SendEntry(item.guild, item.id, item.entry)
+        end
     end
 end
 
@@ -81,6 +97,15 @@ function Signing.Add(guild, id, entry)
     if queued[entry] or not toSign(entry) then return end
     queued[entry] = true
     queue[#queue + 1] = { guild = guild, id = id, entry = entry }
+    frame:Show()
+end
+
+---Queues a task that signs or checks something else than an entry: about 120 or 250 ms, in turn with the entries,
+---never in combat. `done` runs after, out of the coroutine (to send a message).
+---@param task fun()
+---@param done fun()?
+function Signing.Run(task, done)
+    queue[#queue + 1] = { task = task, done = done }
     frame:Show()
 end
 

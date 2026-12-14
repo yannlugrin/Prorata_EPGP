@@ -29,6 +29,10 @@ local PREFIX = "ProrataL"
 --   S;2;0.2.0;<key>;<payload>    heads: the guild's key, the sender's heads, a Bloom filter of the IDs held and its hashes
 --   B;2;0.2.0;<key>;<payload>    a batch answering heads or a GET: the guild's key, IDs, entries, the characters they name
 --   G;2;0.2.0;<key>;<payload>    a GET: the guild's key, the IDs asked for
+--   K;3;0.2.0;<key>;<payload>    a key ask, whispered: the guild's key, and an officer's endorsement to witness or nil;
+--                                the sender asks for an endorsement of the key in front (Endorsing)
+--   N;3;0.2.0;<key>;<payload>    an endorsement, whispered to who asked: the guild's key, their GUID, their key, the
+--                                endorsement
 
 -- Seconds a hello waits before answering one that asks: the answers of a whole guild spread out, and one answer serves
 -- several players arriving together.
@@ -57,6 +61,12 @@ end
 ---(/prorata sync)
 local sendResults = {}
 
+---@type table<string, integer> by message type: the messages sent this session (/prorata sync)
+local sentKinds = {}
+-- The player the last whisper went to (/prorata sync).
+---@type string?
+local whisperedTo
+
 ---Notes whether the game took a message part. ChatThrottleLib's result is a boolean or, on some versions, the game's
 ---Enum.SendAddonMessageResult (0 when sent).
 ---@param channel string
@@ -69,9 +79,12 @@ end
 ---@param fields string
 ---@param channel string
 ---@param priority "NORMAL"|"BULK"? ChatThrottleLib's: live entries and hellos before sync
-local function send(kind, fields, channel, priority)
+---@param target string? a whisper's: the player's name
+local function send(kind, fields, channel, priority, target)
     local text = ("%s;%d;%s;%s;%s"):format(kind, ns.Versions.PROTOCOL, ns.Version, ns.Keys.Public() or "", fields)
-    Live:SendCommMessage(PREFIX, text, channel, nil, priority or "NORMAL", noteSent, channel)
+    sentKinds[kind] = (sentKinds[kind] or 0) + 1
+    if target then whisperedTo = target end
+    Live:SendCommMessage(PREFIX, text, channel, target, priority or "NORMAL", noteSent, channel)
 end
 
 ---Says the add-on's version on a channel; `ask` asks the others for theirs.
@@ -156,15 +169,6 @@ end
 
 -- Entries ---------------------------------------------------------------------------------------
 
----The guild's key in the saved data.
----@param guild Prorata.Guild
----@return string?
-local function keyOf(guild)
-    for key, data in pairs(ns.data.guilds) do
-        if data == guild then return key end
-    end
-end
-
 ---Whether the entry belongs to a raid: a session's, a player's part in it and what amends or undoes it, an award, a
 ---loot entry. Those go to the group too, which reaches its players outside the guild.
 ---@param entry Prorata.Entry
@@ -224,13 +228,21 @@ end
 
 -- Live ------------------------------------------------------------------------------------------
 
+---Whispers a key ask or an endorsement (Endorsing): its values, packed.
+---@param kind "K"|"N"
+---@param target string the player's name, as the guild list gives it
+---@param ... any
+function Live.Whisper(kind, target, ...)
+    send(kind, packPayload(...), "WHISPER", nil, target)
+end
+
 ---Sends an entry this account signed: to the guild, and to the group for a raid's. An entry outside a guild isn't
 ---shared.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param entry Prorata.Entry
 function Live.SendEntry(guild, id, entry)
-    local key = keyOf(guild)
+    local key = ns.Store.KeyOf(guild)
     if not key or key == "none" then return end
     local payload = packPayload(key, id, entry, charactersOf(guild, { entry }))
     if IsInGuild() and key == ns.Current.GuildKey() then send("E", payload, "GUILD") end
@@ -513,12 +525,18 @@ function requestMissing()
     end)
 end
 
+---Whether sync is going on: waiting for answers, receiving entries, asking for some, or sending some.
+---@return boolean
+function Live.Syncing()
+    return GetTime() < waitingUntil or inbox[1] ~= nil or getScheduled or next(sendScheduled) ~= nil
+end
+
 ---What the History footer says of sync: "Syncing" while waiting for answers, receiving entries, or sending them; else
 ---the entries missing; nil when nothing is going on and nothing is missing.
 ---@param guild Prorata.Guild
 ---@return string?
 function Live.SyncStatus(guild)
-    if GetTime() < waitingUntil or inbox[1] or getScheduled or next(sendScheduled) then return L["Syncing"] end
+    if Live.Syncing() then return L["Syncing"] end
     local missing = #ns.Ledger.Missing(guild)
     if missing > 0 then return L["%d entries missing"]:format(missing) end
 end
@@ -557,8 +575,9 @@ function Live:OnCommReceived(prefix, text, channel, sender)
         ignored[sender] = true
         return
     end
-    -- Past the version, the sender's key (for the key registration to come), then the fields.
-    local fields = protocol == ns.Versions.PROTOCOL and rest:match("^[^;]*;%x*;(.*)$") or nil
+    -- Past the version, the sender's public key, then the fields.
+    local senderKey, fields
+    if protocol == ns.Versions.PROTOCOL then senderKey, fields = rest:match("^[^;]*;(%x*);(.*)$") end
     if kind == "H" then
         -- Answered once for everyone asking together, unless sent from another channel (a whisper).
         local ask = rest:sub(-2) == ";1"
@@ -606,6 +625,11 @@ function Live:OnCommReceived(prefix, text, channel, sender)
             headsAt = GetTime()
             C_Timer.After(ANSWER_DELAY_MIN + fastrandom(0, 100) / 100 * (ANSWER_DELAY_MAX - ANSWER_DELAY_MIN), sendHeads)
         end
+    elseif kind == "K" then
+        -- Whispered: the game guarantees who sent it, and they ask for their own key.
+        if channel == "WHISPER" and guid then ns.Endorsing.OnAsk(guid, sender, senderKey, unpackPayload(fields)) end
+    elseif kind == "N" then
+        if channel == "WHISPER" and guid then ns.Endorsing.OnEndorsement(guid, unpackPayload(fields)) end
     elseif kind == "G" then
         local guildKey, ids = unpackPayload(fields)
         if not forMyGuild(channel, guildKey) or type(ids) ~= "table" then return end
@@ -689,6 +713,12 @@ function Live.Start()
     end)
 end
 
+---Whether this session greeted the guild played: said hello and sent its heads.
+---@return boolean
+function Live.Greeted()
+    return greeted ~= nil and greeted == ns.Current.GuildKey()
+end
+
 ---The player's guild may have changed: joined, left, or known at last. Greets a new one.
 function Live.GuildChanged()
     if started then greetSoon() end
@@ -702,12 +732,15 @@ function Live.Report()
         ns.Print(L["Sync: the game doesn't show a guild yet."])
     else
         local heads = headsAt and L["sent %d s ago"]:format(GetTime() - headsAt) or L["not sent"]
-        local kinds = {}
-        for _, kind in ipairs({ "H", "E", "S", "B", "G" }) do
-            if received[kind] then kinds[#kinds + 1] = ("%s %d"):format(kind, received[kind]) end
+        local function counts(by)
+            local kinds = {}
+            for _, kind in ipairs({ "H", "E", "S", "B", "G", "K", "N" }) do
+                if by[kind] then kinds[#kinds + 1] = ("%s %d"):format(kind, by[kind]) end
+            end
+            return kinds[1] and table.concat(kinds, ", ") or L["none"]
         end
-        ns.Print(L["Sync with %s: heads %s; messages received: %s."]:format(key, heads,
-            kinds[1] and table.concat(kinds, ", ") or L["none"]))
+        ns.Print(L["Sync with %s: heads %s; messages received: %s."]:format(key, heads, counts(received)))
+        ns.Print(L["Messages sent: %s."]:format(counts(sentKinds)))
     end
     if guildChannelDown then tellRelog() end
     local sent = sendResults.GUILD
@@ -715,6 +748,12 @@ function Live.Report()
         local ago = GetTime() - sent.at
         ns.Print(sent.ok and L["Last message to the guild: sent %d s ago."]:format(ago)
             or L["Last message to the guild: refused by the game %d s ago."]:format(ago))
+    end
+    local whispered = sendResults.WHISPER
+    if whispered then
+        local ago = GetTime() - whispered.at
+        ns.Print(whispered.ok and L["Last whisper, to %s: sent %d s ago."]:format(whisperedTo or "?", ago)
+            or L["Last whisper, to %s: refused by the game %d s ago."]:format(whisperedTo or "?", ago))
     end
     local names = {}
     for name in pairs(ignored) do names[#names + 1] = name end

@@ -1,0 +1,292 @@
+local _, ns = ...
+---@cast ns Prorata.Namespace
+
+---Who uses which key: a key entry registers its author's key, the one it is signed with, and carries other players'
+---endorsements of it. An endorsement is another player's signature on "this character uses this key", with their
+---character and guild rank; a witness's also covers an officer's endorsement, whose rank they checked in their own guild
+---list. A key is fully endorsed by an officer's endorsement and a witness's who isn't an officer, neither of them its
+---owner, with the permissions the ledger holds at that point of the chain. The first key entry of an officer is the
+---root, which needs none. Made from the ledger by the replay (State), like the rosters.
+---@class Prorata.Registry
+local Registry = {}
+ns.Registry = Registry
+
+-- In front of the bytes an endorsement signs: an endorsement's signature can't pass for an entry's.
+Registry.DOMAIN = "Prorata endorsement 1\n"
+
+-- Key entries a key has at most: one written before an officer and a witness endorsed it, then the full one.
+Registry.MAX_ENTRIES = 2
+
+---@class Prorata.Endorsement
+---@field by string the endorser's character, its GUID
+---@field rank integer the endorser's guild rank index when endorsing (0 = guild master)
+---@field pubkey string the endorser's public key, in hexadecimal
+---@field sig string the signature, in hexadecimal
+---@field officer Prorata.Endorsement? a witness's: the officer's endorsement it witnesses
+
+---A key registered for a character.
+---@class Prorata.KeyRecord
+---@field entries string[] its key entries' IDs, in replay order
+---@field root boolean? whether its first key entry is the root
+---@field full string? the ID of its key entry endorsed by an officer and a witness
+
+---@param value any
+---@param length integer
+---@return boolean
+local function isHex(value, length)
+    return type(value) == "string" and #value == length and value:match("^%x+$") ~= nil
+end
+
+---@param rank any
+---@return boolean
+local function isRank(rank)
+    return type(rank) == "number" and rank == math.floor(rank) and rank >= 0 and rank <= 9
+end
+
+---Whether a rank index manages the rosters, in the guild's permissions as they are: an officer.
+---@param guild Prorata.Guild
+---@param rank integer
+---@return boolean
+function Registry.IsOfficer(guild, rank)
+    return ns.Permissions.Allows(guild, "rosters", rank)
+end
+
+---Whether a value has an endorsement's shape; its signature isn't checked here (Registry.Verify).
+---@param e any
+---@param nested boolean? an officer's endorsement inside a witness's, which can't hold another
+---@return boolean
+function Registry.Valid(e, nested)
+    if type(e) ~= "table" or type(e.by) ~= "string" or not isRank(e.rank) or not isHex(e.pubkey, 64)
+        or not isHex(e.sig, 128) then
+        return false
+    end
+    if e.officer ~= nil and (nested or not Registry.Valid(e.officer, true)) then return false end
+    return true
+end
+
+---The bytes an endorsement signs: the guild, the character and the key it vouches for, the endorser and their rank;
+---a witness's, the officer's endorsement it witnesses too.
+---@param guildKey string
+---@param character string GUID
+---@param key string the public key vouched for, in hexadecimal
+---@param by string the endorser's GUID
+---@param rank integer the endorser's rank index
+---@param officer Prorata.Endorsement? a witness's: the officer's endorsement
+---@return string
+function Registry.Bytes(guildKey, character, key, by, rank, officer)
+    local t = { guild = guildKey, character = character, key = key, by = by, rank = rank }
+    if officer then t.officer = { by = officer.by, rank = officer.rank, pubkey = officer.pubkey, sig = officer.sig } end
+    return ns.Canonical.Encode(Registry.DOMAIN, t)
+end
+
+---Endorses a character's key with the account's key: about 120 ms in game, spread over frames inside a coroutine.
+---@param guildKey string
+---@param character string the GUID of the character whose key it is
+---@param key string their public key
+---@param by string the endorser's GUID
+---@param rank integer the endorser's rank index
+---@param officer Prorata.Endorsement? a witness's: the officer's endorsement, its rank checked in the guild list
+---@return Prorata.Endorsement
+function Registry.Endorse(guildKey, character, key, by, rank, officer)
+    local Crypto = ns.Crypto
+    local e = { by = by, rank = rank, pubkey = ns.Keys.Public() }
+    if officer then e.officer = { by = officer.by, rank = officer.rank, pubkey = officer.pubkey, sig = officer.sig } end
+    e.sig = Crypto.ToHex(ns.Keys.Sign(Registry.Bytes(guildKey, character, key, by, rank, officer)))
+    return e
+end
+
+---Whether one endorsement's signature checks: about 250 ms in game.
+---@param bytes string
+---@param e Prorata.Endorsement
+---@return boolean
+local function signed(bytes, e)
+    local Crypto = ns.Crypto
+    return Crypto.Ed25519.Verify(bytes, Crypto.FromHex(e.sig), Crypto.FromHex(e.pubkey)) == true
+end
+
+---Whether an endorsement of a character's key checks, and the officer's it witnesses: about 250 ms each.
+---@param guildKey string
+---@param character string
+---@param key string
+---@param e any
+---@return boolean
+function Registry.Checks(guildKey, character, key, e)
+    if not Registry.Valid(e) then return false end
+    local officer = e.officer
+    if officer and not signed(Registry.Bytes(guildKey, character, key, officer.by, officer.rank), officer) then
+        return false
+    end
+    return signed(Registry.Bytes(guildKey, character, key, e.by, e.rank, officer), e)
+end
+
+---Whether a key entry's endorsements check, for the guild it names, its author and its key: one that doesn't was
+---forged by its author, and the entry is rejected (Ledger.Confirm). Any other entry passes. About 250 ms a signature,
+---spread over frames inside a coroutine.
+---@param entry Prorata.Entry
+---@param guildKey string? the guild's, when known: a key entry naming another guild doesn't check
+---@return boolean
+function Registry.Verify(entry, guildKey)
+    if entry.kind ~= "key" then return true end
+    if type(entry.guild) ~= "string" or (guildKey and entry.guild ~= guildKey) then return false end
+    local list = entry.endorsements
+    if list == nil then return true end
+    if type(list) ~= "table" then return false end
+    for _, e in ipairs(list) do
+        if not Registry.Checks(entry.guild, entry.author, entry.pubkey, e) then return false end
+    end
+    return true
+end
+
+---Whether a key entry's endorsements make its key fully endorsed, with the guild's permissions as they are: an
+---officer's endorsement witnessed by a player who isn't an officer, neither of them its author nor each other.
+---@param guild Prorata.Guild
+---@param entry { author: string, endorsements: any }
+---@return boolean
+function Registry.IsFull(guild, entry)
+    if type(entry.endorsements) ~= "table" then return false end
+    for _, e in ipairs(entry.endorsements) do
+        local officer = Registry.Valid(e) and e.officer
+        if officer and Registry.IsOfficer(guild, officer.rank) and not Registry.IsOfficer(guild, e.rank)
+            and officer.by ~= entry.author and e.by ~= entry.author and e.by ~= officer.by then
+            return true
+        end
+    end
+    return false
+end
+
+---Makes a key entry's registration (State): the key is its author's; the first key entry of an officer, by the rank it
+---names, is the root.
+---@param guild Prorata.Guild
+---@param id string
+---@param entry Prorata.Entry
+function Registry.Apply(guild, id, entry)
+    if not isHex(entry.pubkey, 64) or type(entry.author) ~= "string" then return end
+    guild.keys = guild.keys or {}
+    local keys = guild.keys[entry.author] or {}
+    guild.keys[entry.author] = keys
+    local record = keys[entry.pubkey] or { entries = {} }
+    keys[entry.pubkey] = record
+    record.entries[#record.entries + 1] = id
+    if not guild.root and isRank(entry.rank) and Registry.IsOfficer(guild, entry.rank) then
+        guild.root = id
+        record.root = true
+    end
+    if not record.full and Registry.IsFull(guild, entry) then record.full = id end
+end
+
+---The registration of a character's key; nil when no key entry names it.
+---@param guild Prorata.Guild
+---@param character string
+---@param key string
+---@return Prorata.KeyRecord?
+function Registry.Record(guild, character, key)
+    local keys = guild.keys and guild.keys[character]
+    return keys and keys[key]
+end
+
+---Whether the character wrote an entry with that key, other than a key entry: then the key must be registered.
+---@param guild Prorata.Guild
+---@param character string
+---@param key string
+---@return boolean
+function Registry.Wrote(guild, character, key)
+    for _, entry in pairs(guild.entries) do
+        if entry.author == character and entry.pubkey == key and entry.kind ~= "key" then return true end
+    end
+    return false
+end
+
+---Writes the account's key entry for a character: its rank, and the endorsements held, copied.
+---@param guild Prorata.Guild
+---@param guildKey string
+---@param endorsements Prorata.Endorsement[]?
+---@param rank integer? the character's rank index
+---@param now number
+---@param author string the character's GUID
+---@return string id
+function Registry.Write(guild, guildKey, endorsements, rank, now, author)
+    local entry = { kind = "key", guild = guildKey, rank = rank }
+    if endorsements and endorsements[1] then
+        local list = {}
+        for i, e in ipairs(endorsements) do
+            local copy = { by = e.by, rank = e.rank, pubkey = e.pubkey, sig = e.sig }
+            if e.officer then
+                copy.officer = { by = e.officer.by, rank = e.officer.rank, pubkey = e.officer.pubkey, sig = e.officer.sig }
+            end
+            list[i] = copy
+        end
+        entry.endorsements = list
+    end
+    return ns.Ledger.Record(guild, entry, now, author)
+end
+
+-- Gathering --------------------------------------------------------------------------------------
+
+---Adds an endorsement to those held for a key, in place of the one of the same endorser and kind (plain or witness).
+---@param held Prorata.Endorsement[]
+---@param e Prorata.Endorsement
+function Registry.Hold(held, e)
+    for i, other in ipairs(held) do
+        if other.by == e.by and (other.officer == nil) == (e.officer == nil) then
+            held[i] = e
+            return
+        end
+    end
+    held[#held + 1] = e
+end
+
+---The players other than the owner whose endorsement is held, a witnessed officer's included.
+---@param held Prorata.Endorsement[]
+---@param owner string
+---@return integer
+function Registry.Endorsers(held, owner)
+    local seen, n = {}, 0
+    local function add(by)
+        if by ~= owner and not seen[by] then
+            seen[by] = true
+            n = n + 1
+        end
+    end
+    for _, e in ipairs(held) do
+        add(e.by)
+        if e.officer then add(e.officer.by) end
+    end
+    return n
+end
+
+---What a character's key needs next, given the endorsements held for it (Endorsing).
+---@class Prorata.KeyPlan
+---@field write Prorata.Endorsement[]? a key entry to write now, with these endorsements (none for an officer alone)
+---@field ask "officer"|"witness"? whom to ask for an endorsement: an officer; or a player who isn't one, to witness
+---`officer`
+---@field officer Prorata.Endorsement? the officer's endorsement to have witnessed
+---@field anyone boolean? asking for an officer's: any member will do when no officer can be asked, the key being
+---needed (a provisional key entry takes two endorsements of anyone)
+
+---What a character's key needs next. Nothing once fully endorsed, or after its two key entries. The full key entry
+---once an officer's endorsement is witnessed. A key used to write entries and not registered yet: at once with the
+---endorsements at hand for an officer, with any two endorsers for another player. Else, an officer's endorsement, then a
+---witness for it.
+---@param guild Prorata.Guild
+---@param character string the owner's GUID
+---@param key string
+---@param held Prorata.Endorsement[] the endorsements held for it, checked
+---@param rank integer? the owner's rank index
+---@return Prorata.KeyPlan
+function Registry.Plan(guild, character, key, held, rank)
+    local record = Registry.Record(guild, character, key)
+    local count = record and #record.entries or 0
+    if (record and record.full) or count >= Registry.MAX_ENTRIES then return {} end
+    for _, e in ipairs(held) do
+        if Registry.IsFull(guild, { author = character, endorsements = { e } }) then return { write = { e } } end
+    end
+    local needed = count == 0 and Registry.Wrote(guild, character, key)
+    local officer = rank ~= nil and Registry.IsOfficer(guild, rank)
+    if needed and (officer or Registry.Endorsers(held, character) >= 2) then return { write = held } end
+    for _, e in ipairs(held) do
+        if not e.officer and e.by ~= character and Registry.IsOfficer(guild, e.rank) then
+            return { ask = "witness", officer = e }
+        end
+    end
+    return { ask = "officer", anyone = needed and not officer }
+end

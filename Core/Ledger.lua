@@ -15,7 +15,7 @@ local _, ns = ...
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"
@@ -56,6 +56,9 @@ ns.Ledger = Ledger
 ---@field settings Prorata.RosterSettings? a roster's creation: its settings
 ---@field itemID number? a ruleset's item price: the item
 ---@field note string? the author's words
+---@field guild string? a key entry: the guild's key, "club:<ID>", which its endorsements sign
+---@field rank integer? a key entry: its author's guild rank index when writing it
+---@field endorsements Prorata.Endorsement[]? a key entry: other players' endorsements of its key (Registry)
 ---@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>" (earlier
 ---test builds), "drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
 
@@ -327,16 +330,25 @@ function Ledger.ToCheck(guild, id)
     return entry ~= nil and Ledger.Shareable(entry) and not (guild.checked and guild.checked[id])
 end
 
+---Whether an entry's signature checks with its key, and, for a key entry, the endorsements it carries (Registry).
+---@param entry Prorata.Entry
+---@param guildKey string?
+---@return boolean
+local function signedWell(entry, guildKey)
+    return ns.Canonical.Verify(entry) and ns.Registry.Verify(entry, guildKey)
+end
+
 ---Checks the signature of an entry held, after the fact: every entry counts the moment it is received, and is checked
----in the background (Checking). A good signature marks it checked; a bad one rejects it (Ledger.Reject). About 250 ms
----in game, spread over frames inside a coroutine (Crypto.Slice).
+---in the background (Checking). A good signature marks it checked; a bad one rejects it (Ledger.Reject), and so does a
+---key entry's endorsement that doesn't check. About 250 ms a signature in game, spread over frames inside a coroutine
+---(Crypto.Slice).
 ---@param guild Prorata.Guild
 ---@param id string
 ---@return boolean? good true when checked, false when rejected, nil when there is nothing to check
 function Ledger.Confirm(guild, id)
     if not Ledger.ToCheck(guild, id) then return nil end
     local entry = guild.entries[id]
-    local ok, good = ns.Crypto.Protected(ns.Canonical.Verify, entry)
+    local ok, good = ns.Crypto.Protected(signedWell, entry, ns.Store.KeyOf(guild))
     -- Rejected or removed meanwhile.
     if guild.entries[id] ~= entry then return nil end
     if ok and good then
