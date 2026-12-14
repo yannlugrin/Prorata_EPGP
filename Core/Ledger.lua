@@ -15,7 +15,7 @@ local _, ns = ...
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"|"rank"
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"
@@ -56,9 +56,12 @@ ns.Ledger = Ledger
 ---@field settings Prorata.RosterSettings? a roster's creation: its settings
 ---@field itemID number? a ruleset's item price: the item
 ---@field note string? the author's words
----@field guild string? a key entry: the guild's key, "club:<ID>", which its endorsements sign
----@field rank integer? a key entry: its author's guild rank index when writing it
----@field endorsements Prorata.Endorsement[]? a key entry: other players' endorsements of its key (Registry)
+---@field guild string? a key or rank entry: the guild's key, "club:<ID>", which its endorsements sign
+---@field rank integer? a key entry: its author's guild rank index when writing it, which its endorsements vouch for; a
+---rank entry: the character's new rank index
+---@field character string? a rank entry: the GUID of the character whose rank it records
+---@field endorsements Prorata.Endorsement[]? a key or rank entry: other players' endorsements of its key and rank, or of
+---the rank (Registry)
 ---@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>" (earlier
 ---test builds), "drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
 

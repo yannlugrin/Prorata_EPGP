@@ -895,19 +895,19 @@ do
 
     -- Endorsements: the officer's, then the witness's, which covers it.
     as(officer)
-    local byOfficer = Registry.Endorse("club:1", P1, owner.public, OFFICER, 1)
-    check(Registry.Checks("club:1", P1, owner.public, byOfficer), "an officer's endorsement checks")
-    check(not Registry.Checks("club:1", P2, owner.public, byOfficer) and not Registry.Checks("club:2", P1, owner.public,
-        byOfficer), "not for another character, nor in another guild")
+    local byOfficer = Registry.Endorse("club:1", P1, owner.public, 5, OFFICER, 1)
+    check(Registry.Checks("club:1", P1, owner.public, 5, byOfficer), "an officer's endorsement checks")
+    check(not Registry.Checks("club:1", P2, owner.public, 5, byOfficer) and not Registry.Checks("club:2", P1, owner.public,
+        5, byOfficer), "not for another character, nor in another guild")
     as(witness)
-    local byWitness = Registry.Endorse("club:1", P1, owner.public, OTHER, 5, byOfficer)
-    check(Registry.Checks("club:1", P1, owner.public, byWitness), "a witness's endorsement checks, the officer's inside")
+    local byWitness = Registry.Endorse("club:1", P1, owner.public, 5, OTHER, 5, byOfficer)
+    check(Registry.Checks("club:1", P1, owner.public, 5, byWitness), "a witness's endorsement checks, the officer's inside")
     local claimed = { by = byWitness.by, rank = byWitness.rank, pubkey = byWitness.pubkey, sig = byWitness.sig,
         officer = { by = byOfficer.by, rank = 0, pubkey = byOfficer.pubkey, sig = byOfficer.sig } }
-    check(not Registry.Checks("club:1", P1, owner.public, claimed), "another rank for the officer doesn't check")
+    check(not Registry.Checks("club:1", P1, owner.public, 5, claimed), "another rank for the officer doesn't check")
 
     -- Full: an officer witnessed by a player who isn't one, neither of them the owner.
-    local function full(author, e) return Registry.IsFull(guild, { author = author, endorsements = { e } }) end
+    local function full(author, e) return Registry.IsFull(guild, author, { e }) end
     check(full(P1, byWitness), "an officer's endorsement witnessed by a player who isn't one: fully endorsed")
     check(not full(P1, byOfficer), "an officer's alone isn't")
     check(not full(OTHER, byWitness) and not full(OFFICER, byWitness), "nor endorsed by its owner")
@@ -933,6 +933,43 @@ do
     check(ns.Ledger.Confirm(other, forged) == false and other.rejected[forged], "one with a forged endorsement is rejected")
     ns.Ledger.Settle(other)
     check(#Registry.Record(other, P1, owner.public).entries == 1, "and registers nothing")
+
+    -- Ranks: the root's, then the one a full key entry's endorsements vouch for.
+    local rank, rankRecord = Registry.Rank(guild, OFFICER)
+    check(rank == 1 and rankRecord.root and rankRecord.id == rootId, "the root's rank, unwitnessed")
+    rank, rankRecord = Registry.Rank(guild, P1)
+    check(rank == 5 and rankRecord.id == keyId and not rankRecord.root, "a full key entry records its owner's rank")
+    check(Registry.Rank(guild, OTHER) == nil, "a key entry not fully endorsed records none")
+    check(Registry.Rank(other, P1) == 5, "the same rank anywhere")
+    check(not Registry.Verify({ kind = "key", guild = "club:1", author = P1, pubkey = owner.public, rank = 4,
+        endorsements = { byWitness } }, "club:1"), "a key entry naming another rank than its endorsements vouch for doesn't check")
+
+    -- A rank entry: an officer's endorsement of the new rank, witnessed.
+    as(officer)
+    local rankByOfficer = Registry.Endorse("club:1", P1, nil, 3, OFFICER, 1)
+    as(witness)
+    local rankByWitness = Registry.Endorse("club:1", P1, nil, 3, OTHER, 5, rankByOfficer)
+    check(Registry.Checks("club:1", P1, nil, 3, rankByWitness), "a rank endorsement checks")
+    check(not Registry.Checks("club:1", P1, nil, 4, rankByWitness) and not Registry.Checks("club:1", P1, nil, 5, byWitness),
+        "not for another rank, and a key endorsement doesn't pass for a rank one")
+    check(not Registry.Checks("club:1", P1, owner.public, 3, rankByWitness), "nor a rank endorsement for a key one")
+    as(officer)
+    local rankId = Registry.WriteRank(guild, "club:1", P1, 3, { rankByWitness }, T0 + 5, OFFICER)
+    rank, rankRecord = Registry.Rank(guild, P1)
+    check(rank == 3 and rankRecord.id == rankId, "a rank entry written by an officer records the new rank")
+    check(Registry.Verify(guild.entries[rankId], "club:1") and not Registry.Verify(guild.entries[rankId], "club:2"),
+        "its endorsements check, for its own guild only")
+    check(not Registry.Verify({ kind = "rank", guild = "club:1", character = P1, rank = 4, author = OFFICER,
+        endorsements = { rankByWitness } }, "club:1"), "one naming another rank than its endorsements vouch for doesn't")
+    check(not Registry.Verify({ kind = "rank", guild = "club:1", character = P1, rank = 3, author = OFFICER }, "club:1"),
+        "nor one without endorsements")
+    check(select(2, ns.Ledger.CanRevert(guild, rankId)) == "change", "a rank entry can't be undone")
+    Registry.WriteRank(guild, "club:1", P2, 3, { rankByOfficer }, T0 + 5, OFFICER)
+    check(Registry.Rank(guild, P2) == nil, "an officer's endorsement alone records nothing")
+    Registry.WriteRank(guild, "club:1", OTHER, 3, { rankByWitness }, T0 + 5, OFFICER)
+    check(Registry.Rank(guild, OTHER) == nil, "nor one witnessed by the character themselves")
+    ns.State.Rebuild(guild)
+    check(Registry.Rank(guild, P1) == 3 and Registry.Rank(guild, OFFICER) == 1, "the replay gives the same ranks")
 
     -- Officers as the permissions stand at that point of the chain.
     as(officer)
@@ -966,7 +1003,7 @@ do
     plan = Registry.Plan(g, P1, owner.public, held, 5)
     check(plan.ask == "witness" and plan.officer == byOfficer, "an officer's held: a witness is asked for it")
     as(witness)
-    local plain = Registry.Endorse("club:1", P1, owner.public, OTHER, 5)
+    local plain = Registry.Endorse("club:1", P1, owner.public, 5, OTHER, 5)
     Registry.Hold(held, plain)
     check(Registry.Endorsers(held, P1) == 2, "two endorsers")
     plan = Registry.Plan(g, P1, owner.public, held, 5)

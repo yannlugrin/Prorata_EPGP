@@ -793,6 +793,12 @@ local function keys()
     if public and not ns.Registry.Record(guild, ns.Current.Player(), public) then
         ns.Print(L["Your key %s isn't registered in this guild yet."]:format(public:sub(1, 8)))
     end
+    local recorded = ns.Registry.Rank(guild, ns.Current.Player())
+    if recorded then
+        ns.Print(L["Your guild rank in the ledger: %s."]:format(ns.Current.RankName(recorded)))
+    else
+        ns.Print(L["Your guild rank isn't recorded in the ledger yet: it comes with your key entry."])
+    end
     local held = Commands.Endorsers(guild, ns.Endorsing.Held())
     if held then ns.Print(L["Endorsements of your key waiting for its key entry: %s."]:format(held)) end
     local given = ns.Endorsing.Given()

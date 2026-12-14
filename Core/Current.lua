@@ -45,6 +45,15 @@ function Current.RankIndex()
     return rankIndex
 end
 
+---A guild rank's name, by its rank index, as the game gives it; "rank N" (counted from 1) when it doesn't.
+---@param index integer
+---@return string
+function Current.RankName(index)
+    local name = GuildControlGetRankName and GuildControlGetRankName(index + 1)
+    if type(name) == "string" and name ~= "" then return name end
+    return ns.L["rank %d"]:format(index + 1)
+end
+
 ---Whether the player's guild rank has the permission. Outside a guild, everything is allowed; in a guild whose rank
 ---the game doesn't give yet, nothing.
 ---@param key Prorata.Permission

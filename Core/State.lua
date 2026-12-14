@@ -18,6 +18,7 @@ local APPLY = {
     permission = function(guild, id, entry) ns.Permissions.Apply(guild, id, entry) end,
     session = function(guild, id, entry) ns.Sessions.Apply(guild, id, entry) end,
     key = function(guild, id, entry) ns.Registry.Apply(guild, id, entry) end,
+    rank = function(guild, id, entry) ns.Registry.ApplyRank(guild, id, entry) end,
 }
 
 ---Whether the entry changes the rosters, the rulesets, the permissions, the sessions or the keys registered.
@@ -31,7 +32,7 @@ end
 ---@param guild Prorata.Guild
 function State.Rebuild(guild)
     guild.rosters, guild.rulesets, guild.permissions, guild.sessions = {}, {}, {}, {}
-    guild.keys, guild.root = {}, nil
+    guild.keys, guild.root, guild.ranks = {}, nil, {}
     guild.deletedRosters, guild.deletedRulesets = {}, {}
     ns.Rulesets.All(guild)
     local entries = guild.entries

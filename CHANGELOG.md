@@ -46,6 +46,8 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - The GP formula page, for a ruleset: base, item level step, GP decimals (0 to 2), quality offsets, slot multipliers (the off-hand weapon has its own), the multipliers by use, each use (hunter, tank, off-hand) with its own multipliers and a checkbox to turn it off, and the share off-spec and greed cost; *Defaults* puts them back, and an item shift-clicked there shows its price. Read-only without *Change the GP prices*.
 - GP prices on item tooltips, from epgpweb's formula with the guild's settings (base 48.3, doubling every 26 item levels), and the price for a hunter, a tank or an off-hand where it differs.
 
+- The ledger records each member's guild rank: the one their key's endorsements vouch for (an officer and a witness check it in their own guild list), then rank entries; `/prorata keys` shows yours. The data is reset once with this format, and every player needs this version: older ones' endorsements don't check.
+
 ### Changed
 
 - One chosen roster for every tab and the commands: the Raid tab's, before a session, is no longer apart; once started, the session keeps its roster whatever the other tabs show. At login, the first roster you are a member of is chosen (the first one if you are in none, until a sync brings yours); a reload keeps the one you chose.
