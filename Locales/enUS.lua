@@ -409,6 +409,7 @@ L["Rank"] = true
 L["Rank %d"] = true
 L["rank %d"] = true
 L["Read-only: your guild rank can't change the GP prices."] = true
+L["Recording the guild rank of %s: %s."] = true
 L["Remove EP"] = true
 L["Remove every item (%d)"] = true
 L["Remove every item from the loot window? %d have no winner yet."] = true

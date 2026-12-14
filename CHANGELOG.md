@@ -46,7 +46,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - The GP formula page, for a ruleset: base, item level step, GP decimals (0 to 2), quality offsets, slot multipliers (the off-hand weapon has its own), the multipliers by use, each use (hunter, tank, off-hand) with its own multipliers and a checkbox to turn it off, and the share off-spec and greed cost; *Defaults* puts them back, and an item shift-clicked there shows its price. Read-only without *Change the GP prices*.
 - GP prices on item tooltips, from epgpweb's formula with the guild's settings (base 48.3, doubling every 26 item levels), and the price for a hunter, a tank or an off-hand where it differs.
 
-- The ledger records each member's guild rank: the one their key's endorsements vouch for (an officer and a witness check it in their own guild list), then rank entries; `/prorata keys` shows yours. The data is reset once with this format, and every player needs this version: older ones' endorsements don't check.
+- The ledger records each member's guild rank: the one their key's endorsements vouch for (an officer and a witness check it in their own guild list), then rank entries; `/prorata keys` shows yours. A rank change is recorded by the officer who makes it as soon as the guild list shows it, else by another officer after a minute, else by the member, each time with a witness who isn't an officer. The data is reset once with this format, and every player needs this version: older ones' endorsements don't check.
 
 ### Changed
 

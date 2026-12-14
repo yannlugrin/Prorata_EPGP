@@ -799,6 +799,11 @@ local function keys()
     else
         ns.Print(L["Your guild rank isn't recorded in the ledger yet: it comes with your key entry."])
     end
+    local character, rank = ns.Ranking.Recording()
+    if character and rank then
+        ns.Print(L["Recording the guild rank of %s: %s."]:format(Commands.CharacterName(guild, character),
+            ns.Current.RankName(rank)))
+    end
     local held = Commands.Endorsers(guild, ns.Endorsing.Held())
     if held then ns.Print(L["Endorsements of your key waiting for its key entry: %s."]:format(held)) end
     local given = ns.Endorsing.Given()

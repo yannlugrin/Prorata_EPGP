@@ -47,6 +47,7 @@ Core\Signing.lua
 Core\Checking.lua
 Core\Live.lua
 Core\Endorsing.lua
+Core\Ranking.lua
 Core\Alerts.lua
 Core\Comm.lua
 Core\Commands.lua
