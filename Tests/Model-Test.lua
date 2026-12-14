@@ -1300,6 +1300,30 @@ do
     check(select(2, ns.Ledger.Revert(guild, permission, T0 + 50, OFFICER)) == "change", "a permission change isn't reverted")
 end
 
+-- The roster shown by default ---------------------------------------------------------------------
+
+do
+    local guild, main = fresh()
+    check(ns.Rosters.Default(guild, P1) == main and not select(2, ns.Rosters.Default(guild, P1)),
+        "the first roster when they are a member of none, not theirs")
+    local alt = ns.Rosters.Create(guild, "Alts", T0, OFFICER)
+    local weekend = ns.Rosters.Create(guild, "Weekend", T0, OFFICER)
+    check(ns.Rosters.Default(guild, P1) == alt, "the first by name")
+    ns.Rosters.AddMember(guild, weekend, P1, T0, OFFICER)
+    ns.Rosters.AddMember(guild, main, P1, T0, OFFICER)
+    local id, theirs = ns.Rosters.Default(guild, P1)
+    check(id == main and theirs, "the first they are a member of")
+    ns.Rosters.SetArchived(guild, main, true, T0 + 1, OFFICER)
+    check(ns.Rosters.Default(guild, P1) == weekend, "not an archived one")
+    id, theirs = ns.Rosters.Default(guild, P1, alt)
+    check(id == alt and theirs, "their favorite first, a member or not")
+    check(ns.Rosters.Default(guild, P1, main) == weekend, "not an archived favorite")
+    check(ns.Rosters.Default(guild, P1, "gone") == weekend, "not a deleted favorite")
+    ns.Rosters.SetArchived(guild, alt, true, T0 + 2, OFFICER)
+    ns.Rosters.SetArchived(guild, weekend, true, T0 + 2, OFFICER)
+    check(ns.Rosters.Default(guild, P1) == nil, "none when every roster is archived")
+end
+
 -- A player across rosters ------------------------------------------------------------------------
 
 do

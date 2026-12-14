@@ -89,6 +89,7 @@ end
 local frame = CreateFrame("Frame")
 frame:RegisterEvent("ADDON_LOADED")
 frame:RegisterEvent("PLAYER_LOGIN")
+frame:RegisterEvent("PLAYER_ENTERING_WORLD")
 frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 -- A new guild rank, or the guild's ranks changed: the permissions follow.
 frame:RegisterEvent("PLAYER_GUILD_UPDATE")
@@ -112,6 +113,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Launcher.Register()
         -- Players coming online or into the zone don't always change the group: look every few seconds.
         C_Timer.NewTicker(10, ns.Current.CheckSessions)
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        -- At login (arg1: isInitialLogin), not after a reload or a loading screen.
+        if arg1 then ns.Current.ForgetRosters() end
     elseif event == "GROUP_ROSTER_UPDATE" then
         ns.Current.CheckSessions()
         ns.Live.GroupChanged()

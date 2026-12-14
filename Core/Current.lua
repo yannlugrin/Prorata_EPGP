@@ -115,16 +115,27 @@ function Current.Guild()
     return guild
 end
 
----The roster chosen in the guild played, if it still exists.
+---The roster chosen in the guild played, the same in every tab and for the commands: the one picked, while it exists;
+---else the first the player is a member of, kept as picked; else the first, until they are a member of one (after a
+---first sync, for instance).
 ---@return string? id
 function Current.Roster()
-    local id = ns.data.chosenRosters[Current.GuildKey()]
-    if id and Current.Guild().rosters[id] then return id end
+    local key, guild = Current.GuildKey(), Current.Guild()
+    local id = ns.data.chosenRosters[key]
+    if id and guild.rosters[id] then return id end
+    local default, theirs = ns.Rosters.Default(guild, Current.Player())
+    if theirs then ns.data.chosenRosters[key] = default end
+    return default
 end
 
 ---@param id string?
 function Current.SetRoster(id)
     ns.data.chosenRosters[Current.GuildKey()] = id
+end
+
+---At login, not after a reload: the rosters picked are forgotten, each guild's default comes back.
+function Current.ForgetRosters()
+    ns.data.chosenRosters = {}
 end
 
 ---The players of the group, the player too; alone, only the player. Each is online or not, and in the player's zone

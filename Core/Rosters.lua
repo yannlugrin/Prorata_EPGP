@@ -280,6 +280,22 @@ function Rosters.List(guild, includeArchived)
     return ids
 end
 
+---The roster shown until the player picks one: their favorite, else the first they are a member of, else the first;
+---archived ones left out.
+---@param guild Prorata.Guild
+---@param guid string the player
+---@param favorite string? their favorite roster's ID
+---@return string? id
+---@return boolean theirs the favorite or one they are a member of, not only the first
+function Rosters.Default(guild, guid, favorite)
+    if favorite and guild.rosters[favorite] and not guild.rosters[favorite].archived then return favorite, true end
+    local ids = Rosters.List(guild)
+    for _, id in ipairs(ids) do
+        if Rosters.IsMember(guild, id, guid) then return id, true end
+    end
+    return ids[1], false
+end
+
 -- Applying the entries ----------------------------------------------------------------------------
 
 ---Makes a roster entry's change (State): its creation, its settings and members, its ruleset, archived, deleted.

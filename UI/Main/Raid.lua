@@ -65,9 +65,6 @@ Main.AddTab(L["Raid"], panel)
 
 -- Top bar ----------------------------------------------------------------------------------------
 
----@type string? the roster the leader picked for the next session; until then, the chosen roster
-local raidRoster
-
 ---@param guild Prorata.Guild
 ---@param id string?
 ---@return boolean
@@ -75,11 +72,10 @@ local function usable(guild, id)
     return id ~= nil and guild.rosters[id] ~= nil and not guild.rosters[id].archived
 end
 
----The roster a session started now would be on: the leader's pick, else the chosen roster, else the first active one.
+---The roster a session started now would be on: the chosen roster, else the first active one.
 ---@param guild Prorata.Guild
 ---@return string?
 local function nextRoster(guild)
-    if usable(guild, raidRoster) then return raidRoster end
     local chosen = Current.Roster()
     if usable(guild, chosen) then return chosen end
     return ns.Rosters.List(guild)[1]
@@ -89,13 +85,13 @@ end
 local choicesRoster
 local resetChoices
 
--- The leader picks the session's roster here, before the start; it leaves the roster of the Standings tab as it is.
+-- The leader picks the session's roster here, before the start: the chosen roster, as in the other tabs. Once started,
+-- the session's stays, whichever the other tabs show.
 panel.RosterDropdown, panel.RosterLabel = Lists.CreateRosterDropdown(panel,
     function() return nextRoster(Current.Guild()) end,
     function(id)
-        raidRoster = id
-        resetChoices()
-        panel:Refresh()
+        Current.SetRoster(id)
+        ns.Changed()
     end)
 
 -- In place of the dropdown: the session's roster once started, or the next one for a player who isn't the leader.
@@ -455,7 +451,6 @@ panel.StartButton:SetScript("OnClick", function()
         guild.rosters[roster].name, rewarded, whole(sessionEP), whole(startBonusEP)))
     -- The Standings tab shows the raid's roster; the player can still choose another one there.
     Current.SetRoster(roster)
-    raidRoster = nil
     resetChoices()
     ns.Changed()
 end)
