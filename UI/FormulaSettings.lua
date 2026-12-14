@@ -583,10 +583,6 @@ refresh = function()
     local enabled = ns.Current.Can("config")
     page.DefaultsButton:SetShown(enabled)
     page.ReadOnly:SetShown(not enabled)
-    -- Allowed by the game, not yet by the ledger: the rank recorded there lacks it, or none is.
-    page.ReadOnly:SetText(ns.Current.CanInGame("config")
-        and L["Read-only: your guild rank isn't recorded in the ledger yet."]
-        or L["Read-only: your guild rank can't change the GP prices."])
     for _, field in ipairs(fields) do field:Refresh(enabled) end
     refreshPreview()
 end

@@ -15,7 +15,7 @@ local _, ns = ...
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"|"rank"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"
@@ -56,12 +56,9 @@ ns.Ledger = Ledger
 ---@field settings Prorata.RosterSettings? a roster's creation: its settings
 ---@field itemID number? a ruleset's item price: the item
 ---@field note string? the author's words
----@field guild string? a key or rank entry: the guild's key, "club:<ID>", which its endorsements sign
----@field rank integer? a key entry: its author's guild rank index when writing it, which its endorsements vouch for; a
----rank entry: the character's new rank index
----@field character string? a rank entry: the GUID of the character whose rank it records
----@field endorsements Prorata.Endorsement[]? a key or rank entry: other players' endorsements of its key and rank, or of
----the rank (Registry)
+---@field guild string? a key entry: the guild's key, "club:<ID>", which its endorsements sign
+---@field rank integer? a key entry: its author's guild rank index when writing it
+---@field endorsements Prorata.Endorsement[]? a key entry: other players' endorsements of its key (Registry)
 ---@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>" (earlier
 ---test builds), "drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
 
@@ -642,9 +639,9 @@ end
 ---@param roster string
 ---@return table<string, true>
 function Ledger.RevertedSet(guild, roster)
-    local revertsOf, denied = {}, guild.denied or {}
+    local revertsOf = {}
     for id, entry in pairs(guild.entries) do
-        if entry.kind == "revert" and entry.roster == roster and type(entry.target) == "string" and not denied[id] then
+        if entry.kind == "revert" and entry.roster == roster and type(entry.target) == "string" then
             local list = revertsOf[entry.target] or {}
             list[#list + 1] = id
             revertsOf[entry.target] = list
@@ -794,12 +791,11 @@ end
 ---@param reverted table<string, true>? Ledger.RevertedSet of its roster, when already made
 ---@param chains Prorata.Chains? Ledger.Chains of its roster, when already made
 ---@return boolean ok
----@return "missing"|"change"|"denied"|"archived"|"reverted"|"amended"|"superseded"? error
+---@return "missing"|"change"|"archived"|"reverted"|"amended"|"superseded"? error
 function Ledger.CanRevert(guild, id, reverted, chains)
     local target = guild.entries[id]
     if not target then return false, "missing" end
     if ns.State.IsChange(target) then return false, "change" end
-    if guild.denied and guild.denied[id] then return false, "denied" end
     if guild.rosters[target.roster] and guild.rosters[target.roster].archived then return false, "archived" end
     reverted = reverted or Ledger.RevertedSet(guild, target.roster)
     if reverted[id] then return false, "reverted" end
@@ -823,7 +819,7 @@ end
 ---@param now number
 ---@param author string
 ---@return string? id the revert's ID
----@return "missing"|"change"|"denied"|"archived"|"reverted"|"amended"|"superseded"? error
+---@return "missing"|"change"|"archived"|"reverted"|"amended"|"superseded"? error
 function Ledger.Revert(guild, id, now, author)
     local ok, err = Ledger.CanRevert(guild, id)
     if not ok then return nil, err end
@@ -831,16 +827,14 @@ function Ledger.Revert(guild, id, now, author)
     return add(guild, { roster = target.roster, kind = "revert", target = id, session = target.session }, now, author)
 end
 
----The roster's entry IDs in the order they are replayed (Ledger.Order): those that count, the entries their author's
----rank doesn't allow (`denied`, State) left out unless asked for, to list them.
+---The roster's entry IDs in the order they are replayed (Ledger.Order).
 ---@param guild Prorata.Guild
 ---@param roster string
----@param withDenied boolean?
 ---@return string[]
-function Ledger.Entries(guild, roster, withDenied)
-    local ids, entries, denied = {}, guild.entries, guild.denied or {}
+function Ledger.Entries(guild, roster)
+    local ids, entries = {}, guild.entries
     for _, id in ipairs(Ledger.Order(guild)) do
-        if entries[id].roster == roster and (withDenied or not denied[id]) then ids[#ids + 1] = id end
+        if entries[id].roster == roster then ids[#ids + 1] = id end
     end
     return ids
 end
@@ -882,9 +876,9 @@ end
 ---@param player string
 ---@return boolean
 function Ledger.HasStartingEP(guild, roster, player)
-    local reverted, denied = Ledger.RevertedSet(guild, roster), guild.denied or {}
+    local reverted = Ledger.RevertedSet(guild, roster)
     for id, entry in pairs(guild.entries) do
-        if entry.roster == roster and entry.reason == "starting" and not reverted[id] and not denied[id] then
+        if entry.roster == roster and entry.reason == "starting" and not reverted[id] then
             for _, guid in ipairs(entry.players) do
                 if guid == player then return true end
             end

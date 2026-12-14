@@ -8,8 +8,7 @@ local Current = ns.Current
 local window = Main.Window
 
 -- The Audit tab, shown to officers (a rank that manages the rosters): what needs their eye in the guild's ledger
--- (Registry.Audit), newest first. A conflict leads to its entry in History, to undo it there; an entry not allowed, to
--- see it there.
+-- (Registry.Audit), newest first. A conflict leads to its entry in History, to undo it there.
 
 local INTRO_TOP, LIST_TOP = -32, -62
 local ROW_HEIGHT = 20
@@ -44,7 +43,7 @@ panel.Intro:SetPoint("TOPRIGHT", -14, INTRO_TOP)
 panel.Intro:SetJustifyH("LEFT")
 panel.Intro:SetJustifyV("TOP")
 panel.Intro:SetWordWrap(true)
-panel.Intro:SetText(L["What needs an officer's eye in the ledger. Click an entry to see it in History: a conflict can be undone there."])
+panel.Intro:SetText(L["What needs an officer's eye in the ledger. Click a conflict to see it in History, and undo it there."])
 
 -- List -------------------------------------------------------------------------------------------
 
@@ -93,21 +92,10 @@ end
 local function issueOf(line)
     if line.kind == "conflict" then return line.undone and L["Conflict, undone"] or L["Conflict"] end
     if line.kind == "removed" then return L["Removed: bad signature"] end
-    if line.kind == "denied" then return L["Not allowed"] end
     if line.vouched then return L["Not their known key"] end
     if not line.record then return L["No key entry"] end
     if line.record.root then return L["First key, not endorsed"] end
     return L["Not fully endorsed"]
-end
-
----Whether the line's entry can be seen in History: a conflict or an entry not allowed, in a roster that exists (a
----roster created without the right doesn't).
----@param line Prorata.AuditLine
----@return boolean
-local function inHistory(line)
-    if line.kind ~= "conflict" and line.kind ~= "denied" then return false end
-    local roster = line.entry.roster
-    return roster ~= nil and Current.Guild().rosters[roster] ~= nil
 end
 
 ---What the line is about.
@@ -115,7 +103,7 @@ end
 ---@param line Prorata.AuditLine
 ---@return string
 local function whatOf(guild, line)
-    if line.kind == "conflict" or line.kind == "denied" then return ns.Commands.Describe(guild, line.entry) end
+    if line.kind == "conflict" then return ns.Commands.Describe(guild, line.entry) end
     if line.kind == "removed" then
         local kind = line.removed and line.removed.kind
         return kind and (KINDS[kind] or kind) or L["Entry"]
@@ -142,11 +130,7 @@ local function showTooltip(row)
         add(L["Conflict: signed with a key not registered for %s, while another of their keys is. An officer should check it."]
             :format(name))
         if line.undone then add(L["Undone: it no longer counts."]) end
-        if inHistory(line) then add(L["Click to see it in History."]) end
-    elseif line.kind == "denied" then
-        add(L["Not allowed: when it was written, the ledger didn't record a guild rank for %s with the permission “%s”. It doesn't count."]
-            :format(name, ns.Permissions.Name(line.needed)))
-        if inHistory(line) then add(L["Click to see it in History."]) end
+        if line.entry.roster then add(L["Click to see it in History."]) end
     elseif line.kind == "removed" then
         add(L["Its signature didn't check: it was forged or altered, and every client removed it."])
     else
@@ -186,7 +170,7 @@ local function createRow(row)
 
     row:SetScript("OnClick", function(self)
         local line = self:GetElementData()
-        if inHistory(line) then ns.HistoryTab:ShowEntry(line.id) end
+        if line.kind == "conflict" and line.entry.roster then ns.HistoryTab:ShowEntry(line.id) end
     end)
     row:SetScript("OnEnter", showTooltip)
     row:SetScript("OnLeave", GameTooltip_Hide)
@@ -203,8 +187,7 @@ local function initRow(row, line)
     local guild = Current.Guild()
     row.Time:SetText(line.time > 0 and ns.Store.FormatDate(line.time, "noYear", true) or "")
     row.What:SetText(whatOf(guild, line))
-    local alert = (line.kind == "conflict" and not line.undone) or line.kind == "denied" or line.kind == "removed"
-        or line.vouched
+    local alert = (line.kind == "conflict" and not line.undone) or line.kind == "removed" or line.vouched
     row.Issue:SetText((alert and ALERT or line.kind == "key" and WAITING or "") .. issueOf(line))
     row.Player:SetText(line.author and Lists.ClassColoredName(ns.Characters.Name(guild, line.author),
         Lists.ClassOf(guild, line.author)) or "?")
@@ -236,21 +219,19 @@ function panel:Refresh()
     local lines = ns.Registry.Audit(Current.Guild())
     listBox:SetDataProvider(CreateDataProvider(lines), ScrollBoxConstants.RetainScrollPosition)
     self.EmptyList:SetShown(lines[1] == nil)
-    local conflicts, denied, keys, removed = 0, 0, 0, 0
+    local conflicts, keys, removed = 0, 0, 0
     for _, line in ipairs(lines) do
         if line.kind == "conflict" and not line.undone then conflicts = conflicts + 1 end
-        if line.kind == "denied" then denied = denied + 1 end
         if line.kind == "key" then keys = keys + 1 end
         if line.kind == "removed" then removed = removed + 1 end
     end
-    self.Counts:SetText(L["Conflicts: %d · Not allowed: %d · Keys not fully endorsed: %d · Removed: %d"]:format(conflicts,
-        denied, keys, removed))
+    self.Counts:SetText(L["Conflicts: %d · Keys not fully endorsed: %d · Removed: %d"]:format(conflicts, keys, removed))
 end
 
 ---Shows the tab to officers in a guild, hides it from the others.
 local function updateShown()
     if not ns.data then return end
-    Main.SetTabShown(panel, Current.GuildKey() ~= "none" and Current.CanInGame("rosters"))
+    Main.SetTabShown(panel, Current.GuildKey() ~= "none" and Current.Can("rosters"))
 end
 
 panel:SetScript("OnShow", panel.Refresh)

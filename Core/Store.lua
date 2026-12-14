@@ -38,12 +38,8 @@ ns.Store = Store
 ---on (Ledger.Reject): their author, time, kind and roster; true from earlier builds
 ---@field keys table<string, table<string, Prorata.KeyRecord>> by character GUID, then public key: the keys registered by
 ---key entries; made from the ledger (Registry)
----@field endorsing table<string, { key: string, rank: integer?, held: Prorata.Endorsement[] }>? by character GUID: the endorsements this
+---@field endorsing table<string, { key: string, held: Prorata.Endorsement[] }>? by character GUID: the endorsements this
 ---account holds for that character's key, checked, until its key entry is written (Endorsing); not shared
----@field ranks table<string, Prorata.RankRecord>? by character GUID: each member's guild rank as the ledger records
----it, from full key entries and rank entries; made from the ledger (Registry)
----@field denied table<string, Prorata.Permission>? by entry ID: the entries that don't count, their author's guild rank,
----as the ledger recorded it there, lacking the permission given; made from the ledger (State)
 ---@field root string? the root key entry's ID: the first one, an officer's, which needs no endorsement; made from the
 ---ledger (Registry)
 
@@ -105,8 +101,9 @@ end
 
 -- The data format. Another one is reset: the guilds' data and the rosters chosen go, the account's key stays. 2: the
 -- rosters, rulesets and permissions made from the ledger. 3: entries named by their hash, with their parents. 4: entries
--- carrying their author's key, signed. 5: endorsements vouching for the endorsed character's guild rank.
-Store.DATA_VERSION = 5
+-- carrying their author's key, signed. 5: endorsements vouching for the endorsed character's guild rank. 6: no ranks in
+-- the ledger: endorsements vouch for the key alone.
+Store.DATA_VERSION = 6
 
 ---The guild's key in the saved data ("club:<ID>"); nil for a guild table that isn't saved.
 ---@param guild Prorata.Guild

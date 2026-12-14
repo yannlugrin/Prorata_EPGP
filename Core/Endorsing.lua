@@ -7,11 +7,12 @@ local _, ns = ...
 ---guild's entries arrive could take a root that exists already), Registry.Plan says what the key needs. A key entry is
 ---written when it can be; else one guild member online with Prorata is asked by whisper: an officer for their
 ---endorsement, then another player to witness it, one who isn't an officer first (any member for a key needed at once,
----when no officer can be asked). The endorsements that come back are checked, then held in the saved data until the key entry is written.
+---when no officer can be asked). The endorsements that come back are checked, then held in the saved data until the key
+---entry is written.
 ---
 ---Giving: a guild member who asks gets this character's endorsement of the key their messages carry (the game
----guarantees who sent them) and of the rank its guild list shows them at; a witness's only when the officer's rank
----shows in its own guild list. Signed and checked in the background, in turn with the entries (Signing.Run).
+---guarantees who sent them); a witness's only when the officer's rank shows in its own guild list. Signed and checked in
+---the background, in turn with the entries (Signing.Run).
 ---@class Prorata.Endorsing
 local Endorsing = {}
 ns.Endorsing = Endorsing
@@ -50,18 +51,16 @@ local function guildMember(guid)
     end
 end
 
----The endorsements held for this character's key and rank in the guild, made empty for another key or rank: they
----vouch for both.
+---The endorsements held for this character's key in the guild, made empty for another key.
 ---@param guild Prorata.Guild
 ---@param me string
 ---@param public string
----@param rank integer
 ---@return Prorata.Endorsement[]
-local function heldFor(guild, me, public, rank)
+local function heldFor(guild, me, public)
     guild.endorsing = guild.endorsing or {}
     local mine = guild.endorsing[me]
-    if not mine or mine.key ~= public or mine.rank ~= rank then
-        mine = { key = public, rank = rank, held = {} }
+    if not mine or mine.key ~= public then
+        mine = { key = public, held = {} }
         guild.endorsing[me] = mine
     end
     return mine.held
@@ -122,11 +121,9 @@ end
 function Endorsing.Check()
     local guildKey, public = ns.Current.GuildKey(), ns.Keys.Public()
     if guildKey == "none" or not public or InCombatLockdown() or not ns.Live.Greeted() or ns.Live.Syncing() then return end
-    local rank = ns.Current.RankIndex()
-    -- The endorsements vouch for the rank: none to ask for while the game doesn't give it.
-    if rank == nil then return end
     local guild, me = ns.Current.Guild(), ns.Current.Player()
-    local held = heldFor(guild, me, public, rank)
+    local held = heldFor(guild, me, public)
+    local rank = ns.Current.RankIndex()
     local plan = ns.Registry.Plan(guild, me, public, held, rank)
     if plan.write then
         ns.Registry.Write(guild, guildKey, plan.write, rank, ns.Current.Now(), me)
@@ -144,7 +141,7 @@ function Endorsing.Held()
     local public = ns.Keys.Public()
     local mine = public and ns.Current.GuildKey() ~= "none" and ns.Current.Guild().endorsing
     mine = mine and mine[ns.Current.Player()]
-    return mine and mine.key == public and mine.rank == ns.Current.RankIndex() and mine.held or {}
+    return mine and mine.key == public and mine.held or {}
 end
 
 ---A guild member asks for this character's endorsement of their key; with an officer's endorsement, as its witness.
@@ -163,9 +160,8 @@ function Endorsing.OnAsk(guid, _, key, guildKey, officer)
     ---@cast key string
     local rank = ns.Current.RankIndex()
     local asker = guildMember(guid)
-    -- Their rank as this guild list shows it: the one vouched for.
-    if rank == nil or not asker or not asker.rankIndex then return end
-    local has, name = asker.rankIndex, asker.name
+    if rank == nil or not asker then return end
+    local name = asker.name
     local guild = ns.Current.Guild()
     if officer ~= nil then
         -- A witness, an officer or not, checks the officer's rank in its own guild list.
@@ -179,7 +175,7 @@ function Endorsing.OnAsk(guid, _, key, guildKey, officer)
     local now = GetTime()
     if now - (answeredAt[guid] or -ANSWER_AGAIN) < ANSWER_AGAIN then return end
     answeredAt[guid] = now
-    local id = guid .. " " .. key .. " " .. has .. " " .. (officer and officer.sig or "")
+    local id = guid .. " " .. key .. " " .. (officer and officer.sig or "")
     local done = given[id]
     if done == true then return end
     if done then
@@ -189,7 +185,7 @@ function Endorsing.OnAsk(guid, _, key, guildKey, officer)
     given[id] = true
     local endorsement
     ns.Signing.Run(function()
-        endorsement = ns.Registry.Endorse(guildKey, guid, key, has, me, rank, officer)
+        endorsement = ns.Registry.Endorse(guildKey, guid, key, me, rank, officer)
     end, function()
         given[id] = endorsement
         givenTo[#givenTo + 1] = name
@@ -203,16 +199,16 @@ function Endorsing.Given()
     return givenTo
 end
 
----An endorsement of this character's key came back: held once its signature checks for the rank the game gives this
----character (the endorser saw another one: it doesn't), and the key entry written as soon as it can be.
+---An endorsement of this character's key came back: held once its signature checks, and the key entry written as
+---soon as it can be.
 ---@param guid string the endorser, whom the game guarantees
 ---@param guildKey any
 ---@param character any
 ---@param key any
 ---@param e any
 function Endorsing.OnEndorsement(guid, guildKey, character, key, e)
-    local me, public, rank = ns.Current.Player(), ns.Keys.Public(), ns.Current.RankIndex()
-    if guildKey ~= ns.Current.GuildKey() or guildKey == "none" or character ~= me or key ~= public or rank == nil
+    local me, public = ns.Current.Player(), ns.Keys.Public()
+    if guildKey ~= ns.Current.GuildKey() or guildKey == "none" or character ~= me or key ~= public
         or not ns.Registry.Valid(e) or e.by ~= guid then
         return
     end
@@ -220,10 +216,10 @@ function Endorsing.OnEndorsement(guid, guildKey, character, key, e)
     ---@cast e Prorata.Endorsement
     local good = false
     ns.Signing.Run(function()
-        good = ns.Registry.Checks(guildKey, me, public, rank, e)
+        good = ns.Registry.Checks(guildKey, me, public, e)
     end, function()
         if not good or ns.Current.GuildKey() ~= guildKey then return end
-        ns.Registry.Hold(heldFor(ns.Current.Guild(), me, public, rank), e)
+        ns.Registry.Hold(heldFor(ns.Current.Guild(), me, public), e)
         -- The next player can be asked at once.
         waitingUntil = 0
         Endorsing.Check()

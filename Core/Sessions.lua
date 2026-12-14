@@ -87,10 +87,9 @@ end
 ---@return boolean
 function Sessions.RewardedSince(guild, roster, guid, since)
     local reverted = ns.Ledger.RevertedSet(guild, roster)
-    local amends, denied = ns.Ledger.Amends(guild, roster, reverted), guild.denied or {}
+    local amends = ns.Ledger.Amends(guild, roster, reverted)
     for id, entry in pairs(guild.entries) do
-        if entry.roster == roster and entry.reason == "session" and entry.time >= since and not reverted[id]
-            and not denied[id] then
+        if entry.roster == roster and entry.reason == "session" and entry.time >= since and not reverted[id] then
             local amount, bonus = ns.Ledger.Values(entry, amends[id])
             if (amount or 0) + (bonus or 0) > 0 then
                 for _, player in ipairs(entry.players) do

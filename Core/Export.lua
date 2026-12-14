@@ -20,8 +20,7 @@ Export.STANDINGS_COLUMNS = { "roster", "roster_id", "rank", "name", "player_id",
 Export.LEDGER_COLUMNS = {
     "roster", "roster_id", "time", "id", "author", "author_id", "kind", "change", "reason", "players", "player_ids", "ep",
     "gp", "percent", "only", "item_id",
-    "item", "outcome", "use", "skip", "target", "note", "undone", "amended", "allowed",
-    "description",
+    "item", "outcome", "use", "skip", "target", "note", "undone", "amended", "description",
 }
 
 ---Text without the game's escape sequences: colours, links (their text kept), textures.
@@ -148,9 +147,7 @@ function Export.Ledger(guild, rosters, options)
         local name = guild.rosters[roster].name
         local reverted = ns.Ledger.RevertedSet(guild, roster)
         local amends = ns.Ledger.Amends(guild, roster, reverted)
-        local denied = guild.denied or {}
-        -- Every entry, those that don't count too, their author's rank not allowing them (allowed: no).
-        for _, id in ipairs(ns.Ledger.Entries(guild, roster, true)) do
+        for _, id in ipairs(ns.Ledger.Entries(guild, roster)) do
             local entry = guild.entries[id]
             local item, players = entry.item, playersOf(guild, entry)
             rows[#rows + 1] = {
@@ -160,7 +157,7 @@ function Export.Ledger(guild, rosters, options)
                 entry.percent and ns.Prices.Show(entry.percent), entry.only,
                 item and item:match("item:(%d+)"), item and (item:match("%[(.-)%]") or item),
                 entry.outcome, entry.use, entry.skip, entry.target, entry.note,
-                reverted[id] and "yes" or "no", amends[id] and "yes" or "no", denied[id] and "no" or "yes",
+                reverted[id] and "yes" or "no", amends[id] and "yes" or "no",
                 options.describe and options.describe(guild, entry),
             }
         end

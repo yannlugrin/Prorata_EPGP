@@ -8,8 +8,9 @@ ns.Versions = Versions
 
 -- The messages' format. A player whose messages carry a higher one runs a version this one can't read. 2: every message
 -- carries its sender's public key. 3: key asks and endorsements, whispered. 4: endorsements vouching for the endorsed
--- character's guild rank. 5: rank asks and endorsements, whispered. 6: an officer can witness; three keys.
-Versions.PROTOCOL = 6
+-- character's guild rank. 5: rank asks and endorsements, whispered. 6: an officer can witness; three keys. 7: no rank
+-- asks; endorsements vouch for the key alone.
+Versions.PROTOCOL = 7
 
 ---@class Prorata.Version
 ---@field major integer

@@ -1268,10 +1268,8 @@ function window:Refresh()
         or "")
     self.Roster:GenerateMenu()
     self.Others:GenerateMenu()
-    -- Sending and awarding: only for a guild rank that handles EP and GP; the others see the items and candidates. In an
-    -- open session, the award is a raid's: the game's rank is enough.
-    local draft = { kind = "gp", roster = roster, session = Current.SessionOf(guild, roster) }
-    local canHandle = Lists.SetAllowed(self.RollAll, "epgp", roster ~= nil and unsent()[1] ~= nil, nil, draft)
+    -- Sending and awarding: only for a guild rank that handles EP and GP; the others see the items and candidates.
+    local canHandle = Lists.SetAllowed(self.RollAll, "epgp", roster ~= nil and unsent()[1] ~= nil)
     for _, region in ipairs({ self.AnswerLabel, self.AnswerTime, self.AnswerUnit, self.GPLabel, self.GP }) do
         region:SetShown(canHandle)
     end
@@ -1300,7 +1298,7 @@ function window:Refresh()
     self.SendButton:SetText(item and item.open and L["Close answers now"]
         or item and item.id and L["Send again"] or L["Send to the group"])
     Dialogs.FitButton(self.SendButton)
-    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry, nil, draft)
+    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry)
     self:ShowTimes()
 
     -- The GP for the chosen candidate: their response, as they use it.
@@ -1317,7 +1315,7 @@ function window:Refresh()
     self.AwardButton:SetText(candidate and L["Award to %s"]:format(ns.Characters.Name(guild, candidate.guid))
         or L["Award"])
     Dialogs.FitButton(self.AwardButton)
-    Lists.SetAllowed(self.AwardButton, "epgp", canAward, nil, draft)
+    Lists.SetAllowed(self.AwardButton, "epgp", canAward)
     self.GP:SetEnabled(candidate ~= nil and not entry)
     -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
     if item ~= keepPriceItem then keepPrice, keepPriceItem = true, item end
@@ -1326,7 +1324,7 @@ function window:Refresh()
     local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
     Lists.SetAllowed(self.KeepPrice, "config", outcome and Prices.Share(Prices.Settings(rulesetOf(guild)), outcome) > 0 or false,
         noPrice and canHandle)
-    Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry, nil, draft)
+    Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry)
     Dialogs.ShowLastAward(self.LastAward, guild, roster)
 
     if not roster then

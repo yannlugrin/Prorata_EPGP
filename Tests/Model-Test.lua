@@ -895,16 +895,16 @@ do
 
     -- Endorsements: the officer's, then the witness's, which covers it.
     as(officer)
-    local byOfficer = Registry.Endorse("club:1", P1, owner.public, 5, OFFICER, 1)
-    check(Registry.Checks("club:1", P1, owner.public, 5, byOfficer), "an officer's endorsement checks")
-    check(not Registry.Checks("club:1", P2, owner.public, 5, byOfficer) and not Registry.Checks("club:2", P1, owner.public,
-        5, byOfficer), "not for another character, nor in another guild")
+    local byOfficer = Registry.Endorse("club:1", P1, owner.public, OFFICER, 1)
+    check(Registry.Checks("club:1", P1, owner.public, byOfficer), "an officer's endorsement checks")
+    check(not Registry.Checks("club:1", P2, owner.public, byOfficer) and not Registry.Checks("club:2", P1, owner.public,
+        byOfficer), "not for another character, nor in another guild")
     as(witness)
-    local byWitness = Registry.Endorse("club:1", P1, owner.public, 5, OTHER, 5, byOfficer)
-    check(Registry.Checks("club:1", P1, owner.public, 5, byWitness), "a witness's endorsement checks, the officer's inside")
+    local byWitness = Registry.Endorse("club:1", P1, owner.public, OTHER, 5, byOfficer)
+    check(Registry.Checks("club:1", P1, owner.public, byWitness), "a witness's endorsement checks, the officer's inside")
     local claimed = { by = byWitness.by, rank = byWitness.rank, pubkey = byWitness.pubkey, sig = byWitness.sig,
         officer = { by = byOfficer.by, rank = 0, pubkey = byOfficer.pubkey, sig = byOfficer.sig } }
-    check(not Registry.Checks("club:1", P1, owner.public, 5, claimed), "another rank for the officer doesn't check")
+    check(not Registry.Checks("club:1", P1, owner.public, claimed), "another rank for the officer doesn't check")
 
     -- Full: an officer witnessed by another player, an officer or not, neither of them the owner.
     local function full(author, e) return Registry.IsFull(guild, author, { e }) end
@@ -946,43 +946,6 @@ do
     ns.Ledger.Settle(other)
     check(#Registry.Record(other, P1, owner.public).entries == 1, "and registers nothing")
 
-    -- Ranks: the root's, then the one a full key entry's endorsements vouch for.
-    local rank, rankRecord = Registry.Rank(guild, OFFICER)
-    check(rank == 1 and rankRecord.root and rankRecord.id == rootId, "the root's rank, unwitnessed")
-    rank, rankRecord = Registry.Rank(guild, P1)
-    check(rank == 5 and rankRecord.id == keyId and not rankRecord.root, "a full key entry records its owner's rank")
-    check(Registry.Rank(guild, OTHER) == nil, "a key entry not fully endorsed records none")
-    check(Registry.Rank(other, P1) == 5, "the same rank anywhere")
-    check(not Registry.Verify({ kind = "key", guild = "club:1", author = P1, pubkey = owner.public, rank = 4,
-        endorsements = { byWitness } }, "club:1"), "a key entry naming another rank than its endorsements vouch for doesn't check")
-
-    -- A rank entry: an officer's endorsement of the new rank, witnessed.
-    as(officer)
-    local rankByOfficer = Registry.Endorse("club:1", P1, nil, 3, OFFICER, 1)
-    as(witness)
-    local rankByWitness = Registry.Endorse("club:1", P1, nil, 3, OTHER, 5, rankByOfficer)
-    check(Registry.Checks("club:1", P1, nil, 3, rankByWitness), "a rank endorsement checks")
-    check(not Registry.Checks("club:1", P1, nil, 4, rankByWitness) and not Registry.Checks("club:1", P1, nil, 5, byWitness),
-        "not for another rank, and a key endorsement doesn't pass for a rank one")
-    check(not Registry.Checks("club:1", P1, owner.public, 3, rankByWitness), "nor a rank endorsement for a key one")
-    as(officer)
-    local rankId = Registry.WriteRank(guild, "club:1", P1, 3, { rankByWitness }, T0 + 5, OFFICER)
-    rank, rankRecord = Registry.Rank(guild, P1)
-    check(rank == 3 and rankRecord.id == rankId, "a rank entry written by an officer records the new rank")
-    check(Registry.Verify(guild.entries[rankId], "club:1") and not Registry.Verify(guild.entries[rankId], "club:2"),
-        "its endorsements check, for its own guild only")
-    check(not Registry.Verify({ kind = "rank", guild = "club:1", character = P1, rank = 4, author = OFFICER,
-        endorsements = { rankByWitness } }, "club:1"), "one naming another rank than its endorsements vouch for doesn't")
-    check(not Registry.Verify({ kind = "rank", guild = "club:1", character = P1, rank = 3, author = OFFICER }, "club:1"),
-        "nor one without endorsements")
-    check(select(2, ns.Ledger.CanRevert(guild, rankId)) == "change", "a rank entry can't be undone")
-    Registry.WriteRank(guild, "club:1", P2, 3, { rankByOfficer }, T0 + 5, OFFICER)
-    check(Registry.Rank(guild, P2) == nil, "an officer's endorsement alone records nothing")
-    Registry.WriteRank(guild, "club:1", OTHER, 3, { rankByWitness }, T0 + 5, OFFICER)
-    check(Registry.Rank(guild, OTHER) == nil, "nor one witnessed by the character themselves")
-    ns.State.Rebuild(guild)
-    check(Registry.Rank(guild, P1) == 3 and Registry.Rank(guild, OFFICER) == 1, "the replay gives the same ranks")
-
     -- Officers as the permissions stand at that point of the chain.
     as(officer)
     assert(ns.Permissions.Set(guild, "rosters", 0, T0 + 6, OFFICER, 0))
@@ -1002,8 +965,6 @@ do
     Registry.Write(g, "club:1", plan.write, 1, T0 + 10, OFFICER)
     check(g.root and Registry.Plan(g, OFFICER, officer.public, {}, 1).ask == "officer",
         "then asks another officer, for the full key entry")
-    -- Every rank handles EP and GP here: the entries below are a member's, and their rank is recorded.
-    assert(ns.Permissions.Set(g, "epgp", 9, T0 + 10, OFFICER, 1))
     plan = Registry.Plan(g, P1, owner.public, {}, 5)
     check(plan.ask == "officer" and not plan.anyone and not plan.write, "a key not used yet: an officer is asked")
     as(owner)
@@ -1017,7 +978,7 @@ do
     plan = Registry.Plan(g, P1, owner.public, held, 5)
     check(plan.ask == "witness" and plan.officer == byOfficer, "an officer's held: a witness is asked for it")
     as(witness)
-    local plain = Registry.Endorse("club:1", P1, owner.public, 5, OTHER, 5)
+    local plain = Registry.Endorse("club:1", P1, owner.public, OTHER, 5)
     Registry.Hold(held, plain)
     check(Registry.Endorsers(held, P1) == 2, "two endorsers")
     plan = Registry.Plan(g, P1, owner.public, held, 5)
@@ -1914,118 +1875,21 @@ do
     check(select(1, Export.Ledger(guild, { main }, options)) == text, "the same ledger gives the same text")
 end
 
--- Rights checked on receipt ---------------------------------------------------------------------------
+-- Trusting the chain ---------------------------------------------------------------------------------
 
 do
-    local Registry, Ledger = ns.Registry, ns.Ledger
-    local function keyOf(byte)
-        local seed = byte:rep(32)
-        return { seed = ns.Crypto.ToHex(seed), public = ns.Crypto.ToHex(ns.Crypto.Ed25519.PublicKey(seed)) }
-    end
-    local owner, officer, witness = keyOf("\4"), keyOf("\5"), keyOf("\6")
-    local function as(key) ns.data = { key = key } end
-    local function has(list, id)
-        for _, v in ipairs(list) do
-            if v == id then return true end
-        end
-        return false
-    end
-
-    -- Until the ledger has a root, nothing is checked.
-    as(owner)
-    local open, openMain = fresh()
-    local before = Ledger.Correct(open, openMain, { P2 }, "ep", 10, T0 + 1, P1)
-    check(not open.denied[before] and near(ns.Standings.Balances(open, openMain)[P2].ep, 10),
-        "no root: a member's correction counts")
-
-    -- The root (rank 1): its entries count from the start of the chain, written before its key entry too.
-    as(officer)
+    -- The ledger proves who wrote an entry; it doesn't judge whether their rank allowed it. An entry written by a rank
+    -- without the permission (a modified client) counts, under its author's name, and an officer undoes it.
     local guild, main = fresh()
     ns.Rosters.AddMember(guild, main, P2, T0 + 1, OFFICER)
-    as(owner)
-    local early = Ledger.Correct(guild, main, { P2 }, "ep", 7, T0 + 2, P1)
-    check(not guild.denied[early], "before the root, a member's entry counts")
-    as(officer)
-    Registry.Write(guild, "club:1", nil, 1, T0 + 3, OFFICER)
-    check(guild.rosters[main] and guild.rosters[main].members[P2] ~= nil,
-        "the root's roster and member, written before its key entry, count")
-    check(guild.denied[early] == "epgp" and ns.Standings.Balances(guild, main)[P2] == nil,
-        "once the root is known, the member's entry from before doesn't: no rank recorded for its author")
-    local fine = Ledger.Correct(guild, main, { P2 }, "ep", 20, T0 + 4, OFFICER)
-    check(not guild.denied[fine], "the root's correction counts")
-
-    -- A member with no rank recorded: what needs a right doesn't count; what a raid does always does.
-    as(owner)
-    local denied = Ledger.Correct(guild, main, { P2 }, "ep", 100, T0 + 5, P1)
-    local decay = Ledger.Decay(guild, main, 50, T0 + 6, P1)
-    local revert = Ledger.Revert(guild, fine, T0 + 7, P1)
-    local roster = ns.Rosters.Create(guild, "Mine", T0 + 8, P1)
-    ns.Permissions.Set(guild, "epgp", 9, T0 + 9, P1, 5)
-    check(guild.denied[denied] == "epgp" and guild.denied[decay] == "epgp" and guild.denied[revert] == "epgp",
-        "a correction, a decay, an undo: not allowed")
-    check(roster and guild.rosters[roster] == nil and guild.denied[Ledger.Entries(guild, roster, true)[1]] == "rosters",
-        "a roster created: not allowed")
-    check(ns.Permissions.Rank(guild, "epgp") == ns.Permissions.DEFAULT_RANK, "a permission changed: not allowed")
-    check(near(ns.Standings.Balances(guild, main)[P2].ep, 20), "none of them counts: the root's correction stands")
-    check(not Ledger.RevertedSet(guild, main)[fine], "an undo that isn't allowed undoes nothing")
-    check(select(2, Ledger.CanRevert(guild, denied)) == "denied", "an entry that doesn't count can't be undone")
-    check(not has(Ledger.Entries(guild, main), denied) and has(Ledger.Entries(guild, main, true), denied),
-        "left out of the roster's entries, unless asked for")
-
-    local session = ns.Sessions.Start(guild, main, here(P2), T0 + 10, P1, 0, true)
-    local loot = Ledger.Award(guild, main, P2, "[Sword]", "need", 40, T0 + 11, P1, { session = session })
-    local undo = Ledger.Revert(guild, loot, T0 + 12, P1)
-    ns.Sessions.End(guild, session, T0 + 13, P1)
-    check(session and guild.sessions[session] and guild.sessions[session].ended ~= nil, "a raid led by anyone: its session counts")
-    check(next(guild.denied) and not guild.denied[loot] and not guild.denied[undo], "its loot and the undo count too")
-    local b = ns.Standings.Balances(guild, main)[P2]
-    check(near(b.gp, 0) and b.ep > 20, "the session EP counts, the loot undone")
-    local outside = Ledger.Award(guild, main, P2, "[Sword]", "need", 40, T0 + 14, P1)
-    check(guild.denied[outside] == "epgp", "an award outside a session needs the right")
-
-    -- A rank recorded: the permissions of that point decide.
-    as(officer)
-    local byOfficer = Registry.Endorse("club:1", P1, owner.public, 5, OFFICER, 1)
-    as(witness)
-    local byWitness = Registry.Endorse("club:1", P1, owner.public, 5, OTHER, 5, byOfficer)
-    as(owner)
-    Registry.Write(guild, "club:1", { byWitness }, 5, T0 + 20, P1)
-    local rank5 = Ledger.Correct(guild, main, { P2 }, "ep", 1, T0 + 21, P1)
-    check(Registry.Rank(guild, P1) == 5 and guild.denied[rank5] == "epgp", "rank 5 doesn't handle EP and GP by default")
-    as(officer)
-    assert(ns.Permissions.Set(guild, "epgp", 5, T0 + 22, OFFICER, 1))
-    as(owner)
-    local allowed = Ledger.Correct(guild, main, { P2 }, "ep", 1, T0 + 23, P1)
-    check(not guild.denied[allowed], "once rank 5 does, it counts")
-    local was = {}
-    for id, needed in pairs(guild.denied) do was[id] = needed end
-    ns.State.Rebuild(guild)
-    local same = true
-    for id, needed in pairs(was) do same = same and guild.denied[id] == needed end
-    for id in pairs(guild.denied) do same = same and was[id] ~= nil end
-    check(same and guild.denied[rank5] == "epgp", "the replay finds the same: an entry is judged at its point of the chain")
-
-    -- Listed in the Audit tab and the export.
-    local audited
-    for _, l in ipairs(Registry.Audit(guild)) do
-        if l.kind == "denied" and l.id == denied then audited = l end
-    end
-    check(audited and audited.needed == "epgp" and audited.author == P1 and audited.time == T0 + 5,
-        "the Audit tab lists an entry not allowed, with the permission it needed")
-    local text = ns.Export.Ledger(guild, { main }, { separator = ",", date = tostring })
-    local header, allowedColumn, idColumn = text:match("^([^\n]*)"), nil, nil
-    local i = 0
-    for name in (header .. ","):gmatch("([^,]*),") do
-        i = i + 1
-        if name == "allowed" then allowedColumn = i elseif name == "id" then idColumn = i end
-    end
-    local allowedOf = {}
-    for l in text:gmatch("\n([^\n]+)") do
-        local f = {}
-        for v in (l .. ","):gmatch("([^,]*),") do f[#f + 1] = v end
-        allowedOf[f[idColumn]] = f[allowedColumn]
-    end
-    check(allowedOf[denied] == "no" and allowedOf[fine] == "yes", "the export lists it too, not allowed")
+    local wrong = ns.Ledger.Correct(guild, main, { P2 }, "ep", 100, T0 + 2, P1)
+    local roster = ns.Rosters.Create(guild, "Mine", T0 + 3, P1)
+    check(near(ns.Standings.Balances(guild, main)[P2].ep, 100) and guild.rosters[roster] ~= nil,
+        "an entry its author's rank doesn't allow still counts")
+    check(guild.entries[wrong].author == P1, "under its author's name")
+    ns.Ledger.Revert(guild, wrong, T0 + 4, OFFICER)
+    check(ns.Standings.Balances(guild, main)[P2] == nil and ns.Ledger.RevertedSet(guild, main)[wrong],
+        "an officer undoes it")
 end
 
 -- Dates ----------------------------------------------------------------------------------------------

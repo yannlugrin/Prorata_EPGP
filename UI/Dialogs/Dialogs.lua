@@ -432,8 +432,7 @@ function Dialogs.ShowLastAward(last, guild, roster)
     end
     last.link = entry and entry.item or nil
     -- Only for a guild rank that handles EP and GP.
-    last:SetShown(ns.Lists.SetAllowed(last.UndoButton, "epgp", entry ~= nil, nil,
-        entry and { kind = "revert", roster = entry.roster, session = entry.session }))
+    last:SetShown(ns.Lists.SetAllowed(last.UndoButton, "epgp", entry ~= nil))
 end
 
 ---Says it in raid or party chat, after "Prorata: "; nothing alone.

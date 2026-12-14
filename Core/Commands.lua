@@ -236,13 +236,11 @@ local function listRosters(includeArchived)
     end
 end
 
----Whether the player may do it, their guild rank allowing it in the game and in the ledger (Current.Can); else says
----why.
+---Whether the player's guild rank has the permission; else says so.
 ---@param key Prorata.Permission
----@param draft table? what it writes, when it may be a raid's entry
 ---@return boolean
-local function permitted(key, draft)
-    if Current.Can(key, draft) then return true end
+local function permitted(key)
+    if Current.Can(key) then return true end
     ns.Print(Current.Denied(key))
     return false
 end
@@ -429,7 +427,7 @@ end
 ---/prorata start [nolimit]: opens a session on the chosen roster with the group. The session EP goes once a day to each
 ---player, unless "nolimit".
 local function startSession(rest)
-    if not permitted("epgp", { kind = "session" }) then return end
+    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster or not leaderOnly() then return end
     local members = Current.GroupMembers()
@@ -456,7 +454,7 @@ end
 
 ---/prorata reward [name]: gives the session EP of this player's open session, on any roster, to a player it skipped.
 local function rewardPlayer(rest)
-    if not permitted("epgp", { kind = "session" }) then return end
+    if not permitted("epgp") then return end
     if not leaderOnly() then return end
     local guild, me = Current.Guild(), Current.Player()
     local id = ns.Sessions.OpenBy(guild, me)
@@ -601,11 +599,7 @@ local function award(rest)
     local word, who = after:match("^(%S*)%s*(.-)$")
     local outcome = OUTCOME_WORDS[word:lower()]
     if not outcome then outcome, who = "need", after end
-    -- The game's rank first; the ledger's once the roster, and whether it's a raid's award, is known.
-    if not Current.CanInGame("epgp") then
-        ns.Print(Current.Denied("epgp"))
-        return
-    end
+    if not permitted("epgp") then return end
     if who == "" then
         ns.AwardDialog.Open(item, outcome)
         return
@@ -641,7 +635,6 @@ local function award(rest)
     end
     local opens = ns.Sessions.Open(guild, roster)
     local open = session or opens[#opens]
-    if not permitted("epgp", { kind = "gp", roster = roster, session = open }) then return end
     local id = ns.Ledger.Award(guild, roster, guid, item, outcome, amount, Current.Now(), Current.Player(),
         { use = use, session = open })
     if id then ns.Print(describe(guild, guild.entries[id])) end
@@ -670,10 +663,7 @@ end
 
 ---Reverts the last entry this player wrote in the chosen roster.
 local function undo()
-    if not Current.CanInGame("epgp") then
-        ns.Print(Current.Denied("epgp"))
-        return
-    end
+    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local last = ns.Ledger.LastByAuthor(guild, roster, Current.Player())
@@ -681,8 +671,6 @@ local function undo()
         ns.Print(L["Nothing of yours to undo in this roster."])
         return
     end
-    local target = guild.entries[last]
-    if not permitted("epgp", { kind = "revert", roster = roster, session = target.session }) then return end
     ns.Ledger.Revert(guild, last, Current.Now(), Current.Player())
     ns.Print(L["Undone: %s"]:format(describe(guild, guild.entries[last])))
 end
@@ -714,21 +702,18 @@ end
 local function log()
     local guild, roster = chosenRoster()
     if not roster then return end
-    local ids, denied = ns.Ledger.Entries(guild, roster, true), guild.denied or {}
+    local ids = ns.Ledger.Entries(guild, roster)
     if #ids == 0 then
         ns.Print(L["The ledger of this roster is empty."])
         return
     end
-    local skipped = ns.Ledger.Skipped(guild, roster, ns.Ledger.Entries(guild, roster))
+    local skipped = ns.Ledger.Skipped(guild, roster, ids)
     for i = #ids, math.max(1, #ids - 9), -1 do
         local entry = guild.entries[ids[i]]
         local line = ("%s %s: %s"):format(when(entry.time), ns.Characters.Name(guild, entry.author), describe(guild, entry))
         if entry.note then line = ("%s (%s)"):format(line, entry.note) end
         local skip = skipped[ids[i]]
-        if denied[ids[i]] then
-            -- Its author's rank didn't allow it: it doesn't count.
-            line = L["%s (not allowed)"]:format(line)
-        elseif skip == true then
+        if skip == true then
             line = L["%s (undone)"]:format(line)
         elseif skip then
             -- Given once per player: an earlier entry already counted it for them.
@@ -812,17 +797,6 @@ local function keys()
     local public = ns.Keys.Public()
     if public and not ns.Registry.Record(guild, ns.Current.Player(), public) then
         ns.Print(L["Your key %s isn't registered in this guild yet."]:format(public:sub(1, 8)))
-    end
-    local recorded = ns.Registry.Rank(guild, ns.Current.Player())
-    if recorded then
-        ns.Print(L["Your guild rank in the ledger: %s."]:format(ns.Current.RankName(recorded)))
-    else
-        ns.Print(L["Your guild rank isn't recorded in the ledger yet: it comes with your key entry."])
-    end
-    local character, rank = ns.Ranking.Recording()
-    if character and rank then
-        ns.Print(L["Recording the guild rank of %s: %s."]:format(Commands.CharacterName(guild, character),
-            ns.Current.RankName(rank)))
     end
     local held = Commands.Endorsers(guild, ns.Endorsing.Held())
     if held then ns.Print(L["Endorsements of your key waiting for its key entry: %s."]:format(held)) end
