@@ -683,6 +683,114 @@ do
     check(select(2, ns.Ledger.Revert(guild, endId, T0 + 7, OFFICER)) == "change", "a session's end can't be undone")
 end
 
+-- Standby ---------------------------------------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20, standbyPercent = 50 })
+    check(not ns.Rosters.SetSetting(guild, main, "standbyConfirm", 2, T0, OFFICER)
+        and not ns.Rosters.SetSetting(guild, main, "standbyConfirm", 0.5, T0, OFFICER)
+        and not ns.Rosters.SetSetting(guild, main, "standbyPercent", 101, T0, OFFICER), "standby settings in bounds")
+    check(guild.rosters[main].settings.standbyConfirm == 1, "standby players confirm by default")
+    check(ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER)
+        and ns.Rosters.SetStandby(guild, main, P4, true, T0 + 1, OFFICER), "players put on standby")
+    check(select(2, ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER)) == "unchanged", "once")
+    check(#ns.Rosters.Standby(guild, main) == 2 and ns.Rosters.IsStandby(guild, main, P3), "the roster's standby list")
+
+    local id = ns.Sessions.Start(guild, main, here(P1, P4), T0 + 2, P1, T0, true)
+    assert(id)
+    local players = ns.Sessions.Players(guild, id)
+    check(guild.sessions[id].standbyEP == 50 and guild.sessions[id].standbyConfirm, "the session keeps its standby EP")
+    check(players[P3] and players[P3].standby and players[P3].skip == "unconfirmed" and players[P3].earned == 0,
+        "a standby player gets 0 until they confirm")
+    check(players[P4] and not players[P4].standby and players[P4].earned == 120, "one in the group is a player")
+
+    check(ns.Sessions.Confirm(guild, id, P3, T0 + 3, P3, T0), "they confirm they are there")
+    players = ns.Sessions.Players(guild, id)
+    check(players[P3].standby and players[P3].skip == nil and players[P3].earned == 50, "and get the standby EP, no bonus")
+    check(select(2, ns.Sessions.Confirm(guild, id, P3, T0 + 3, P3, T0)) == "confirmed", "once")
+    check(select(2, ns.Sessions.Confirm(guild, id, P1, T0 + 3, P1, T0)) == "absent", "only a standby player confirms")
+
+    ns.Rosters.SetStandby(guild, main, P5, true, T0 + 4, OFFICER)
+    local _, written = ns.Sessions.Update(guild, id, here(P1, P4), T0 + 5, P1, T0)
+    check(written and ns.Sessions.Players(guild, id)[P5].skip == "unconfirmed",
+        "put on standby during the session: the leader's client gives them a part")
+    check(ns.Sessions.AddStandby(guild, id, P6, T0 + 5, P1, T0)
+        and ns.Sessions.Players(guild, id)[P6].standby, "the leader adds a standby player to their session")
+    check(select(2, ns.Sessions.AddStandby(guild, id, P6, T0 + 5, P1, T0)) == "player", "once")
+    check(not ns.Rosters.IsStandby(guild, main, P6), "only to that session")
+    check(ns.Sessions.Reward(guild, id, P5, T0 + 6, P1) and ns.Sessions.Players(guild, id)[P5].earned == 50,
+        "the leader confirms one: the standby EP")
+    check(#ns.Sessions.StandbyParts(guild) == 3, "the standby parts of the open sessions")
+
+    ns.Sessions.Update(guild, id, here(P1, P4, P3), T0 + 7, P1, T0)
+    players = ns.Sessions.Players(guild, id)
+    check(not players[P3].standby and players[P3].earned == 100, "a standby player who joins the group gets the session EP")
+
+    ns.Sessions.End(guild, id, T0 + 8, P1)
+    check(select(2, ns.Sessions.Confirm(guild, id, P6, T0 + 8, P6, T0)) == "ended", "no confirming once the session ended")
+    local second = ns.Sessions.Start(guild, main, here(P1), T0 + 9, P1, T0, true)
+    check(ns.Sessions.Players(guild, second)[P5].skip == "today", "a standby player rewarded that day waits for tomorrow")
+
+    assert(ns.Rosters.SetSetting(guild, main, "standbyConfirm", 0, T0 + 10, OFFICER))
+    ns.Sessions.End(guild, second, T0 + 10, P1)
+    local third = ns.Sessions.Start(guild, main, here(P1), T0 + 11, P1, T0, false)
+    check(ns.Sessions.Players(guild, third)[P4].earned == 50 and ns.Sessions.Players(guild, third)[P4].standby,
+        "without confirming, a standby player gets the EP at once")
+
+    ns.Rosters.SetStandby(guild, main, P4, false, T0 + 12, OFFICER)
+    ns.State.Rebuild(guild)
+    check(not ns.Rosters.IsStandby(guild, main, P4) and ns.Rosters.IsStandby(guild, main, P3)
+        and guild.sessions[id].standbyEP == 50, "the standby list and the sessions rebuilt from the ledger")
+end
+
+-- Standby in two raids of one roster on the same day: EP once ---------------------------------------
+
+local DAY = 24 * 60 * 60
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20, standbyPercent = 80 })
+    ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER)
+    local first = ns.Sessions.Start(guild, main, here(P1), T0 + 2, P1, T0, true)
+    local second = ns.Sessions.Start(guild, main, here(P2), T0 + 3, P2, T0, true)
+    assert(first and second)
+    check(ns.Sessions.Players(guild, first)[P3].skip == "unconfirmed"
+        and ns.Sessions.Players(guild, second)[P3].skip == "unconfirmed", "unconfirmed in both raids")
+    check(ns.Sessions.Confirm(guild, first, P3, T0 + 4, P3, T0), "they confirm in the first")
+    check(select(2, ns.Sessions.CanConfirm(guild, second, P3, T0)) == "today"
+        and select(2, ns.Sessions.Confirm(guild, second, P3, T0 + 4, P3, T0)) == "today",
+        "not in the second: once a day")
+    check(select(2, ns.Sessions.Reward(guild, second, P3, T0 + 4, P2, T0)) == "today", "nor by its leader")
+    check(near(ns.Standings.Balances(guild, main)[P3].ep, 80), "the standby EP, once")
+
+    -- Joining the second raid's group: once a day still, the first's EP stays.
+    ns.Sessions.Update(guild, second, here(P2, P3), T0 + 5, P2, T0)
+    check(ns.Sessions.Players(guild, second)[P3].earned == 0 and near(ns.Standings.Balances(guild, main)[P3].ep, 80),
+        "joining another raid that day gives nothing more")
+    -- Joining the first raid's group: their 80 become the session EP.
+    ns.Sessions.Update(guild, first, here(P1, P3), T0 + 6, P1, T0)
+    check(ns.Sessions.Players(guild, first)[P3].earned == 100 and near(ns.Standings.Balances(guild, main)[P3].ep, 100),
+        "joining the raid they were confirmed in replaces the standby EP")
+
+    -- The next day, a new day.
+    local third = ns.Sessions.Start(guild, main, here(P4), T0 + DAY + 1, P4, T0 + DAY, true)
+    check(third and ns.Sessions.Confirm(guild, third, P3, T0 + DAY + 2, P3, T0 + DAY), "the next day, again")
+
+    -- Two raids unconfirmed, confirmed from the account: the oldest only.
+    local guild2, main2 = fresh({ sessionEP = 100, standbyPercent = 50 })
+    ns.Rosters.SetStandby(guild2, main2, P3, true, T0 + 1, OFFICER)
+    local a = ns.Sessions.Start(guild2, main2, here(P1), T0 + 2, P1, T0, true)
+    local b = ns.Sessions.Start(guild2, main2, here(P2), T0 + 3, P2, T0, true)
+    assert(a and b)
+    local confirmed = 0
+    for _, part in ipairs(ns.Sessions.StandbyParts(guild2)) do
+        if ns.Sessions.Confirm(guild2, part.session, part.guid, T0 + 4, P3, T0) then
+            confirmed = confirmed + 1
+            check(part.session == a, "the oldest raid first")
+        end
+    end
+    check(confirmed == 1 and near(ns.Standings.Balances(guild2, main2)[P3].ep, 50), "confirming all gives the EP once")
+end
+
 -- Undoing a whole session ------------------------------------------------------------------------
 
 do

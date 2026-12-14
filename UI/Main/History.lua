@@ -46,6 +46,7 @@ local SKIP_REASONS = {
     zone = L["Other zone"],
     today = L["Rewarded today"],
     withheld = L["Held back"],
+    unconfirmed = L["Not confirmed"],
 }
 
 local OUTCOMES = {
@@ -250,7 +251,7 @@ end
 local function what(guild, entry)
     local text
     if entry.kind == "ep" then
-        text = EP_REASONS[entry.reason] or L["EP"]
+        text = entry.standby and L["Standby EP"] or EP_REASONS[entry.reason] or L["EP"]
         if entry.skip then
             text = L["%s: %s"]:format(text, SKIP_REASONS[entry.skip] or entry.skip)
         elseif entry.bonus then
@@ -261,7 +262,8 @@ local function what(guild, entry)
         if not target then return L["Amended: %s"]:format("?") end
         local amended = {}
         for key, value in pairs(target) do amended[key] = value end
-        amended.amount, amended.bonus, amended.skip = entry.amount, entry.bonus, entry.skip
+        amended.amount, amended.bonus, amended.skip, amended.standby = entry.amount, entry.bonus, entry.skip,
+            entry.standby
         text = L["Amended: %s"]:format(what(guild, amended))
     elseif entry.kind == "gp" or entry.kind == "loot" then
         if entry.outcome then

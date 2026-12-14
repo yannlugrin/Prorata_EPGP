@@ -7,6 +7,11 @@ local _, ns = ...
 ---their guild rank: the session EP goes to the players present, online and in the leader's zone; the others get 0,
 ---amended to the EP when they come online in that zone, or when the leader gives it to them.
 ---
+---Standby: the players on the roster's standby list (Rosters), and those the leader adds, get a part too without being
+---in the group: the roster's share of the session EP (standbyPercent, kept in the session as standbyEP), no start
+---bonus. With standbyConfirm, it is 0 ("unconfirmed") until they, a character of their account, the leader or an
+---officer confirm they are there. A standby player who joins the group gets the whole session EP.
+---
 ---Witnessed: a session's start, a new leader and a new master looter count only with two witnesses' signatures in the
 ---entry, two other group members on two other accounts, their keys registered in the ledger, who checked in their own
 ---group list who leads and who is master looter (Witnessing asks and gives them). The proof is in the entry itself.
@@ -47,6 +52,8 @@ Sessions.WITNESSES = 2
 ---@field sessionEP number
 ---@field startBonusEP number
 ---@field start string its start entry's ID: undoing it undoes the whole session (Ledger.RevertedSet)
+---@field standbyEP number? the EP a standby player gets; none in a session started before standby existed
+---@field standbyConfirm boolean a standby player gets it once they confirm they are there
 
 ---A player's part in a session, from their entry and its amends.
 ---@class Prorata.SessionPlayer
@@ -59,6 +66,7 @@ Sessions.WITNESSES = 2
 ---@field undone boolean their entry was undone: they stay in the session, without EP
 ---@field amendUndone boolean an amend of their entry was undone: only the leader gives them the EP again
 ---@field earned number the EP the standings count for them
+---@field standby boolean? their part is a standby player's: they weren't in the group
 
 ---The amounts a session gives, chosen at its start.
 ---@class Prorata.SessionAmounts
@@ -74,7 +82,7 @@ Sessions.MAX_START_BONUS_EP = 999
 ---@field online boolean
 ---@field inZone boolean in the leader's zone
 
----@alias Prorata.SkipReason "offline"|"zone"|"today"|"withheld"
+---@alias Prorata.SkipReason "offline"|"zone"|"today"|"withheld"|"unconfirmed"
 
 ---@param n any
 ---@return boolean
@@ -217,7 +225,8 @@ function Sessions.Apply(guild, entryId, entry)
             roster = entry.roster, started = entry.time, startedBy = entry.author, leader = entry.author,
             looter = type(entry.looter) == "string" and entry.looter or nil,
             onceADay = entry.onceADay == true, sessionEP = entry.sessionEP, startBonusEP = entry.startBonusEP,
-            start = entryId,
+            start = entryId, standbyEP = isAmount(entry.standbyEP) and entry.standbyEP or nil,
+            standbyConfirm = entry.standbyConfirm == true,
         }
         return
     end
@@ -231,6 +240,9 @@ function Sessions.Apply(guild, entryId, entry)
         session.ended = entry.time
     end
 end
+
+-- Defined with Update, used by Start too.
+local standbyParts
 
 ---Witnesses copied, for an entry.
 ---@param witnesses Prorata.SessionWitness[]?
@@ -247,12 +259,14 @@ end
 ---@param roster string
 ---@param guid string
 ---@param since number
+---@param except string? an entry not to count: the part being changed
 ---@return boolean
-function Sessions.RewardedSince(guild, roster, guid, since)
+function Sessions.RewardedSince(guild, roster, guid, since, except)
     local reverted = ns.Ledger.RevertedSet(guild, roster)
     local amends = ns.Ledger.Amends(guild, roster, reverted)
     for id, entry in pairs(guild.entries) do
-        if entry.roster == roster and entry.reason == "session" and entry.time >= since and not reverted[id] then
+        if id ~= except and entry.roster == roster and entry.reason == "session" and entry.time >= since
+            and not reverted[id] then
             local amount, bonus = ns.Ledger.Values(entry, amends[id])
             if (amount or 0) + (bonus or 0) > 0 then
                 for _, player in ipairs(entry.players) do
@@ -314,7 +328,7 @@ function Sessions.Players(guild, id)
         local current = players[guid]
         local undone = reverted[entryId] == true
         if not current or current.undone then
-            local amount, bonus, skip = ns.Ledger.Values(entry, amends[entryId])
+            local amount, bonus, skip, standby = ns.Ledger.Values(entry, amends[entryId])
             local counts = not undone and ns.Ledger.Counts(skipped, entryId, guid)
             players[guid] = {
                 entry = entryId,
@@ -326,6 +340,7 @@ function Sessions.Players(guild, id)
                 undone = undone,
                 amendUndone = amendUndone[entryId] == true,
                 earned = counts and (amount or 0) + (bonus or 0) or 0,
+                standby = standby,
             }
         end
     end
@@ -394,8 +409,11 @@ function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, c
     local id = witnessed and witnessed.session or ns.Ids.New(author, now)
     if guild.sessions[id] then return nil, "open" end
     if not wouldCount(guild, author, witnessed and witnessed.witnesses) then return nil, "witnesses" end
+    local settings = data.settings
     ns.Ledger.Record(guild, { roster = roster, kind = "session", change = "start", session = id, sessionEP = sessionEP,
         startBonusEP = startBonusEP, onceADay = onceADay == true, looter = witnessed and witnessed.looter,
+        standbyEP = math.floor(sessionEP * settings.standbyPercent / 100 + 0.5),
+        standbyConfirm = settings.standbyConfirm == 1 or nil,
         witnesses = copied(witnessed and witnessed.witnesses) }, now, author)
     local session, skipped = guild.sessions[id], {}
     -- Apply refused it: its witnesses don't count, or its roster is gone (deleted meanwhile, a creation not held).
@@ -416,7 +434,52 @@ function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, c
             ns.Ledger.SessionEP(guild, roster, id, guid, sessionEP, startBonusEP, nil, now, author)
         end
     end
+    standbyParts(guild, id, group, now, author, dayStart)
     return id, skipped
+end
+
+---A standby player's part: the session's standby EP, or 0 while they haven't confirmed, or when rewarded that day with
+---onceADay.
+---@param guild Prorata.Guild
+---@param id string
+---@param guid string
+---@param now number
+---@param author string
+---@param dayStart number
+---@return boolean rewarded they got EP
+local function standbyPart(guild, id, guid, now, author, dayStart)
+    local session = guild.sessions[id]
+    local reason
+    if session.onceADay and Sessions.RewardedSince(guild, session.roster, guid, dayStart) then
+        reason = "today"
+    elseif session.standbyConfirm then
+        reason = "unconfirmed"
+    end
+    local amount = reason and 0 or session.standbyEP
+    ns.Ledger.SessionEP(guild, session.roster, id, guid, amount, nil, reason, now, author, true)
+    return amount > 0
+end
+
+---Writes a part for each player on the roster's standby list who has none in the session and isn't in the group.
+---@param guild Prorata.Guild
+---@param id string
+---@param group Prorata.Presence[]
+---@param now number
+---@param author string
+---@param dayStart number
+---@return boolean written
+function standbyParts(guild, id, group, now, author, dayStart)
+    local session = guild.sessions[id]
+    if not session.standbyEP then return false end
+    local inGroup, players, written = {}, Sessions.Players(guild, id), false
+    for _, presence in ipairs(group) do inGroup[presence.guid] = true end
+    for _, guid in ipairs(ns.Rosters.Standby(guild, session.roster)) do
+        if not inGroup[guid] and not players[guid] then
+            standbyPart(guild, id, guid, now, author, dayStart)
+            written = true
+        end
+    end
+    return written
 end
 
 ---The group changed: a player who joins gets an entry, with the session EP (not the start bonus) or 0 and why; a
@@ -447,39 +510,131 @@ function Sessions.Update(guild, id, group, now, author, dayStart)
                 ns.Ledger.SessionEP(guild, session.roster, id, guid, session.sessionEP, nil, nil, now, author)
                 if session.sessionEP > 0 then rewarded[#rewarded + 1] = guid end
             end
+        elseif player.standby and not player.undone and presence.online and presence.inZone
+            and not (session.onceADay and Sessions.RewardedSince(guild, session.roster, guid, dayStart, player.entry)) then
+            -- A standby player who joins the group: the whole session EP, their standby EP in it not counting as
+            -- rewarded that day; not when another session rewarded them that day.
+            written = true
+            ns.Ledger.Amend(guild, player.entry, { amount = session.sessionEP }, now, author)
+            if session.sessionEP > 0 then rewarded[#rewarded + 1] = guid end
         elseif player.skip and player.skip ~= "withheld" and not player.undone and not player.amendUndone and not reason then
             written = true
             ns.Ledger.Amend(guild, player.entry, { amount = session.sessionEP }, now, author)
             if session.sessionEP > 0 then rewarded[#rewarded + 1] = guid end
         end
     end
+    if standbyParts(guild, id, group, now, author, dayStart) then written = true end
     return rewarded, written
 end
 
 ---The leader gives the session's EP to a player it skipped: offline, in another zone, already rewarded that day, or
 ---held back at the start; or whose entry was undone. The session EP alone: the start bonus is given at the start only.
+---A standby player's part waiting for their confirmation, or for the leader, isn't given when another session gave
+---them EP that day, with `onceADay`: "today".
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param guid string
 ---@param now number
 ---@param author string
+---@param dayStart number? when the day began; without it, no "today" check
 ---@return boolean ok
----@return "session"|"ended"|"archived"|"absent"|"rewarded"? error
-function Sessions.Reward(guild, id, guid, now, author)
+---@return "session"|"ended"|"archived"|"absent"|"rewarded"|"today"? error
+function Sessions.Reward(guild, id, guid, now, author, dayStart)
     local session = guild.sessions[id]
     if not session then return false, "session" end
     if session.ended then return false, "ended" end
     if guild.rosters[session.roster].archived then return false, "archived" end
     local player = Sessions.Players(guild, id)[guid]
     if not player then return false, "absent" end
+    -- A standby player gets the standby EP, once a day.
+    local standby = player.standby and session.standbyEP ~= nil
+    if standby and player.skip and dayStart and session.onceADay
+        and Sessions.RewardedSince(guild, session.roster, guid, dayStart, player.entry) then
+        return false, "today"
+    end
+    local amount = standby and session.standbyEP or session.sessionEP
     if player.undone then
-        ns.Ledger.SessionEP(guild, session.roster, id, guid, session.sessionEP, nil, nil, now, author)
+        ns.Ledger.SessionEP(guild, session.roster, id, guid, amount, nil, nil, now, author, standby)
     elseif player.skip then
-        ns.Ledger.Amend(guild, player.entry, { amount = session.sessionEP }, now, author)
+        ns.Ledger.Amend(guild, player.entry, { amount = amount, standby = standby }, now, author)
     else
         return false, "rewarded"
     end
     return true
+end
+
+---The leader adds a standby player to their session: a part without being in the group, as for the roster's standby
+---list.
+---@param guild Prorata.Guild
+---@param id string
+---@param guid string
+---@param now number
+---@param author string
+---@param dayStart number
+---@return boolean ok
+---@return "session"|"ended"|"archived"|"standby"|"player"? error; "standby" for a session without standby EP
+function Sessions.AddStandby(guild, id, guid, now, author, dayStart)
+    local session = guild.sessions[id]
+    if not session then return false, "session" end
+    if session.ended then return false, "ended" end
+    if guild.rosters[session.roster].archived then return false, "archived" end
+    if not session.standbyEP then return false, "standby" end
+    if Sessions.Players(guild, id)[guid] then return false, "player" end
+    standbyPart(guild, id, guid, now, author, dayStart)
+    return true
+end
+
+---Whether a standby player's part can be confirmed: unconfirmed, in an open session, and with `onceADay`, no other
+---session gave them EP that day ("today": the first confirmed counts).
+---@param guild Prorata.Guild
+---@param id string
+---@param guid string the standby player
+---@param dayStart number when the day began: the last daily reset
+---@return boolean ok
+---@return "session"|"ended"|"archived"|"absent"|"confirmed"|"today"? error
+---@return Prorata.SessionPlayer? player
+function Sessions.CanConfirm(guild, id, guid, dayStart)
+    local session = guild.sessions[id]
+    if not session then return false, "session" end
+    if session.ended then return false, "ended" end
+    if guild.rosters[session.roster].archived then return false, "archived" end
+    local player = Sessions.Players(guild, id)[guid]
+    if not player or not player.standby or player.undone then return false, "absent" end
+    if player.skip ~= "unconfirmed" then return false, "confirmed" end
+    if session.onceADay and Sessions.RewardedSince(guild, session.roster, guid, dayStart, player.entry) then
+        return false, "today"
+    end
+    return true, nil, player
+end
+
+---A standby player confirms they are there, or a character of their account, the leader or an officer does it for
+---them: their part is amended to the standby EP (Sessions.CanConfirm).
+---@param guild Prorata.Guild
+---@param id string
+---@param guid string the standby player
+---@param now number
+---@param author string
+---@param dayStart number when the day began: the last daily reset
+---@return boolean ok
+---@return "session"|"ended"|"archived"|"absent"|"confirmed"|"today"? error
+function Sessions.Confirm(guild, id, guid, now, author, dayStart)
+    local ok, err, player = Sessions.CanConfirm(guild, id, guid, dayStart)
+    if not ok or not player then return false, err end
+    ns.Ledger.Amend(guild, player.entry, { amount = guild.sessions[id].standbyEP, standby = true }, now, author)
+    return true
+end
+
+---The standby players' parts in the open sessions, on any roster.
+---@param guild Prorata.Guild
+---@return { session: string, guid: string, player: Prorata.SessionPlayer }[]
+function Sessions.StandbyParts(guild)
+    local list = {}
+    for _, id in ipairs(Sessions.Open(guild)) do
+        for guid, player in pairs(Sessions.Players(guild, id)) do
+            if player.standby then list[#list + 1] = { session = id, guid = guid, player = player } end
+        end
+    end
+    return list
 end
 
 ---The group's new leader takes the session over, with their witnesses (Witnessing): its entries are theirs from then

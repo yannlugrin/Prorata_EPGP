@@ -27,6 +27,7 @@ local SKIP_REASONS = {
     zone = L["Other zone"],
     today = L["Rewarded today"],
     withheld = L["Held back"],
+    unconfirmed = L["Not confirmed"],
 }
 
 ---@param n number
@@ -340,6 +341,9 @@ end
 ---@field earned number the EP got from the session
 ---@field reason Prorata.SkipReason? why they wait for the EP, while in the group
 ---@field inGroup boolean
+---@field standby boolean? on standby, outside the group
+---@field today boolean? on standby, already rewarded by another session that day: nothing to give
+---@field skip Prorata.SkipReason? why their part is 0
 
 -- From right to left.
 local SESSION_COLUMNS = {
@@ -364,9 +368,10 @@ local function giveEP(row)
     local guild = Current.Guild()
     local session = shownSession and guild.sessions[shownSession]
     if not session then return end
-    local ok = Sessions.Reward(guild, shownSession, guid, Current.Now(), Current.Player())
+    local ok = Sessions.Reward(guild, shownSession, guid, Current.Now(), Current.Player(), Current.DayStart())
     if ok then
-        ns.Print(L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), guild.rosters[session.roster].name))
+        ns.Print((row.entry.standby and L["%s confirmed as standby on %s."] or L["%s gets the session EP on %s."])
+            :format(ns.Characters.Name(guild, guid), guild.rosters[session.roster].name))
     end
     ns.Changed()
 end
@@ -397,10 +402,13 @@ local function initAttendeeRow(row, entry)
     local waiting
     if entry.undone then
         waiting = L["Undone"]
+    elseif entry.standby and not entry.inGroup then
+        -- On call outside the group: confirmed, or why not yet; another raid gave them EP that day.
+        waiting = entry.today and SKIP_REASONS.today or entry.skip and SKIP_REASONS[entry.skip] or nil
     elseif not entry.rewarded then
         waiting = entry.inGroup and (entry.reason and SKIP_REASONS[entry.reason] or L["Waiting"]) or L["Absent"]
     end
-    row.State:SetText(state(guild, session.roster, entry.guid, waiting))
+    row.State:SetText(state(guild, session.roster, entry.guid, entry.standby and L["Standby"] or nil, waiting))
     row.Version:SetText(entry.inGroup and ns.Live.VersionText(entry.guid) or "")
     if entry.atStart then
         row.Joined:SetText(L["At start"])
@@ -409,6 +417,10 @@ local function initAttendeeRow(row, entry)
     end
     if entry.rewarded then
         setAmount(row.Amount, entry.earned, true, nil)
+    elseif entry.standby then
+        -- What a click gives a standby player: the standby EP.
+        setAmount(row.Amount, session.standbyEP or 0, false,
+            canManage and not entry.today and L["Click: confirm this standby player."] or nil)
     else
         -- What a click gives: the session EP; the start bonus is given at the start only.
         local sessionEP = Sessions.Amounts(guild, shownSession)
@@ -565,6 +577,11 @@ local function showSession(guild, id)
             earned = player.earned,
             inGroup = presence ~= nil,
             reason = Sessions.Waiting(guild, id, player, presence, dayStart),
+            standby = player.standby,
+            skip = player.skip,
+            -- Once a day: another session gave them EP that day, so a click would be refused.
+            today = player.standby and player.skip ~= nil and guild.sessions[id].onceADay
+                and Sessions.RewardedSince(guild, guild.sessions[id].roster, guid, dayStart, player.entry),
         }
         if entry.rewarded then rewarded = rewarded + 1 end
         entries[#entries + 1] = entry

@@ -441,6 +441,9 @@ local SETTINGS = {
     { key = "sessionEP", label = ns.Commands.SETTING_LABELS.sessionEP, tooltip = L["The EP for being in a session: at its start, or on joining it later."] },
     { key = "startBonusEP", label = ns.Commands.SETTING_LABELS.startBonusEP, tooltip = L["More EP for being there at a session's start."] },
     { key = "decayPercent", label = ns.Commands.SETTING_LABELS.decayPercent, tooltip = L["The weekly decay's percentage, 0 to 100."] },
+    { key = "standbyPercent", label = ns.Commands.SETTING_LABELS.standbyPercent, tooltip = L["The share of the session EP a standby player gets, 0 to 100. No start bonus."] },
+    { key = "standbyConfirm", label = ns.Commands.SETTING_LABELS.standbyConfirm, checkbox = true,
+        tooltip = L["Ticked, a standby player gets 0 at a session's start, and the EP once they confirm they are there, from the Standby tab, on any character of their account. Unticked, they get it at once."] },
 }
 
 ---@type { roster: string?, values: table<string, string>, ruleset: string? } what was changed and not saved yet
@@ -455,25 +458,38 @@ end
 local settingInputs = {}
 for i, setting in ipairs(SETTINGS) do
     local y = -14 - (i - 1) * SETTING_ROW
-    local label = panel.SettingsInset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    label:SetPoint("LEFT", panel.SettingsInset, "TOPLEFT", 10, y)
-    label:SetText(setting.label)
-    local input = Dialogs.CreateInput(panel.SettingsInset, SETTING_WIDTH, 7)
-    Dialogs.AlignRight(input)
-    input:SetPoint("RIGHT", panel.SettingsInset, "TOPRIGHT", -10, y)
-    input:SetScript("OnTextChanged", function(self, userInput)
-        if not userInput then return end
-        pending.values[setting.key] = self:GetText()
-        panel:Refresh()
-    end)
-    input:SetScript("OnEnter", function(self)
+    local function showTooltip(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetText(setting.label, 1, 1, 1, 1, true)
         GameTooltip:AddLine(setting.tooltip, NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
         GameTooltip:Show()
-    end)
-    input:SetScript("OnLeave", GameTooltip_Hide)
-    settingInputs[setting.key] = input
+    end
+    if setting.checkbox then
+        -- A switch: 1 ticked, 0 not.
+        local checkbox = Dialogs.CreateCheckbox(panel.SettingsInset, setting.label, panel.SettingsInset, "TOPLEFT", 10, y)
+        checkbox:SetScript("OnClick", function(self)
+            pending.values[setting.key] = self:GetChecked() and "1" or "0"
+            panel:Refresh()
+        end)
+        checkbox:SetScript("OnEnter", showTooltip)
+        checkbox:SetScript("OnLeave", GameTooltip_Hide)
+        settingInputs[setting.key] = checkbox
+    else
+        local label = panel.SettingsInset:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        label:SetPoint("LEFT", panel.SettingsInset, "TOPLEFT", 10, y)
+        label:SetText(setting.label)
+        local input = Dialogs.CreateInput(panel.SettingsInset, SETTING_WIDTH, 7)
+        Dialogs.AlignRight(input)
+        input:SetPoint("RIGHT", panel.SettingsInset, "TOPRIGHT", -10, y)
+        input:SetScript("OnTextChanged", function(self, userInput)
+            if not userInput then return end
+            pending.values[setting.key] = self:GetText()
+            panel:Refresh()
+        end)
+        input:SetScript("OnEnter", showTooltip)
+        input:SetScript("OnLeave", GameTooltip_Hide)
+        settingInputs[setting.key] = input
+    end
 end
 
 -- The ruleset, once there is a choice.
@@ -654,12 +670,18 @@ local function refreshSettings(guild, id, roster)
     panel.SettingsInset:SetShown(roster ~= nil)
     for _, setting in ipairs(SETTINGS) do
         local input = settingInputs[setting.key]
-        if roster and not input:HasFocus() then
-            input:SetText(pending.values[setting.key] or showNumber(roster.settings[setting.key]))
-            input:SetCursorPosition(0)
+        if setting.checkbox then
+            if roster then
+                input:SetChecked(tonumber(pending.values[setting.key] or roster.settings[setting.key]) == 1)
+            end
+        else
+            if roster and not input:HasFocus() then
+                input:SetText(pending.values[setting.key] or showNumber(roster.settings[setting.key]))
+                input:SetCursorPosition(0)
+            end
+            input:SetTextColor((canEdit and HIGHLIGHT_FONT_COLOR or GRAY_FONT_COLOR):GetRGB())
         end
         input:SetEnabled(canEdit)
-        input:SetTextColor((canEdit and HIGHLIGHT_FONT_COLOR or GRAY_FONT_COLOR):GetRGB())
     end
     local several = #ns.Rulesets.List(guild) > 1
     panel.RulesetLabel:SetShown(several)

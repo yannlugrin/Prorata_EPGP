@@ -14,6 +14,8 @@ ns.Rosters = Rosters
 ---@field sessionEP number EP for being in a session: at its start, or on joining it later
 ---@field startBonusEP number more EP for being there at a session's start
 ---@field decayPercent number the weekly decay's percentage
+---@field standbyPercent number the share of the session EP a standby player gets, 0 to 100
+---@field standbyConfirm number 1: a standby player gets 0 at a session's start and the EP once they confirm; 0: at once
 
 ---@class Prorata.Membership
 ---@field active boolean false once removed
@@ -28,6 +30,8 @@ ns.Rosters = Rosters
 ---@field settings Prorata.RosterSettings
 ---@field ruleset string? the ID of the ruleset it uses; the default one without
 ---@field members table<string, Prorata.Membership> by GUID
+---@field standby table<string, { at: number, by: string }> by GUID: the players on standby, who get a part in each of
+---the roster's sessions without being in its group
 
 ---A new roster's settings.
 Rosters.DEFAULT_SETTINGS = {
@@ -37,11 +41,16 @@ Rosters.DEFAULT_SETTINGS = {
     sessionEP = 100,
     startBonusEP = 0,
     decayPercent = 10,
+    standbyPercent = 100,
+    standbyConfirm = 1,
 }
 
 ---The lowest value of each setting; baseGP is at least 1, so a priority never divides by 0.
-local MINIMUM = { startingEP = 0, baseGP = 1, minEP = 0, sessionEP = 0, startBonusEP = 0, decayPercent = 0 }
-local MAXIMUM = { decayPercent = 100 }
+local MINIMUM = { startingEP = 0, baseGP = 1, minEP = 0, sessionEP = 0, startBonusEP = 0, decayPercent = 0,
+    standbyPercent = 0, standbyConfirm = 0 }
+local MAXIMUM = { decayPercent = 100, standbyPercent = 100, standbyConfirm = 1 }
+-- Settings that are whole numbers: a switch.
+local WHOLE = { standbyConfirm = true }
 
 local MAX_NAME_LENGTH = 40
 
@@ -51,7 +60,7 @@ local MAX_NAME_LENGTH = 40
 ---@return boolean
 local function validSetting(key, value)
     return Rosters.DEFAULT_SETTINGS[key] ~= nil and type(value) == "number" and value == value
-        and value >= MINIMUM[key] and value <= (MAXIMUM[key] or math.huge)
+        and value >= MINIMUM[key] and value <= (MAXIMUM[key] or math.huge) and (not WHOLE[key] or value == math.floor(value))
 end
 
 ---A roster name without extra spaces, or nil when empty or too long.
@@ -267,6 +276,46 @@ function Rosters.RemoveMember(guild, id, guid, now, author)
     return true
 end
 
+---The roster's players on standby.
+---@param guild Prorata.Guild
+---@param id string
+---@return string[] GUIDs
+function Rosters.Standby(guild, id)
+    local list = {}
+    local roster = guild.rosters[id]
+    for guid in pairs(roster and roster.standby or {}) do list[#list + 1] = guid end
+    table.sort(list)
+    return list
+end
+
+---@param guild Prorata.Guild
+---@param id string
+---@param guid string
+---@return boolean
+function Rosters.IsStandby(guild, id, guid)
+    local roster = guild.rosters[id]
+    return roster ~= nil and roster.standby[guid] ~= nil
+end
+
+---Puts a player on the roster's standby list, or takes them off it: on it, they get a part in each of the roster's
+---sessions without being in its group (Sessions).
+---@param guild Prorata.Guild
+---@param id string
+---@param guid string
+---@param standby boolean
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "roster"|"archived"|"unchanged"? error
+function Rosters.SetStandby(guild, id, guid, standby, now, author)
+    local roster = guild.rosters[id]
+    if not roster then return false, "roster" end
+    if roster.archived then return false, "archived" end
+    if Rosters.IsStandby(guild, id, guid) == standby then return false, "unchanged" end
+    ns.Ledger.RecordChange(guild, id, standby and "standby" or "unstandby", now, author, { players = { guid } })
+    return true
+end
+
 ---The roster IDs, by name; archived ones only when asked.
 ---@param guild Prorata.Guild
 ---@param includeArchived boolean?
@@ -315,7 +364,7 @@ function Rosters.Apply(guild, _, entry)
             settings[key] = validSetting(key, value) and value or default
         end
         guild.rosters[id] = { name = entry.new, created = entry.time, createdBy = entry.author, settings = settings,
-            members = {} }
+            members = {}, standby = {} }
         return
     end
     local roster = guild.rosters[id]
@@ -331,6 +380,13 @@ function Rosters.Apply(guild, _, entry)
         for _, guid in ipairs(entry.players) do
             if type(guid) == "string" then
                 roster.members[guid] = { active = change == "add", at = entry.time, by = entry.author }
+            end
+        end
+    elseif change == "standby" or change == "unstandby" then
+        if type(entry.players) ~= "table" then return end
+        for _, guid in ipairs(entry.players) do
+            if type(guid) == "string" then
+                roster.standby[guid] = change == "standby" and { at = entry.time, by = entry.author } or nil
             end
         end
     elseif change == "archive" then

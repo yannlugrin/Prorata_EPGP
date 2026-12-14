@@ -201,6 +201,26 @@ Alone, the group is you; with a friend, try the greyed players too. Starting a s
 - Three accounts (Witnessed sessions above): the leader passes the lead to another player, who keeps the first leader in the group; within 10 seconds the new leader's chat says "You lead the session on <roster> now.", their Raid tab shows the session with "Started by <first> at …, led by <new>", and *End session*.
 - *End session*: the tab is back to the group, the dropdown back, ready for another session; History shows "Session ended". A member who isn't the leader sees no clickable amount and no *End session*.
 
+## Main window: Standby
+
+The list and the dialog work on one client; parts in a session need a witnessed session (three accounts, above), and confirming from an alt needs a second character of one of these accounts.
+
+- The tab sits after Raid, in a guild only. With nobody on standby: "No player on standby.", the footer "0 players on standby".
+- In the Rosters tab, the settings show *Standby %* (100) and *Standby players confirm* (ticked). Type 150: *Save* refuses it; type 50 and untick, *Save*: History shows both settings changed. `/prorata roster set standbyConfirm 2` is refused.
+- As an officer (*Handle EP and GP*): *Add standby* opens the dialog; *Add to* lists "Standby list of <roster>" for each active roster. Type a name (completion from the group, the guild, the players seen) or none with a target, *Add*: the chat says "<name> is on standby in <roster>.", the row shows the roster and "No raid open". Adding them again: "<name> is already on standby in <roster>." in red in the dialog. History shows "Standby added: <name>".
+- Click the row: gold highlight; *Remove*: "… is no longer on standby in …", the row goes, History shows "Standby removed: …". *Remove* is disabled with no row selected, or a row added to a raid only.
+- Without the rank and leading no session: no *Add standby*, no *Remove*. `/prorata standby add <name>` refuses.
+- `/prorata standby` lists the chosen roster's list; `/prorata standby add|remove <name>` works as the buttons.
+- Three accounts, standby player D (a fourth character, not in the group) on the list, *Standby players confirm* ticked: start a session. D's row shows "Led by <leader>", "Not confirmed" and a grey EP (the standby EP: the session EP × the percent). The Raid tab lists D too, "Standby", with the same grey amount; History shows D's line "Standby EP: Not confirmed".
+- On D, or any character of D's account: the footer says "You are on standby in <roster>: confirm you are there." and *Confirm my presence* shows. Click it: "<D> confirmed as standby on <roster>.", D's EP turns white, "Confirmed"; History shows "Amended: Standby EP" on top. `/prorata standby confirm` with nothing left: "Nothing of yours to confirm: …".
+- Another standby E, unconfirmed: the leader or an officer clicks E's grey EP (gold under the mouse, "Click: confirm this standby player."), here or in the Raid tab: E confirmed. A player without the rank who doesn't lead sees the amount, not clickable.
+- Add a player to the list while the session is open: within 10 s, their row shows a part ("Not confirmed"). The leader adds a standby to their own raid from *Add standby*, *Add to* "Your raid on <roster>": the row says "Added to this raid by its leader." on hover; adding someone already in the raid says so in red.
+- D joins the group (online, same zone): within 10 s D's row shows "In the group" and the whole session EP.
+- Untick *Standby players confirm*, then start a session: the standby players get their EP at once, white, "Confirmed". With *Session EP once a day*, a standby rewarded earlier that day gets 0, "Rewarded today".
+- Two raids of one roster open at once (two leaders, each with two witnesses), D on the list, not confirmed in either: D's two rows show "Not confirmed". *Confirm my presence*: only the raid started first is confirmed; the other row shows "Rewarded today", its EP no longer clickable, and its tooltip says "Already got EP from another raid today.". Its leader clicking D's amount in the Raid tab: nothing (the amount isn't clickable); `/prorata reward D` says "D already got EP from another raid today.".
+- D then joins the second raid's group: still nothing more there. D joins the first raid's group: D's standby EP becomes the whole session EP.
+- End the session: rows go back to "No raid open"; confirming is no longer offered.
+
 ## Export
 
 - Standings: *Export* at the right of the Standings footer (every rank) opens the window on the chosen roster, *Standings*, *Spreadsheet (tabs)*; the text is selected, the footer says "<n> rows. Press Ctrl+C to copy them.", n the players in the roster's ledger, members or not. Ctrl+C, then paste into a spreadsheet: one column each for roster, roster_id, rank, name, player_id (`Player-…`), class (`MAGE`), member (yes/no), ep, gp, priority (2 decimals), by priority.

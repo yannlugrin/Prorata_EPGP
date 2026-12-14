@@ -44,6 +44,7 @@ local SKIP_REASONS = {
     zone = L["other zone"],
     today = L["already rewarded today"],
     withheld = L["held back by the leader"],
+    unconfirmed = L["standby, not confirmed yet"],
 }
 
 -- An award's outcome, as the log and the commands say it.
@@ -90,6 +91,8 @@ local SETTING_LABELS = {
     sessionEP = L["Session EP"],
     startBonusEP = L["Start bonus"],
     decayPercent = L["Decay %"],
+    standbyPercent = L["Standby %"],
+    standbyConfirm = L["Standby players confirm"],
 }
 Commands.SETTING_LABELS = SETTING_LABELS
 
@@ -109,7 +112,8 @@ local function describe(guild, entry)
         if entry.skip then
             return L["No session EP for %s (%s)"]:format(names(guild, entry.players), SKIP_REASONS[entry.skip] or entry.skip)
         end
-        local why = entry.bonus and L["session and start bonus"] or REASONS[entry.reason] or ""
+        local why = entry.bonus and L["session and start bonus"] or entry.standby and L["standby"]
+            or REASONS[entry.reason] or ""
         return L["%s EP to %s (%s)"]:format(whole(entry.amount + (entry.bonus or 0)), names(guild, entry.players), why)
     elseif entry.kind == "gp" then
         local why = entry.outcome and outcomeText(entry) or REASONS[entry.reason] or ""
@@ -129,6 +133,8 @@ local function describe(guild, entry)
             return L["Ruleset: %s to %s"]:format(Current.RulesetName(guild, entry.old), Current.RulesetName(guild, entry.new))
         end
         if entry.change == "add" then return L["Member added: %s"]:format(names(guild, entry.players)) end
+        if entry.change == "standby" then return L["Standby added: %s"]:format(names(guild, entry.players)) end
+        if entry.change == "unstandby" then return L["Standby removed: %s"]:format(names(guild, entry.players)) end
         if entry.change == "remove" then return L["Member removed: %s"]:format(names(guild, entry.players)) end
         return entry.change == "archive" and L["Roster archived"] or L["Roster brought back"]
     end
@@ -147,7 +153,8 @@ local function describe(guild, entry)
         -- The entry as the amend makes it.
         local amended = {}
         for key, value in pairs(target) do amended[key] = value end
-        amended.amount, amended.bonus, amended.skip = entry.amount, entry.bonus, entry.skip
+        amended.amount, amended.bonus, amended.skip, amended.standby = entry.amount, entry.bonus, entry.skip,
+            entry.standby
         return L["Amended: %s"]:format(describe(guild, amended))
     end
     return L["Undo: %s"]:format(target and describe(guild, target) or "?")
@@ -330,7 +337,7 @@ rosterCommands.set = function(rest)
         if typed and name:lower() == typed:lower() then key = name end
     end
     if not key then
-        ns.Print(L["Usage: /prorata roster set <setting> <number>; the settings: startingEP, baseGP, minEP, sessionEP, startBonusEP, decayPercent."])
+        ns.Print(L["Usage: /prorata roster set <setting> <number>; the settings: startingEP, baseGP, minEP, sessionEP, startBonusEP, decayPercent, standbyPercent, standbyConfirm (0 or 1)."])
         return
     end
     local ok = ns.Rosters.SetSetting(guild, roster, key, tonumber(value), Current.Now(), Current.Player())
@@ -481,11 +488,13 @@ local function rewardPlayer(rest)
         return
     end
     local name = ns.Characters.Name(guild, guid)
-    local ok, err = ns.Sessions.Reward(guild, id, guid, Current.Now(), me)
+    local ok, err = ns.Sessions.Reward(guild, id, guid, Current.Now(), me, Current.DayStart())
     if ok then
         ns.Print(L["%s gets the session EP on %s."]:format(name, guild.rosters[guild.sessions[id].roster].name))
     elseif err == "rewarded" then
         ns.Print(L["%s already got this session's EP."]:format(name))
+    elseif err == "today" then
+        ns.Print(L["%s already got EP from another raid today."]:format(name))
     else
         ns.Print(L["%s hasn't been in your session."]:format(name))
     end
@@ -876,6 +885,8 @@ local function help()
         "/prorata roster add|remove [name] — " .. L["add or remove a player, the target without a name; add raid adds the group"],
         "/prorata start [nolimit] | end — " .. L["start a session with the group, or end yours; nolimit gives the session EP to players already rewarded today"],
         "/prorata reward [name] — " .. L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"],
+        "/prorata standby [add|remove <name>] — " .. L["the chosen roster's standby list, or add or remove a player; the target without a name"],
+        "/prorata standby confirm — " .. L["confirm you are there as a standby player, for any character of your account"],
         "/prorata ep <amount> [name|raid] — " .. L["give EP, or take it with a negative amount"],
         "/prorata gp <amount> [name] — " .. L["correct GP, or take some away with a negative amount; items go through award"],
         "/prorata item <item> [GP|reset] — " .. L["an item's price; with a number, set it in place of the formula's; reset puts the formula's back"],
@@ -897,6 +908,53 @@ local function help()
     end
 end
 
+---/prorata standby: the chosen roster's standby list and the standby parts waiting for confirmation; add or remove a
+---player (a rank that handles EP and GP); confirm: this account's standby players are there.
+---@param rest string
+local function standby(rest)
+    local word, who = rest:match("^(%S*)%s*(.-)$")
+    word = word:lower()
+    if word == "confirm" then
+        local confirmed = Current.ConfirmStandby()
+        if confirmed[1] == nil then
+            ns.Print(L["Nothing of yours to confirm: no open session has you on standby."])
+            return
+        end
+        local guild = Current.Guild()
+        for _, part in ipairs(confirmed) do
+            ns.Print(L["%s confirmed as standby on %s."]:format(ns.Characters.Name(guild, part.guid),
+                guild.rosters[guild.sessions[part.session].roster].name))
+        end
+        return
+    end
+    local guild, roster = activeRoster()
+    if not roster then return end
+    if word == "add" or word == "remove" then
+        if not permitted("epgp") then return end
+        local guid = Current.FindPlayer(guild, who)
+        if not guid then
+            ns.Print(L["No player found: give a name, or target the player."])
+            return
+        end
+        local ok, err = ns.Rosters.SetStandby(guild, roster, guid, word == "add", Current.Now(), Current.Player())
+        local name = ns.Characters.Name(guild, guid)
+        if ok then
+            ns.Print((word == "add" and L["%s is on standby in %s."] or L["%s is no longer on standby in %s."])
+                :format(name, guild.rosters[roster].name))
+        elseif err == "unchanged" then
+            ns.Print((word == "add" and L["%s is already on standby in %s."] or L["%s isn't on standby in %s."])
+                :format(name, guild.rosters[roster].name))
+        end
+        return
+    end
+    local list = ns.Rosters.Standby(guild, roster)
+    if list[1] == nil then
+        ns.Print(L["No player on standby in %s."]:format(guild.rosters[roster].name))
+    else
+        ns.Print(L["On standby in %s: %s"]:format(guild.rosters[roster].name, names(guild, list)))
+    end
+end
+
 ---@type table<string, fun(rest: string)>
 local commands = {
     roster = function(rest)
@@ -906,6 +964,7 @@ local commands = {
     end,
     start = startSession,
     reward = rewardPlayer,
+    standby = standby,
     ["end"] = endSession,
     ep = giveEP,
     gp = chargeGP,

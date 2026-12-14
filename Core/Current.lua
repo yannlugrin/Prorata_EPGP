@@ -121,6 +121,44 @@ function Current.CanUndo(guild, entry)
     return session ~= nil and not session.ended and (session.leader == me or session.looter == me)
 end
 
+---Whether a character is this account's: the player, or a character whose key registered in the ledger is this
+---account's (an account's characters share one key).
+---@param guild Prorata.Guild
+---@param guid string
+---@return boolean
+function Current.IsMine(guild, guid)
+    if guid == Current.Player() then return true end
+    local public = ns.Keys.Public()
+    return public ~= nil and ns.Registry.SharesKey(guild, guid, public)
+end
+
+---The standby parts waiting for this account to confirm, in the open sessions: the player's, or another of its
+---characters'; not those of a day already rewarded (Sessions.CanConfirm).
+---@param guild Prorata.Guild
+---@return { session: string, guid: string, player: Prorata.SessionPlayer }[]
+function Current.MyStandby(guild)
+    local list = {}
+    for _, part in ipairs(ns.Sessions.StandbyParts(guild)) do
+        if Current.IsMine(guild, part.guid)
+            and ns.Sessions.CanConfirm(guild, part.session, part.guid, Current.DayStart()) then
+            list[#list + 1] = part
+        end
+    end
+    return list
+end
+
+---Confirms this account's standby parts in the open sessions, the oldest first: with once a day, one per roster.
+---@return { session: string, guid: string }[] confirmed
+function Current.ConfirmStandby()
+    local guild, confirmed = Current.Guild(), {}
+    for _, part in ipairs(Current.MyStandby(guild)) do
+        if ns.Sessions.Confirm(guild, part.session, part.guid, Current.Now(), Current.Player(), Current.DayStart()) then
+            confirmed[#confirmed + 1] = part
+        end
+    end
+    return confirmed
+end
+
 ---@return string
 function Current.Player()
     return UnitGUID("player")
