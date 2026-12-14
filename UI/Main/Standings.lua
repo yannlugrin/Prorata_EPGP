@@ -38,7 +38,7 @@ for _, column in ipairs(COLUMNS) do columnByKey[column.key] = column end
 
 ---A row of the list; createRow adds its regions the first time the row is used.
 ---@class Prorata.StandingsRow: Button
----@field Current Texture
+---@field Me Texture the bar on the player's own row
 ---@field Rank FontString
 ---@field ClassIcon Texture
 ---@field Name FontString
@@ -160,12 +160,14 @@ local function showTooltip(row)
     else
         GameTooltip:AddLine(L["No key registered yet."], GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b, true)
     end
+    GameTooltip:AddLine(L["Click: open the player's card."], GREEN_FONT_COLOR:GetRGB())
     GameTooltip:Show()
 end
 
 ---@param row Prorata.StandingsRow
 local function createRow(row)
-    row.Current = Lists.CreateRowHighlight(row)
+    Lists.AddHoverHighlight(row)
+    row.Me = Lists.CreateRowMark(row)
 
     row.Rank = row:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     row.Rank:SetPoint("LEFT", 0, 0)
@@ -195,6 +197,7 @@ local function createRow(row)
 
     row:SetScript("OnEnter", showTooltip)
     row:SetScript("OnLeave", GameTooltip_Hide)
+    row:SetScript("OnClick", function(self) ns.PlayerCard.Open(self:GetElementData().standing.guid) end)
 end
 
 ---@type Prorata.PriceSettings the roster's ruleset's, for its GP's decimals
@@ -205,7 +208,7 @@ local gpSettings
 local function initRow(row, entry)
     if not row.Name then createRow(row) end
     local s = entry.standing
-    row.Current:SetShown(entry.me)
+    row.Me:SetShown(entry.me)
     row.Rank:SetText(tostring(entry.rank))
     Lists.SetClassIcon(row.ClassIcon, entry.class)
     row.Name:SetText(Lists.ClassColoredName(s.name, entry.class))

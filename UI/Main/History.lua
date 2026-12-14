@@ -385,11 +385,7 @@ local function createRow(row)
     row.Related:SetAlpha(0.35)
     row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
     -- A bar on the left: a line of the chosen entry's chain that can be undone.
-    row.Undoable = row:CreateTexture(nil, "ARTWORK")
-    row.Undoable:SetColorTexture(NORMAL_FONT_COLOR:GetRGB())
-    row.Undoable:SetPoint("TOPLEFT", 0, -1)
-    row.Undoable:SetPoint("BOTTOMLEFT", 0, 1)
-    row.Undoable:SetWidth(2)
+    row.Undoable = Lists.CreateRowMark(row)
 
     row.Time = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     row.Time:SetPoint("LEFT", 4, 0)
@@ -643,6 +639,18 @@ function panel:ShowEntry(id)
     Main.SelectTab(self)
     self:Refresh()
     listBox:ScrollToElementDataByPredicate(function(line) return line.id == id end, ScrollBoxConstants.AlignCenter)
+end
+
+---Opens the History tab on a player's entries in a roster (the player card): that roster chosen, the player filter
+---set, the other filters cleared.
+---@param guid string
+---@param roster string
+function panel:ShowPlayer(guid, roster)
+    Current.SetRoster(roster)
+    shownRoster, playerFilter, hiddenKinds, showUndone, selected = roster, guid, {}, true, nil
+    Main.Window:Show()
+    Main.SelectTab(self)
+    self:Refresh()
 end
 
 panel:SetScript("OnShow", panel.Refresh)

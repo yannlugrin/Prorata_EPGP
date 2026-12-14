@@ -246,10 +246,14 @@ local function initStartRow(row, entry)
         Lists.Place(row.Version, row, startColumns.version)
         row.Version:SetWordWrap(false)
         row.Amount = createAmount(row, startColumns.ep, toggleStartAmount)
+        Lists.AddHoverHighlight(row, { row.Amount })
+        row.Me = Lists.CreateRowMark(row)
+        Lists.OpenCardOnClick(row, function(self) return self.entry.member.guid end)
     end
     row.entry = entry
     local guild, roster = Current.Guild(), Current.Roster()
     local member = entry.member
+    row.Me:SetShown(member.guid == Current.Player())
     Lists.SetClassIcon(row.ClassIcon, member.class)
     row.Name:SetText(Lists.ClassColoredName(member.name, member.class))
     local reason = entry.reason and SKIP_REASONS[entry.reason]
@@ -383,10 +387,14 @@ local function initAttendeeRow(row, entry)
         Lists.Place(row.Version, row, sessionColumns.version)
         row.Version:SetWordWrap(false)
         row.Amount = createAmount(row, sessionColumns.ep, giveEP)
+        Lists.AddHoverHighlight(row, { row.Amount })
+        row.Me = Lists.CreateRowMark(row)
+        Lists.OpenCardOnClick(row, function(self) return self.entry.guid end)
     end
     row.entry = entry
     local guild = Current.Guild()
     local session = guild.sessions[shownSession]
+    row.Me:SetShown(entry.guid == Current.Player())
     Lists.SetClassIcon(row.ClassIcon, entry.class)
     row.Name:SetText(Lists.ClassColoredName(entry.name, entry.class))
     local waiting

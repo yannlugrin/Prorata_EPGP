@@ -122,22 +122,76 @@ function Standings.List(guild, roster, everyone)
     return list
 end
 
----The player's EP, GP and priority in every active roster where they are a member or have entries.
+---A player's standing in a roster, for their card.
+---@class Prorata.PlayerStanding
+---@field roster string
+---@field ep number
+---@field gp number
+---@field priority number
+---@field member boolean
+---@field attending boolean in one of the roster's open sessions
+---@field entries boolean whether the roster's ledger has entries for them
+---@field rank integer? their place in the roster's standings (its members and the players of its open sessions); none
+---outside them
+---@field count integer the number of players in those standings
+---@field belowMinEP boolean
+---@field minEP number
+
+---The player's EP, GP, priority and place in every active roster, by roster name; 0 where they have no entries.
 ---@param guild Prorata.Guild
 ---@param guid string
----@return { roster: string, ep: number, gp: number, priority: number, member: boolean }[] by roster name
+---@return Prorata.PlayerStanding[]
 function Standings.ForPlayer(guild, guid)
     local list = {}
     for _, roster in ipairs(ns.Rosters.List(guild)) do
+        local settings = guild.rosters[roster].settings
         local b = Standings.Balances(guild, roster)[guid]
-        local member = ns.Rosters.IsMember(guild, roster, guid)
-        if b or member then
-            b = b or { ep = 0, gp = 0 }
-            list[#list + 1] = {
-                roster = roster, ep = b.ep, gp = b.gp, member = member,
-                priority = Standings.Priority(b.ep, b.gp, guild.rosters[roster].settings.baseGP),
-            }
+        local standings = Standings.List(guild, roster)
+        local row = {
+            roster = roster, entries = b ~= nil, member = ns.Rosters.IsMember(guild, roster, guid), attending = false,
+            count = #standings, minEP = settings.minEP,
+        }
+        for rank, standing in ipairs(standings) do
+            if standing.guid == guid then
+                row.rank, row.attending = rank, standing.attending
+                break
+            end
+        end
+        b = b or { ep = 0, gp = 0 }
+        row.ep, row.gp = b.ep, b.gp
+        row.priority = Standings.Priority(b.ep, b.gp, settings.baseGP)
+        row.belowMinEP = b.ep < settings.minEP
+        list[#list + 1] = row
+    end
+    return list
+end
+
+---An item a player got, for their card.
+---@class Prorata.LootLine
+---@field id string the award's entry
+---@field entry Prorata.Entry
+---@field roster string
+---@field undone boolean
+
+---The items the player got in the active rosters, awarded (need, off-spec, greed) or given (disenchant, bank), the
+---newest first; undone ones included, marked.
+---@param guild Prorata.Guild
+---@param guid string
+---@return Prorata.LootLine[]
+function Standings.Loot(guild, guid)
+    local list = {}
+    for _, roster in ipairs(ns.Rosters.List(guild)) do
+        local reverted = ns.Ledger.RevertedSet(guild, roster)
+        for _, id in ipairs(ns.Ledger.Entries(guild, roster)) do
+            local entry = guild.entries[id]
+            if entry.item and (entry.kind == "gp" or entry.kind == "loot") and entry.players and entry.players[1] == guid then
+                list[#list + 1] = { id = id, entry = entry, roster = roster, undone = reverted[id] == true }
+            end
         end
     end
+    table.sort(list, function(a, b)
+        if a.entry.time ~= b.entry.time then return a.entry.time > b.entry.time end
+        return a.id > b.id
+    end)
     return list
 end

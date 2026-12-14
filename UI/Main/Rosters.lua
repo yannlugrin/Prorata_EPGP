@@ -269,8 +269,9 @@ end
 
 ---The right-click menu of a member: remove them.
 ---@param row Prorata.MemberRow
-local function openMemberMenu(row)
-    if not editable() then return end
+---@param button string
+local function openMemberMenu(row, button)
+    if button ~= "RightButton" or not editable() then return end
     local entry = row:GetElementData()
     MenuUtil.CreateContextMenu(row, function(_, root)
         root:CreateTitle(Lists.ClassColoredName(entry.name, entry.class))
@@ -305,8 +306,11 @@ local function initMemberRow(row, entry)
         row.Name:SetPoint("RIGHT", row.Rank, "LEFT", -4, 0)
         row.Name:SetJustifyH("LEFT")
         row.Name:SetWordWrap(false)
-        row:RegisterForClicks("RightButtonUp")
         row:SetScript("OnClick", openMemberMenu)
+        -- A left click opens their card.
+        Lists.OpenCardOnClick(row, function(self) return self:GetElementData().guid end, function()
+            if editable() then GameTooltip:AddLine(L["Right-click: remove from the roster."], 1, 1, 1) end
+        end)
     end
     Lists.SetClassIcon(row.ClassIcon, entry.class)
     row.Name:SetText(Lists.ClassColoredName(entry.name, entry.class))

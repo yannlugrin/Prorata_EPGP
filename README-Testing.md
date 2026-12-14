@@ -71,7 +71,7 @@ Both characters in the guild, both with this build; the second one is enough as 
 
 - `/prorata` opens the window, `/prorata` again or Escape closes it; it moves by its title bar and comes in front of the game's windows when clicked.
 - Without a roster: "No roster yet", "Create one with the button below." and a *New roster* button; it asks for the name, then the Rosters tab opens on the new roster, chosen. Without *Manage the rosters*: no button, "An officer creates the rosters in the Rosters tab.". With rosters but none chosen: "No roster chosen"; the dropdown lists the active rosters and choosing one shows it.
-- The list: rank, class icon, name in its class colour, EP, GP, priority; your own row has the gold bar. Hovering a row shows the exact values, and the player's keys (Keys above).
+- The list: rank, class icon, name in its class colour, EP, GP, priority; your own row has a thin gold bar on its left; the row under the mouse lights up. Hovering a row shows the exact values, and the player's keys (Keys above).
 - Clicking Name, EP, GP or Priority sorts by it (names A to Z, numbers from the highest first), again reverses it; the arrow shows which. The rank stays the priority's.
 - A guest in an open session shows "guest"; a player below the minimum EP shows it and keeps their rank. *Show players who aren't members*, right of the roster dropdown (hidden without a roster), adds the others of the ledger, marked "not a member"; the footer counts members and guests.
 - With the window open, a command (`/prorata ep 10`, `/prorata roster rename …`, `/prorata roster use …`) or a session reward updates it at once.
@@ -92,6 +92,17 @@ Both characters in the guild, both with this build; the second one is enough as 
 - The note is required in both: emptied (or only spaces), the status says "A note is required." and the button is disabled; typing one enables it again.
 - Both dialogs open and overlapping: the last opened is whole in front; clicking the other brings it whole in front.
 - With either dialog open, a change elsewhere (`/prorata ep 10`) updates its preview at once; archiving the roster closes it.
+
+## Player card
+
+- In Standings, the tooltip ends with "Clic : ouvrir la fiche du joueur."; clicking the row opens the card: the class icon as portrait, the name as title, "<class> · rang de guilde <rank>" in the class colour, then the keys as in the tooltip ("Aucune clé enregistrée pour l'instant." in grey without one).
+- *Classement dans chaque roster*: every active roster, by name. Where they're a member: "Membre", EP, GP, priority as in Standings, and "<n> sur <total>" with n their place there; under the roster's minimum EP, "Sous les EP minimum (<min>)" in red instead. A roster where they have entries but aren't a member: "Pas membre", their values, no place. A roster without anything for them: dimmed, "–" and "Aucune entrée". Archived rosters don't show.
+- *Objets reçus (tous les rosters)*: date, item (its tooltip on hover), roster, response (with the use: "Besoin, Tank"), GP; disenchant and bank without GP; an undone award dimmed, "…, annulée". Without any: "Aucun objet pour l'instant.".
+- *Voir dans l'historique*: the main window opens on History, in the chosen roster if they have entries there, else the first that has, with the player filter on them and every kind shown. Disabled for a player without any entry.
+- With the card open, an award or a correction for them updates it at once; clicking another player in Standings shows theirs. Escape or the close button closes it; it moves by its title bar.
+- Raid tab, both lists: hovering a row outside its amount shows the name and "Clic : ouvrir la fiche du joueur."; a click opens the card; a click on the amount still gives or holds back the EP, without opening it.
+- Rosters tab, members: the tooltip shows the name, "Clic droit : retirer du roster." (only with *Manage the rosters*, on an active roster) and the hint; a left click opens the card, a right click still opens the menu.
+- `/prorata player Okrag`, `/prorata player` with a target: the card; an unknown name: "Aucun joueur trouvé : …".
 
 ## Main window: History
 
@@ -138,6 +149,7 @@ Restart the client first: the tab is a new file. In a guild, with *Manage the ro
 
 Alone, the group is you; with a friend, try the greyed players too.
 
+- In both lists (before and during a session), your own row has a thin gold bar on its left, and the row under the mouse lights up, over its amount too.
 - Without an active roster: "No roster yet" with the *New roster* button, as in the Standings tab; the Rosters tab opens on the new roster.
 - No session open: the leader has a *Roster* dropdown with the active rosters, set to the roster chosen in the Standings tab. Picking another one changes the amounts below but not the Standings tab. A member who isn't the leader sees the roster as text, and the session EP and the start bonus as a line of text, with no fields and no *Session EP once a day* checkbox.
 - The group is listed with its state (short tags on one line: "Guest" for a player who isn't a member, nothing for a member) and the EP at start (session EP + start bonus), white. No row is greyed, only amounts.

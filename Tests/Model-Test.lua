@@ -1313,6 +1313,30 @@ do
     check(rows[2].roster == main and rows[2].member, "and in their own roster")
     check(near(ns.Standings.Balances(guild, main)[P1] and ns.Standings.Balances(guild, main)[P1].ep or 0, 0),
         "each roster has its own ledger")
+
+    -- Their place, and every roster, with entries or not.
+    ns.Rosters.AddMember(guild, main, P2, T0 + 2, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P2 }, 50, "correction", T0 + 3, OFFICER)
+    ns.Rosters.SetSetting(guild, main, "minEP", 10, T0 + 3, OFFICER)
+    local weekend = ns.Rosters.Create(guild, "Weekend", T0 + 4, OFFICER)
+    rows = ns.Standings.ForPlayer(guild, P1)
+    check(#rows == 3 and rows[3].roster == weekend and not rows[3].entries and not rows[3].member and rows[3].rank == nil
+        and rows[3].count == 0, "a roster without entries for them is listed, without a place")
+    check(rows[1].rank == nil and rows[1].count == 0 and rows[1].entries, "no place where they are neither a member nor a guest")
+    check(rows[2].rank == 2 and rows[2].count == 2 and rows[2].belowMinEP and rows[2].minEP == 10,
+        "their place among the roster's members, below the minimum EP")
+
+    -- Their loot, the newest first, undone ones marked.
+    local link = "|cffa335ee|Hitem:19019::::|h[Thunderfury]|h|r"
+    local first = ns.Ledger.Award(guild, main, P1, link, "need", 100, T0 + 5, OFFICER)
+    local second = ns.Ledger.Award(guild, alt, P1, link, "greed", 10, T0 + 6, OFFICER)
+    local banked = ns.Ledger.Award(guild, main, P1, link, "bank", nil, T0 + 7, OFFICER)
+    ns.Ledger.Award(guild, main, P2, link, "need", 100, T0 + 8, OFFICER)
+    ns.Ledger.Revert(guild, second, T0 + 9, OFFICER)
+    local loot = ns.Standings.Loot(guild, P1)
+    check(#loot == 3 and loot[1].id == banked and loot[2].id == second and loot[3].id == first,
+        "a player's items across rosters, the newest first, given ones too")
+    check(loot[2].undone and loot[2].roster == alt and not loot[1].undone, "an undone award is marked")
 end
 
 -- GP prices ------------------------------------------------------------------------------------------

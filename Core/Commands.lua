@@ -823,6 +823,7 @@ local function help()
         "/prorata standings [all] — " .. L["the standings; all shows the players who aren't members too"],
         "/prorata log — " .. L["the last ten entries"],
         "/prorata settings — " .. L["open the settings"],
+        "/prorata player [name] — " .. L["open a player's card, the target without a name"],
         "/prorata export [ledger] — " .. L["the chosen roster's standings, or its ledger, as text to copy into a spreadsheet"],
         "/prorata sync — " .. L["what sync knows: the guild, the heads sent, the messages received"],
         "/prorata keys — " .. L["the keys registered in the guild, and who endorsed them"],
@@ -852,6 +853,14 @@ local commands = {
     standings = standings,
     log = log,
     settings = function() ns.SettingsPanel.Open() end,
+    player = function(rest)
+        local guid = ns.Current.FindPlayer(ns.Current.Guild(), rest)
+        if guid then
+            ns.PlayerCard.Open(guid)
+        else
+            ns.Print(L["No player found: give a name, or target the player."])
+        end
+    end,
     export = function(rest)
         ns.ExportDialog.Open(rest:lower() == "ledger" and "ledger" or "standings", ns.Current.Roster())
     end,

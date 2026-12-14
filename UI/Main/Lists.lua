@@ -46,6 +46,73 @@ function Lists.CreateRowHighlight(row)
     return highlight
 end
 
+---A thin gold bar along a row's left edge, hidden until shown: the player's own row, a line that can be undone.
+---@param row Frame
+---@return Texture
+function Lists.CreateRowMark(row)
+    local mark = row:CreateTexture(nil, "ARTWORK")
+    mark:SetColorTexture(NORMAL_FONT_COLOR:GetRGB())
+    mark:SetPoint("TOPLEFT", 0, -1)
+    mark:SetPoint("BOTTOMLEFT", 0, 1)
+    mark:SetWidth(2)
+    mark:Hide()
+    return mark
+end
+
+---Lights a row up while the mouse is over it, as the game's lists do: a button row by its highlight texture; another
+---row by hand, which stays lit over its own buttons.
+---@param row Frame
+---@param children Frame[]? the buttons in the row
+function Lists.AddHoverHighlight(row, children)
+    if row:IsObjectType("Button") and not children then
+        ---@cast row Button
+        row:SetHighlightTexture(HIGHLIGHT_TEXTURE, "ADD")
+        return
+    end
+    local hover = row:CreateTexture(nil, "BACKGROUND")
+    hover:SetTexture(HIGHLIGHT_TEXTURE)
+    hover:SetBlendMode("ADD")
+    hover:SetAllPoints()
+    hover:Hide()
+    local function update() hover:SetShown(row:IsMouseOver()) end
+    row:EnableMouse(true)
+    row:HookScript("OnEnter", update)
+    row:HookScript("OnLeave", update)
+    for _, child in ipairs(children or {}) do
+        child:HookScript("OnEnter", update)
+        child:HookScript("OnLeave", update)
+    end
+end
+
+---Makes a row open its player's card when left-clicked, and says so in its tooltip under the name.
+---@param row Frame|{ Name: FontString } a row with the player's name
+---@param guidOf fun(row: any): string? the row's player
+---@param extra fun(row: any)? adds the row's own tooltip lines, before the hint
+function Lists.OpenCardOnClick(row, guidOf, extra)
+    local function open(self, button)
+        local guid = button == "LeftButton" and guidOf(self)
+        if guid then ns.PlayerCard.Open(guid) end
+    end
+    if row:IsObjectType("Button") then
+        ---@cast row Button
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        row:HookScript("OnClick", open)
+    else
+        row:EnableMouse(true)
+        row:HookScript("OnMouseUp", function(self, button)
+            if self:IsMouseOver() then open(self, button) end
+        end)
+    end
+    row:HookScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(row.Name:GetText() or "", 1, 1, 1, 1)
+        if extra then extra(self) end
+        GameTooltip:AddLine(ns.L["Click: open the player's card."], GREEN_FONT_COLOR:GetRGB())
+        GameTooltip:Show()
+    end)
+    row:HookScript("OnLeave", GameTooltip_Hide)
+end
+
 -- Checkboxes -------------------------------------------------------------------------------------
 
 -- Between the box and its label, and a little past the label.
@@ -167,14 +234,15 @@ local SCROLL_BAR_WIDTH = 16
 ---@param rowHeight number
 ---@param frameType string the rows' frame type
 ---@param init fun(row: Frame, entry: table)
+---@param nameLabel string? the name column's label, "Name" by default
 ---@return Frame inset
 ---@return Prorata.ListHeader header
 ---@return table box the WowScrollBoxList: SetDataProvider
-function Lists.CreateList(parent, nameLeft, columns, rowHeight, frameType, init)
+function Lists.CreateList(parent, nameLeft, columns, rowHeight, frameType, init, nameLabel)
     local columnsWidth = Lists.LayOut(columns)
     local inset = CreateFrame("Frame", nil, parent, "InsetFrameTemplate")
 
-    local header = Lists.CreateHeader(inset, { key = "name", label = ns.L["Name"], left = nameLeft }, columns, columnsWidth)
+    local header = Lists.CreateHeader(inset, { key = "name", label = nameLabel or ns.L["Name"], left = nameLeft }, columns, columnsWidth)
     header:SetPoint("TOPLEFT", 4, -4)
     header:SetPoint("TOPRIGHT", -4 - SCROLL_BAR_WIDTH, -4)
 
