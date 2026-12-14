@@ -434,6 +434,12 @@ panel.StartButton:SetPoint("RIGHT", -4, 0)
 panel.EndButton = Lists.CreateButton(footer.Content, L["End session"])
 panel.EndButton:SetPoint("RIGHT", -4, 0)
 
+-- Everyone's: the session's entries in the History tab.
+panel.HistoryButton = Lists.CreateButton(footer.Content, L["Show in History"])
+panel.HistoryButton:SetScript("OnClick", function()
+    if shownSession then ns.HistoryTab:ShowSession(shownSession) end
+end)
+
 panel.StartButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local roster = nextRoster(guild)
@@ -579,6 +585,13 @@ local function showSession(guild, id)
     panel.Info:SetText(info)
     panel.Summary:SetText(L["%d players, %d got the session EP."]:format(#entries, rewarded))
     panel.EndButton:SetShown(canManage)
+    panel.HistoryButton:ClearAllPoints()
+    if canManage then
+        panel.HistoryButton:SetPoint("RIGHT", panel.EndButton, "LEFT", -4, 0)
+    else
+        panel.HistoryButton:SetPoint("RIGHT", -4, 0)
+    end
+    panel.HistoryButton:Show()
 end
 
 ---Shows the group: with the session its leader started, or ready to start one.
@@ -615,6 +628,7 @@ function panel:Refresh()
     sessionInset:SetShown(session ~= nil)
     self.StartButton:Hide()
     self.EndButton:Hide()
+    self.HistoryButton:Hide()
     shownSession = nil
 
     if not roster then

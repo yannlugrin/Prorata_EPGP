@@ -8,7 +8,8 @@ local Current = ns.Current
 local Ledger = ns.Ledger
 local window = Main.Window
 
--- The History tab: the chosen roster's ledger, the newest first, by player and kind; the entry chosen can be undone.
+-- The History tab: the chosen roster's ledger, the newest first, by player, kind and session; the entry chosen can be
+-- undone.
 
 local LIST_TOP = -62
 local ROW_HEIGHT = 20
@@ -17,7 +18,7 @@ local TIME_WIDTH = 70
 local ENTRY_LEFT = TIME_WIDTH + 10
 local EMPTY_TEXT_WIDTH = 400
 local FILTER_GAP = 8
-local PLAYER_FILTER_WIDTH, KIND_FILTER_WIDTH = 140, 130
+local PLAYER_FILTER_WIDTH, KIND_FILTER_WIDTH, SESSION_FILTER_WIDTH = 140, 130, 200
 -- Up to this many names in the Players column; all of them in the tooltip.
 local SHOWN_NAMES = 2
 
@@ -85,6 +86,8 @@ Main.AddTab(L["History"], panel)
 
 ---@type string? the player shown, all without one
 local playerFilter
+---@type string? the session shown, by its ID: its start, changes, players' parts, awards, loot, amends and undos
+local sessionFilter
 ---@type table<string, true> the KINDS keys unticked in the filter, all shown when empty; not saved
 local hiddenKinds = {}
 ---@type boolean whether the undone entries, their undos and the amended entries are listed; not saved
@@ -174,6 +177,50 @@ panel.KindFilter:SetSelectionText(function()
     if count == 0 then return L["No kind"] end
     if count == 1 then return shown.label end
     return L["%d kinds"]:format(count)
+end)
+
+---What a session is in the filter: its start's date and time, its leader, and whether it is open or undone.
+---@param guild Prorata.Guild
+---@param id string
+---@return string
+local function sessionLabel(guild, id)
+    local session = guild.sessions[id]
+    local text = L["%s, led by %s"]:format(ns.Store.FormatDate(session.started, "noYear", true),
+        ns.Characters.Name(guild, session.leader))
+    if session.start and Ledger.RevertedSet(guild, session.roster)[session.start] then
+        return L["%s, undone"]:format(text)
+    end
+    if not session.ended then return L["%s, open"]:format(text) end
+    return text
+end
+
+panel.SessionFilter = ns.Dialogs.CreateDropdown(panel, SESSION_FILTER_WIDTH)
+panel.SessionFilter:SetPoint("LEFT", panel.KindFilter, "RIGHT", FILTER_GAP, 0)
+panel.SessionFilter:SetupMenu(function(_, root)
+    if not ns.data then return end
+    local guild, roster = Current.Guild(), Current.Roster()
+    root:CreateRadio(L["All sessions"], function() return sessionFilter == nil end, function()
+        sessionFilter = nil
+        panel:Refresh()
+    end)
+    if not roster then return end
+    -- The roster's sessions, the newest first.
+    local ids = {}
+    for id, session in pairs(guild.sessions) do
+        if session.roster == roster then ids[#ids + 1] = id end
+    end
+    table.sort(ids, function(a, b)
+        local sa, sb = guild.sessions[a].started, guild.sessions[b].started
+        if sa ~= sb then return sa > sb end
+        return a > b
+    end)
+    for _, id in ipairs(ids) do
+        root:CreateRadio(sessionLabel(guild, id), function() return sessionFilter == id end, function()
+            sessionFilter = id
+            panel:Refresh()
+        end)
+    end
+    root:SetScrollMode(400)
 end)
 
 ---Whether an entry is of a kind ticked; one of several kinds (an item's GP) is shown when one of them is.
@@ -555,10 +602,11 @@ function panel:Refresh()
     local guild, roster = Current.Guild(), Current.Roster()
     self.RosterDropdown:GenerateMenu()
     if roster ~= shownRoster then
-        shownRoster, playerFilter, selected = roster, nil, nil
+        shownRoster, playerFilter, sessionFilter, selected = roster, nil, nil, nil
     end
+    if sessionFilter and not guild.sessions[sessionFilter] then sessionFilter = nil end
     self.NoRoster:SetShown(roster == nil)
-    for _, region in ipairs({ listInset, footer, self.PlayerFilter, self.KindFilter }) do
+    for _, region in ipairs({ listInset, footer, self.PlayerFilter, self.KindFilter, self.SessionFilter }) do
         region:SetShown(roster ~= nil)
     end
     if not roster then return end
@@ -609,7 +657,7 @@ function panel:Refresh()
         local undone = undos[id]
         -- Unticked, the entries that no longer count as written go: undone, their undos, and the amended ones.
         local hidden = not showUndone and (undone ~= nil or entry.kind == "revert" or amends[id] ~= nil)
-        if not hidden and kindShown(entry) then
+        if not hidden and kindShown(entry) and (not sessionFilter or entry.session == sessionFilter) then
             local players = playersOf(guild, entry)
             local forPlayer = not playerFilter or forEveryone(guild, entry)
             if not forPlayer and players then
@@ -635,6 +683,20 @@ function panel:Refresh()
     local toSign = ns.Signing.Pending(guild)
     local counts = toSign > 0 and L["%d entries, %d to sign"]:format(#lines, toSign) or L["%d entries"]:format(#lines)
     local parts = { counts }
+    -- A session shown: its leader and master looter now, its players and the items given in it.
+    if sessionFilter then
+        local session = guild.sessions[sessionFilter]
+        local items = 0
+        for _, line in ipairs(lines) do
+            if line.entry.item and not line.undone and line.entry.kind ~= "revert" then items = items + 1 end
+        end
+        local players = 0
+        for _ in pairs(ns.Sessions.Players(guild, sessionFilter)) do players = players + 1 end
+        local who = L["Led by %s"]:format(ns.Characters.Name(guild, session.leader))
+        if session.looter then who = L["%s, master looter %s"]:format(who, ns.Characters.Name(guild, session.looter)) end
+        parts[#parts + 1] = who
+        parts[#parts + 1] = L["%d players, %d items"]:format(players, items)
+    end
     -- Received by sync, waiting for their signature check: checked in the background, outside combat.
     local toCheck = ns.Checking.Pending(guild)
     if toCheck > 0 then parts[#parts + 1] = L["%d to check"]:format(toCheck) end
@@ -644,6 +706,7 @@ function panel:Refresh()
     self.ShowUndone:SetChecked(showUndone)
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()
+    self.SessionFilter:GenerateMenu()
 
     Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived,
         selected ~= nil and Current.CanUndo(guild, guild.entries[selected]))
@@ -656,7 +719,7 @@ function panel:ShowEntry(id)
     local entry = Current.Guild().entries[id]
     if not entry or not entry.roster then return end
     Current.SetRoster(entry.roster)
-    shownRoster, playerFilter, hiddenKinds, showUndone, selected = entry.roster, nil, {}, true, id
+    shownRoster, playerFilter, sessionFilter, hiddenKinds, showUndone, selected = entry.roster, nil, nil, {}, true, id
     Main.SelectTab(self)
     self:Refresh()
     listBox:ScrollToElementDataByPredicate(function(line) return line.id == id end, ScrollBoxConstants.AlignCenter)
@@ -668,7 +731,20 @@ end
 ---@param roster string
 function panel:ShowPlayer(guid, roster)
     Current.SetRoster(roster)
-    shownRoster, playerFilter, hiddenKinds, showUndone, selected = roster, guid, {}, true, nil
+    shownRoster, playerFilter, sessionFilter, hiddenKinds, showUndone, selected = roster, guid, nil, {}, true, nil
+    Main.Window:Show()
+    Main.SelectTab(self)
+    self:Refresh()
+end
+
+---Opens the History tab on a session (the Raid tab): its roster chosen, the session filter set, the other filters
+---cleared.
+---@param id string
+function panel:ShowSession(id)
+    local session = Current.Guild().sessions[id]
+    if not session then return end
+    Current.SetRoster(session.roster)
+    shownRoster, playerFilter, sessionFilter, hiddenKinds, showUndone, selected = session.roster, nil, id, {}, true, nil
     Main.Window:Show()
     Main.SelectTab(self)
     self:Refresh()
