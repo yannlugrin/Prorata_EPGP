@@ -33,6 +33,10 @@ local PREFIX = "ProrataL"
 --                                the sender asks for an endorsement of the key in front (Endorsing)
 --   N;3;0.2.0;<key>;<payload>    an endorsement, whispered to who asked: the guild's key, their GUID, their key, the
 --                                endorsement
+--   W;8;0.2.0;<key>;<payload>    a witness ask, whispered to a group member: the guild's key, the claim (a session's
+--                                start, lead or master looter) to sign (Witnessing)
+--   V;8;0.2.0;<key>;<payload>    a witness's signature, whispered to who asked: the guild's key, the session, the
+--                                change and the time it claims, the signature
 
 -- Seconds a hello waits before answering one that asks: the answers of a whole guild spread out, and one answer serves
 -- several players arriving together.
@@ -228,8 +232,9 @@ end
 
 -- Live ------------------------------------------------------------------------------------------
 
----Whispers a key ask or an endorsement (Endorsing): its values, packed.
----@param kind "K"|"N"
+---Whispers a key ask or an endorsement (Endorsing), a witness ask or a witness's signature (Witnessing): its values,
+---packed.
+---@param kind "K"|"N"|"W"|"V"
 ---@param target string the player's name, as the guild list gives it
 ---@param ... any
 function Live.Whisper(kind, target, ...)
@@ -630,6 +635,10 @@ function Live:OnCommReceived(prefix, text, channel, sender)
         if channel == "WHISPER" and guid then ns.Endorsing.OnAsk(guid, sender, senderKey, unpackPayload(fields)) end
     elseif kind == "N" then
         if channel == "WHISPER" and guid then ns.Endorsing.OnEndorsement(guid, unpackPayload(fields)) end
+    elseif kind == "W" then
+        if channel == "WHISPER" and guid then ns.Witnessing.OnAsk(guid, senderKey, unpackPayload(fields)) end
+    elseif kind == "V" then
+        if channel == "WHISPER" and guid then ns.Witnessing.OnWitness(guid, unpackPayload(fields)) end
     elseif kind == "G" then
         local guildKey, ids = unpackPayload(fields)
         if not forMyGuild(channel, guildKey) or type(ids) ~= "table" then return end
@@ -734,7 +743,7 @@ function Live.Report()
         local heads = headsAt and L["sent %d s ago"]:format(GetTime() - headsAt) or L["not sent"]
         local function counts(by)
             local kinds = {}
-            for _, kind in ipairs({ "H", "E", "S", "B", "G", "K", "N" }) do
+            for _, kind in ipairs({ "H", "E", "S", "B", "G", "K", "N", "W", "V" }) do
                 if by[kind] then kinds[#kinds + 1] = ("%s %d"):format(kind, by[kind]) end
             end
             return kinds[1] and table.concat(kinds, ", ") or L["none"]

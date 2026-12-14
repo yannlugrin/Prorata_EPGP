@@ -19,6 +19,7 @@ local addonName, ns = ...
 ---@field Checking Prorata.Checking
 ---@field Registry Prorata.Registry
 ---@field Endorsing Prorata.Endorsing
+---@field Witnessing Prorata.Witnessing
 ---@field Alerts Prorata.Alerts
 ---@field Versions Prorata.Versions
 ---@field Live Prorata.Live

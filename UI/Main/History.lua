@@ -353,6 +353,13 @@ local function showTooltip(row)
         GameTooltip:AddLine(table.concat(names, ", "), 1, 1, 1, true)
     end
     if entry.note then GameTooltip:AddLine(entry.note, 1, 1, 1, true) end
+    -- A session's start, or a change of its leader or master looter: the group members who witnessed it.
+    if type(entry.witnesses) == "table" and entry.witnesses[1] then
+        local witnesses = {}
+        for i, w in ipairs(entry.witnesses) do witnesses[i] = ns.Characters.Name(guild, w.by) end
+        GameTooltip:AddLine(L["Witnessed by %s."]:format(table.concat(witnesses, ", ")), NORMAL_FONT_COLOR.r,
+            NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
+    end
     if line.amended and not line.undone then
         GameTooltip:AddLine(L["Amended by %s on %s."]:format(ns.Characters.Name(guild, line.amended.author),
             ns.Store.FormatDate(line.amended.time, "long", true)), GRAY_FONT_COLOR:GetRGB())
@@ -512,7 +519,7 @@ panel.UndoButton:SetScript("OnClick", function()
     if not canUndo(guild, id) then return end
     local text = L["Undo this entry? %s"]:format(ns.Commands.Describe(guild, guild.entries[id]))
     StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
-        if not Current.Can("epgp") or not canUndo(guild, id) then return end
+        if not Current.CanUndo(guild, guild.entries[id]) or not canUndo(guild, id) then return end
         Ledger.Revert(guild, id, Current.Now(), Current.Player())
         ns.Print(L["Undone: %s"]:format(ns.Commands.Describe(guild, guild.entries[id])))
         ns.Changed()
@@ -625,7 +632,8 @@ function panel:Refresh()
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()
 
-    Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived)
+    Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived,
+        selected ~= nil and Current.CanUndo(guild, guild.entries[selected]))
 end
 
 ---Opens the History tab on an entry (the Audit tab): its roster chosen, every filter cleared, the entry chosen and

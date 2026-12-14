@@ -56,10 +56,23 @@ Both characters in the guild, both with this build; the second one is enough as 
 Okrag Sorn (officer, the guild's first key) and the second account's character, Bank Storn.
 
 - After updating both clients, the guilds' data is reset once (this build's format); the account's key stays. Prorata registers the keys again by itself.
-- Bank Storn without *Handle EP and GP*: no *Award*, *EP/GP correction*, *Decay* or *Undo*, no session start in the Raid tab, and `/prorata ep 10 <name>` says "Votre rang de guilde ne permet pas de gérer les EP et les GP.".
+- Bank Storn without *Handle EP and GP*: no *Award*, *EP/GP correction*, *Decay* or *Undo*, and `/prorata ep 10 <name>` says "Votre rang de guilde ne permet pas de gérer les EP et les GP.".
 - Okrag gives *Handle EP and GP* and *Manage the rosters* to Bank Storn's rank: on Bank Storn, the buttons show at once, with no wait for its key, and what it does (a roster created, a correction) counts on both clients, its name in History.
 - Okrag undoes Bank Storn's correction in History: it no longer counts on either client.
 - Nothing shows "not allowed" anywhere, and `/prorata keys` says nothing about ranks.
+
+## Witnessed sessions (three accounts)
+
+Every test that starts a session needs this setup: the leader and two other group members with Prorata on this build, on three accounts, in the same guild, each with a key entry in the ledger (`/prorata keys` lists the three; a key waiting for its endorsements counts). Leader A (any rank, *Handle EP and GP* removed from it to check), members B and C.
+
+- After updating the three clients, the guilds' data is reset once (this build's format), then the keys register again by themselves.
+- A alone, or with B only: the Raid tab shows no *Start session*, and the footer says "Two other group members with Prorata, on other accounts, must be here to witness the start."; `/prorata start` says the same. With an alt of B's account in place of C: the same.
+- A, B and C grouped, A leader: *Start session* shows. Click it: the footer says "Waiting for two group members to witness the start." and the button is disabled; within a few seconds the session starts, the chat line as before. `/prorata sync` on A counts two `W` sent and two `V` received; on B and C, one `W` received and one `V` sent.
+- In History, hover "Session started": its tooltip says "Witnessed by B, C." (in any order).
+- A (no rank for EP and GP) awards an item in its session from the loot window or the award window, then undoes it with *Undo last award* and from History: all work. Out of the session (ended), the award buttons are hidden again.
+- Master looter: A sets master loot to B. Within 10 s, B's chat says "You are the master looter of the session on <roster> now."; A's Raid tab shows "…, master looter B". History shows "Master looter of the session taken over", its tooltip "Witnessed by A, C.". B (no rank for EP and GP) awards an item in the loot window; A's and C's History show it.
+- Lead: A passes the lead to C. Within 10 s, C's chat says "You lead the session on <roster> now."; History shows "Session taken over", its tooltip "Witnessed by A, B.". C ends the session.
+- The previous leader gone: start again with A as leader, then A leaves the group; the game gives the lead to B or C. With only B and C left, nobody takes the session over (one witness at most). With a fourth player with Prorata on a fourth account in the group, the new leader takes it over within a minute, witnessed by the two others.
 
 ## Versions
 
@@ -165,7 +178,7 @@ Restart the client first: the tab is a new file. In a guild, with *Manage the ro
 
 ## Main window: Raid
 
-Alone, the group is you; with a friend, try the greyed players too.
+Alone, the group is you; with a friend, try the greyed players too. Starting a session needs two other group members with Prorata, on other accounts (Witnessed sessions above).
 
 - In both lists (before and during a session), your own row has a thin gold bar on its left, and the row under the mouse lights up, over its amount too.
 - Without an active roster: "No roster yet" with the *New roster* button, as in the Standings tab; the Rosters tab opens on the new roster.
@@ -183,7 +196,7 @@ Alone, the group is you; with a friend, try the greyed players too.
 - With several amends on one entry, only the last one that counts can be undone; undoing it brings the one before back, and the entry itself only once no amend counts.
 - Undo an amend: "Undo: Amended: Session EP" on top ("Annulation : Rectifié : EP de session"), the amend greyed; the player is back to 0 and stays there, even online and in the zone (wait 10 seconds): the Raid tab shows them "Held back". A click on their amount gives the EP again.
 - *Undo* is disabled on "Session started", "Session ended" and "Session taken over".
-- Two clients (needs sync, step 4 on): the leader passes the lead to the other player, who keeps the first leader in the group; within 10 seconds the new leader's chat says "You lead the session on <roster> now.", their Raid tab shows the session with "Started by <first> at …, led by <new>", and *End session*.
+- Three accounts (Witnessed sessions above): the leader passes the lead to another player, who keeps the first leader in the group; within 10 seconds the new leader's chat says "You lead the session on <roster> now.", their Raid tab shows the session with "Started by <first> at …, led by <new>", and *End session*.
 - *End session*: the tab is back to the group, the dropdown back, ready for another session; History shows "Session ended". A member who isn't the leader sees no clickable amount and no *End session*.
 
 ## Export
@@ -317,9 +330,9 @@ In a guild. The guild master always has every permission: to see a refusal, play
 - Outside a guild: the dropdowns are greyed, and everything else is allowed.
 - A rank without *Handle EP and GP*:
     - Standings tab: no *Award*, *EP/GP correction* or *Decay* button. `/prorata award <item>` says "Your guild rank can't handle EP and GP." and opens nothing. A window already open when the rank changes hides its *Award*, *Apply*, *Decay* button, and the last award with *Undo last award*.
-    - Raid tab as group leader: the start shows as the other players see it, with "Your guild rank can't handle EP and GP." instead of the summary; no amount can be clicked. A session already open can still be ended; its late players no longer get the EP by themselves.
+    - Raid tab as group leader: the start works as for any leader (sessions need no rank, only witnesses), and the amounts can be clicked. In the session, its leader and master looter award and undo their own awards.
     - Loot window: no *Answer time*, *Roll all*, *Send to the group*, *GP*, *Award to*, *Other award*, *Keep the GP typed as its price*, last award or *Undo*: the items, their candidates and *Clear* still show and work.
-    - `/prorata ep 10`, `gp 10`, `award`, `award <item> need <name>`, `decay confirm`, `undo`, `start`, `reward`: the message, nothing written. `/prorata award` refuses too; `/prorata decay` still shows the last decay; `/prorata end` still ends your session.
+    - `/prorata ep 10`, `gp 10`, `award`, `award <item> need <name>`, `decay confirm`, `undo`: the message, nothing written (`award` and `undo` work in a session you lead or are master looter of). `start` and `reward` work for the group's leader. `/prorata award` refuses too; `/prorata decay` still shows the last decay; `/prorata end` still ends your session.
 - A rank without *Manage the rosters*: `/prorata roster create|rename|archive|delete|set|add|remove` say "Your guild rank can't manage the rosters."; `/prorata roster` and `roster use` still work. The Rosters tab has no *New*, *Rename*, *Archive*, *Delete*, add line, *Save* or *Revert*; the settings are greyed and right-clicking a member opens nothing; clicking a roster still chooses it.
 - A rank without *Change the GP prices*: `/prorata item <item> 120` and `reset` refuse; `/prorata item <item>` still shows the price. In the loot window, *Keep the GP typed as its price* isn't shown, and the award keeps no price.
 - Promote or demote the character in the guild: the buttons follow at once, without `/reload`.
@@ -331,7 +344,7 @@ Alone, the group is the player; in a group, try it with a friend too.
 - `/prorata roster create Main raid`: created and chosen; `/prorata roster` lists it with its settings.
 - `/prorata roster set startingEP 50`, then `/prorata roster add` on a target: the player joins with 50 EP; removing and adding them again gives nothing more.
 - `/prorata roster add raid`: every group member is added.
-- `/prorata start` as the group's leader: the players online and in your zone get the session EP and the start bonus; an offline player and one in another zone are listed as skipped. As a member who isn't the leader: refused.
+- `/prorata start` as the group's leader, with two witnesses (Witnessed sessions above): "Waiting for two group members to witness the start.", then the players online and in your zone get the session EP and the start bonus; an offline player and one in another zone are listed as skipped. As a member who isn't the leader: refused.
 - The offline player logs in, the other one comes into your zone: within 10 seconds each gets the session EP, with a line in chat. A player who joins the group gets it too; leaving and joining again gives nothing more.
 - `/prorata reward <name>` on a skipped player: the session EP, without the start bonus; a second time: refused.
 - `/prorata end`, then `/prorata start` again the same day: the players rewarded by the first session are skipped as "already rewarded today"; with `/prorata start nolimit` they aren't. After the daily reset, they are rewarded again.

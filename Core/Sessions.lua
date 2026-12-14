@@ -1,14 +1,39 @@
 local _, ns = ...
 ---@cast ns Prorata.Namespace
 
----Raid sessions, made from the ledger: a session's start, its lead taken over and its end are entries (Apply), and so
----is each player's part, one entry per player and session: the session EP and the start bonus they got, or 0 and why.
----Several can be open at once, on the same roster too. The group's leader writes them: the session EP goes to the
----players present, online and in the leader's zone; the others get 0, amended to the EP when they come online in that
----zone, or when the leader gives it to them.
+---Raid sessions, made from the ledger: a session's start, its lead taken over, its master looter and its end are
+---entries (Apply), and so is each player's part, one entry per player and session: the session EP and the start bonus
+---they got, or 0 and why. Several can be open at once, on the same roster too. The group's leader writes them, whatever
+---their guild rank: the session EP goes to the players present, online and in the leader's zone; the others get 0,
+---amended to the EP when they come online in that zone, or when the leader gives it to them.
+---
+---Witnessed: a session's start, a new leader and a new master looter count only with two witnesses' signatures in the
+---entry, two other group members on two other accounts, their keys registered in the ledger, who checked in their own
+---group list who leads and who is master looter (Witnessing asks and gives them). The proof is in the entry itself.
 ---@class Prorata.Sessions
 local Sessions = {}
 ns.Sessions = Sessions
+
+-- In front of the bytes a witness signs: a witness's signature can't pass for an entry's or an endorsement's.
+Sessions.DOMAIN = "Prorata session 1\n"
+
+-- Witnesses a start, a lead or a master looter change needs.
+Sessions.WITNESSES = 2
+
+---What a session's start or change claims, as its witnesses sign it.
+---@class Prorata.SessionClaim
+---@field session string the session's ID
+---@field roster string
+---@field change "start"|"lead"|"looter"
+---@field leader string? GUID: the leader, a start's and a lead change's (its author)
+---@field looter string? GUID: the master looter, a start's (none outside master loot) and a looter change's (its author)
+---@field time number when it was written: the entry's time
+
+---A witness's signature on a claim.
+---@class Prorata.SessionWitness
+---@field by string the witness's GUID
+---@field pubkey string their public key, in hexadecimal
+---@field sig string the signature, in hexadecimal
 
 ---A session, as its entries make it.
 ---@class Prorata.Session
@@ -16,6 +41,7 @@ ns.Sessions = Sessions
 ---@field started number
 ---@field startedBy string GUID: the leader who started it
 ---@field leader string GUID: who leads it now, the one who started it or the last to take it over
+---@field looter string? GUID: its master looter, as witnessed at the start or since; none outside master loot
 ---@field ended number?
 ---@field onceADay boolean the session EP goes to a player only once a day in the roster, unless the leader gives it
 ---@field sessionEP number
@@ -55,28 +81,163 @@ local function isAmount(n)
     return type(n) == "number" and n == n and n >= 0 and n ~= math.huge
 end
 
----Applies a session's start, lead or end (State).
----@param guild Prorata.Guild
----@param id string
+---@param value any
+---@param length integer
+---@return boolean
+local function isHex(value, length)
+    return type(value) == "string" and #value == length and value:match("^%x+$") ~= nil
+end
+
+---What a start, lead or looter entry claims; nil for another entry.
 ---@param entry Prorata.Entry
-function Sessions.Apply(guild, id, entry)
+---@return Prorata.SessionClaim?
+function Sessions.Claim(entry)
+    local change = entry.change
+    if entry.kind ~= "session" or type(entry.session) ~= "string" then return nil end
+    if change == "start" then
+        return { session = entry.session, roster = entry.roster, change = change, leader = entry.author,
+            looter = entry.looter, time = entry.time }
+    elseif change == "lead" then
+        return { session = entry.session, roster = entry.roster, change = change, leader = entry.author, time = entry.time }
+    elseif change == "looter" then
+        return { session = entry.session, roster = entry.roster, change = change, looter = entry.author, time = entry.time }
+    end
+end
+
+---The bytes a witness signs: the guild, the claim, and the witness.
+---@param guildKey string
+---@param claim Prorata.SessionClaim
+---@param by string the witness's GUID
+---@return string
+function Sessions.Bytes(guildKey, claim, by)
+    return ns.Canonical.Encode(Sessions.DOMAIN, { guild = guildKey, session = claim.session, roster = claim.roster,
+        change = claim.change, leader = claim.leader, looter = claim.looter, time = claim.time, by = by })
+end
+
+---Witnesses a claim with the account's key: about 120 ms in game, spread over frames inside a coroutine.
+---@param guildKey string
+---@param claim Prorata.SessionClaim
+---@param by string this character's GUID
+---@return Prorata.SessionWitness
+function Sessions.Witness(guildKey, claim, by)
+    local Crypto = ns.Crypto
+    return { by = by, pubkey = ns.Keys.Public(),
+        sig = Crypto.ToHex(ns.Keys.Sign(Sessions.Bytes(guildKey, claim, by))) }
+end
+
+---Whether a value has a witness's shape; its signature isn't checked here.
+---@param w any
+---@return boolean
+function Sessions.ValidWitness(w)
+    return type(w) == "table" and type(w.by) == "string" and isHex(w.pubkey, 64) and isHex(w.sig, 128)
+end
+
+---Whether a witness's signature on a claim checks: about 250 ms.
+---@param guildKey string
+---@param claim Prorata.SessionClaim
+---@param w any
+---@return boolean
+function Sessions.Checks(guildKey, claim, w)
+    if not Sessions.ValidWitness(w) then return false end
+    local Crypto = ns.Crypto
+    return Crypto.Ed25519.Verify(Sessions.Bytes(guildKey, claim, w.by), Crypto.FromHex(w.sig),
+        Crypto.FromHex(w.pubkey)) == true
+end
+
+---Whether a start, lead or looter entry's witnesses' signatures check: one that doesn't was forged by its author, and
+---the entry is rejected (Ledger.Confirm). Any other entry passes, and one without witnesses (it doesn't count). About
+---250 ms a signature, spread over frames inside a coroutine.
+---@param entry Prorata.Entry
+---@param guildKey string?
+---@return boolean
+function Sessions.Verify(entry, guildKey)
+    local claim = Sessions.Claim(entry)
+    if not claim or entry.witnesses == nil then return true end
+    if type(entry.witnesses) ~= "table" or not guildKey then return false end
+    for _, w in ipairs(entry.witnesses) do
+        if not Sessions.Checks(guildKey, claim, w) then return false end
+    end
+    return true
+end
+
+---Whether an entry has its witnesses, as the ledger stands at its point of the chain: two players other than its author,
+---on keys that differ from each other's and from the author's (an account's characters share one), each key registered
+---in the ledger for its player. Their signatures are checked apart (Sessions.Verify).
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry
+---@return boolean
+function Sessions.Witnessed(guild, entry)
+    local list = entry.witnesses
+    if type(list) ~= "table" then return false end
+    local Registry, found, keys = ns.Registry, {}, {}
+    for _, w in ipairs(list) do
+        if Sessions.ValidWitness(w) and w.by ~= entry.author and w.pubkey ~= entry.pubkey and not found[w.by]
+            and not keys[w.pubkey] and Registry.Record(guild, w.by, w.pubkey)
+            and not Registry.SharesKey(guild, entry.author, w.pubkey) then
+            local shared = false
+            for by in pairs(found) do
+                if Registry.SharesKey(guild, by, w.pubkey) then shared = true end
+            end
+            if not shared then
+                found[w.by], keys[w.pubkey] = true, true
+            end
+        end
+    end
+    local n = 0
+    for _ in pairs(found) do n = n + 1 end
+    return n >= Sessions.WITNESSES
+end
+
+---Whether the witnesses would count for an entry this player writes: checked before writing it, so that a refused
+---start, lead or looter leaves nothing in the ledger.
+---@param guild Prorata.Guild
+---@param author string
+---@param witnesses Prorata.SessionWitness[]?
+---@return boolean
+local function wouldCount(guild, author, witnesses)
+    return Sessions.Witnessed(guild, { kind = "session", time = 0, author = author, pubkey = ns.Keys and ns.Keys.Public(),
+        witnesses = witnesses })
+end
+
+---Applies a session's start, lead, master looter or end (State). A start, a lead or a looter without its witnesses
+---changes nothing.
+---@param guild Prorata.Guild
+---@param _ string the entry's ID
+---@param entry Prorata.Entry
+function Sessions.Apply(guild, _, entry)
+    local id = entry.session
+    if type(id) ~= "string" then return end
     if entry.change == "start" then
-        if not guild.rosters[entry.roster] or not isAmount(entry.sessionEP) or not isAmount(entry.startBonusEP) then
+        if guild.sessions[id] or not guild.rosters[entry.roster] or not isAmount(entry.sessionEP)
+            or not isAmount(entry.startBonusEP) or not Sessions.Witnessed(guild, entry) then
             return
         end
         guild.sessions[id] = {
             roster = entry.roster, started = entry.time, startedBy = entry.author, leader = entry.author,
+            looter = type(entry.looter) == "string" and entry.looter or nil,
             onceADay = entry.onceADay == true, sessionEP = entry.sessionEP, startBonusEP = entry.startBonusEP,
         }
         return
     end
-    local session = type(entry.session) == "string" and guild.sessions[entry.session]
+    local session = guild.sessions[id]
     if not session or session.ended or session.roster ~= entry.roster then return end
     if entry.change == "lead" then
-        session.leader = entry.author
+        if session.leader ~= entry.author and Sessions.Witnessed(guild, entry) then session.leader = entry.author end
+    elseif entry.change == "looter" then
+        if session.looter ~= entry.author and Sessions.Witnessed(guild, entry) then session.looter = entry.author end
     elseif entry.change == "end" then
         session.ended = entry.time
     end
+end
+
+---Witnesses copied, for an entry.
+---@param witnesses Prorata.SessionWitness[]?
+---@return Prorata.SessionWitness[]?
+local function copied(witnesses)
+    if not witnesses then return nil end
+    local list = {}
+    for i, w in ipairs(witnesses) do list[i] = { by = w.by, pubkey = w.pubkey, sig = w.sig } end
+    return list
 end
 
 ---Whether the player got a session EP in the roster since that time, not reverted.
@@ -200,7 +361,8 @@ end
 ---`dayStart`, get the session's EP and the start bonus; the others get 0 with the reason, and are returned with it. The
 ---leader's `choices` change that for a player: true gives them the EP anyway, false holds it back, even later. The
 ---session gives the roster's session EP and start bonus, or the `amounts` chosen for it: whole numbers up to
----MAX_SESSION_EP and MAX_START_BONUS_EP.
+---MAX_SESSION_EP and MAX_START_BONUS_EP. `witnessed` holds what the witnesses signed: the session's ID, its master
+---looter, their signatures (Witnessing); without it, a new ID and no witnesses, which only a test's ledger takes.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@param group Prorata.Presence[]
@@ -210,9 +372,10 @@ end
 ---@param onceADay boolean
 ---@param choices table<string, boolean>? by GUID
 ---@param amounts Prorata.SessionAmounts?
----@return string? id
----@return table<string, Prorata.SkipReason>|"roster"|"archived"|"amount"|"open" skipped the players skipped by GUID, or the error; "open" when the leader has a session open already
-function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, choices, amounts)
+---@param witnessed { session: string, looter: string?, witnesses: Prorata.SessionWitness[] }?
+---@return string? id the session's ID
+---@return table<string, Prorata.SkipReason>|"roster"|"archived"|"amount"|"open"|"witnesses" skipped the players skipped by GUID, or the error; "open" when the leader has a session open already, "witnesses" when they don't make it count
+function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, choices, amounts, witnessed)
     local data = guild.rosters[roster]
     if not data then return nil, "roster" end
     if data.archived then return nil, "archived" end
@@ -226,11 +389,15 @@ function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, c
     if amounts and not (valid(sessionEP, Sessions.MAX_SESSION_EP) and valid(startBonusEP, Sessions.MAX_START_BONUS_EP)) then
         return nil, "amount"
     end
-    local id = ns.Ledger.Record(guild, { roster = roster, kind = "session", change = "start", sessionEP = sessionEP,
-        startBonusEP = startBonusEP, onceADay = onceADay == true }, now, author)
+    local id = witnessed and witnessed.session or ns.Ids.New(author, now)
+    if guild.sessions[id] then return nil, "open" end
+    if not wouldCount(guild, author, witnessed and witnessed.witnesses) then return nil, "witnesses" end
+    ns.Ledger.Record(guild, { roster = roster, kind = "session", change = "start", session = id, sessionEP = sessionEP,
+        startBonusEP = startBonusEP, onceADay = onceADay == true, looter = witnessed and witnessed.looter,
+        witnesses = copied(witnessed and witnessed.witnesses) }, now, author)
     local session, skipped = guild.sessions[id], {}
-    -- Its roster's Apply refused it: a roster deleted meanwhile, or a creation not held.
-    if not session then return nil, "roster" end
+    -- Apply refused it: its witnesses don't count, or its roster is gone (deleted meanwhile, a creation not held).
+    if not session then return nil, guild.rosters[roster] and "witnesses" or "roster" end
     for _, presence in ipairs(group) do
         local guid = presence.guid
         local choice = choices and choices[guid]
@@ -313,21 +480,58 @@ function Sessions.Reward(guild, id, guid, now, author)
     return true
 end
 
----The group's new leader takes the session over: its entries are theirs from then on.
+---The group's new leader takes the session over, with their witnesses (Witnessing): its entries are theirs from then
+---on.
 ---@param guild Prorata.Guild
 ---@param id string
----@param now number
+---@param now number the time the witnesses signed
 ---@param author string
+---@param witnesses Prorata.SessionWitness[]?
 ---@return boolean ok
----@return "session"|"ended"|"leader"|"open"? error; "open" when the author leads another session
-function Sessions.TakeOver(guild, id, now, author)
+---@return "session"|"ended"|"leader"|"open"|"witnesses"? error; "open" when the author leads another session
+function Sessions.TakeOver(guild, id, now, author, witnesses)
     local session = guild.sessions[id]
     if not session then return false, "session" end
     if session.ended then return false, "ended" end
     if session.leader == author then return false, "leader" end
     if Sessions.OpenBy(guild, author) then return false, "open" end
-    ns.Ledger.Record(guild, { roster = session.roster, kind = "session", change = "lead", session = id }, now, author)
+    if not wouldCount(guild, author, witnesses) then return false, "witnesses" end
+    ns.Ledger.Record(guild, { roster = session.roster, kind = "session", change = "lead", session = id,
+        witnesses = copied(witnesses) }, now, author)
+    if session.leader ~= author then return false, "witnesses" end
     return true
+end
+
+---The group's new master looter becomes the session's, with their witnesses (Witnessing).
+---@param guild Prorata.Guild
+---@param id string
+---@param now number the time the witnesses signed
+---@param author string
+---@param witnesses Prorata.SessionWitness[]?
+---@return boolean ok
+---@return "session"|"ended"|"looter"|"witnesses"? error
+function Sessions.SetLooter(guild, id, now, author, witnesses)
+    local session = guild.sessions[id]
+    if not session then return false, "session" end
+    if session.ended then return false, "ended" end
+    if session.looter == author then return false, "looter" end
+    if not wouldCount(guild, author, witnesses) then return false, "witnesses" end
+    ns.Ledger.Record(guild, { roster = session.roster, kind = "session", change = "looter", session = id,
+        witnesses = copied(witnesses) }, now, author)
+    if session.looter ~= author then return false, "witnesses" end
+    return true
+end
+
+---The open session in which the player leads or is master looter, on the roster when given.
+---@param guild Prorata.Guild
+---@param guid string
+---@param roster string?
+---@return string? id
+function Sessions.RoleOf(guild, guid, roster)
+    for _, id in ipairs(Sessions.Open(guild, roster)) do
+        local session = guild.sessions[id]
+        if session.leader == guid or session.looter == guid then return id end
+    end
 end
 
 ---@param guild Prorata.Guild

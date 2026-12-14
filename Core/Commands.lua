@@ -138,6 +138,7 @@ local function describe(guild, entry)
                 whole(entry.startBonusEP or 0))
             return entry.onceADay and text or (text .. ", " .. L["no daily limit"])
         end
+        if entry.change == "looter" then return L["Master looter of the session taken over"] end
         return entry.change == "lead" and L["Session taken over"] or L["Session ended"]
     end
     local target = guild.entries[entry.target]
@@ -424,37 +425,49 @@ local function leaderOnly()
     return false
 end
 
----/prorata start [nolimit]: opens a session on the chosen roster with the group. The session EP goes once a day to each
----player, unless "nolimit".
+---/prorata start [nolimit]: opens a session on the chosen roster with the group, once two group members witness it.
+---The session EP goes once a day to each player, unless "nolimit". The group's leader, whatever their guild rank.
 local function startSession(rest)
-    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster or not leaderOnly() then return end
-    local members = Current.GroupMembers()
-    Current.Record(guild, members)
     local onceADay = rest:lower() ~= "nolimit"
     local open = ns.Sessions.OpenBy(guild, Current.Player())
     if open then
         ns.Print(L["You already have a session open, on %s: /prorata end ends it."]:format(guild.rosters[guild.sessions[open].roster].name))
         return
     end
-    local id, skipped = ns.Sessions.Start(guild, roster, members, Current.Now(), Current.Player(), Current.DayStart(), onceADay)
-    if not id or type(skipped) ~= "table" then return end
-    local sessionEP, startBonusEP = ns.Sessions.Amounts(guild, id)
-    ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
-        guild.rosters[roster].name, #members - count(skipped), whole(sessionEP), whole(startBonusEP)))
-    local list = {}
-    for _, member in ipairs(members) do
-        if skipped[member.guid] then list[#list + 1] = ("%s (%s)"):format(member.name, SKIP_REASONS[skipped[member.guid]]) end
+    if not ns.Witnessing.Available() then
+        ns.Print(L["Two other group members with Prorata, on other accounts, must be here to witness the start."])
+        return
     end
-    if #list > 0 then
-        ns.Print(L["No session EP yet for: %s. /prorata reward <name> gives it."]:format(table.concat(list, ", ")))
+    local asked = Current.StartSession(roster, onceADay, nil, nil, function(id, skipped, members)
+        if not id or type(skipped) ~= "table" then
+            if skipped == "witnesses" then
+                ns.Print(L["The session didn't start: two other group members with Prorata, on other accounts, must witness it."])
+            end
+            ns.Changed()
+            return
+        end
+        local sessionEP, startBonusEP = ns.Sessions.Amounts(guild, id)
+        ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
+            guild.rosters[roster].name, #members - count(skipped), whole(sessionEP), whole(startBonusEP)))
+        local list = {}
+        for _, member in ipairs(members or {}) do
+            if skipped[member.guid] then list[#list + 1] = ("%s (%s)"):format(member.name, SKIP_REASONS[skipped[member.guid]]) end
+        end
+        if #list > 0 then
+            ns.Print(L["No session EP yet for: %s. /prorata reward <name> gives it."]:format(table.concat(list, ", ")))
+        end
+        ns.Changed()
+    end)
+    if asked then
+        ns.Print(L["Waiting for two group members to witness the start."])
+        ns.Changed()
     end
 end
 
 ---/prorata reward [name]: gives the session EP of this player's open session, on any roster, to a player it skipped.
 local function rewardPlayer(rest)
-    if not permitted("epgp") then return end
     if not leaderOnly() then return end
     local guild, me = Current.Guild(), Current.Player()
     local id = ns.Sessions.OpenBy(guild, me)
@@ -599,13 +612,14 @@ local function award(rest)
     local word, who = after:match("^(%S*)%s*(.-)$")
     local outcome = OUTCOME_WORDS[word:lower()]
     if not outcome then outcome, who = "need", after end
-    if not permitted("epgp") then return end
+    local guild = Current.Guild()
+    -- The session this player leads or is master looter of: there, no guild rank is needed.
+    local session = ns.Sessions.RoleOf(guild, Current.Player())
+    if not session and not permitted("epgp") then return end
     if who == "" then
         ns.AwardDialog.Open(item, outcome)
         return
     end
-    local guild = Current.Guild()
-    local session = ns.Sessions.OpenBy(guild, Current.Player())
     local roster
     if session then
         roster = guild.sessions[session].roster
@@ -661,9 +675,9 @@ local function decay(rest)
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
----Reverts the last entry this player wrote in the chosen roster.
+---Reverts the last entry this player wrote in the chosen roster: with a guild rank that handles EP and GP, or in an
+---open session they lead or are master looter of.
 local function undo()
-    if not permitted("epgp") then return end
     local guild, roster = activeRoster()
     if not roster then return end
     local last = ns.Ledger.LastByAuthor(guild, roster, Current.Player())
@@ -671,6 +685,7 @@ local function undo()
         ns.Print(L["Nothing of yours to undo in this roster."])
         return
     end
+    if not Current.CanUndo(guild, guild.entries[last]) and not permitted("epgp") then return end
     ns.Ledger.Revert(guild, last, Current.Now(), Current.Player())
     ns.Print(L["Undone: %s"]:format(describe(guild, guild.entries[last])))
 end

@@ -126,11 +126,8 @@ end
 ---Whether this player is the group's master looter.
 ---@return boolean
 local function isMasterLooter()
-    if not (C_PartyInfo and C_PartyInfo.GetLootMethod) then return false end
-    local method, partyID, raidID = C_PartyInfo.GetLootMethod()
-    if method ~= Enum.LootMethod.Masterlooter then return false end
-    if IsInRaid() then return raidID ~= nil and UnitIsUnit("raid" .. raidID, "player") end
-    return partyID == 0
+    local looter = Current.MasterLooter()
+    return looter ~= nil and looter == Current.Player()
 end
 
 ---The lowest quality the window takes from the game's loot: as master looter, the group's loot threshold, the items
@@ -1259,8 +1256,8 @@ end)
 function window:Refresh()
     local guild = Current.Guild()
     if roster and (not guild.rosters[roster] or guild.rosters[roster].archived) then roster = nil end
-    -- Your open session decides the roster.
-    local session = ns.Sessions.OpenBy(guild, Current.Player())
+    -- Your open session, as its leader or master looter, decides the roster.
+    local session = ns.Sessions.RoleOf(guild, Current.Player())
     local sessionRoster = session and guild.sessions[session].roster
     if sessionRoster and roster ~= sessionRoster then roster, award.edited = sessionRoster, false end
     self.Roster:SetEnabled(not sessionRoster)
@@ -1268,8 +1265,10 @@ function window:Refresh()
         or "")
     self.Roster:GenerateMenu()
     self.Others:GenerateMenu()
-    -- Sending and awarding: only for a guild rank that handles EP and GP; the others see the items and candidates.
-    local canHandle = Lists.SetAllowed(self.RollAll, "epgp", roster ~= nil and unsent()[1] ~= nil)
+    -- Sending and awarding: for a guild rank that handles EP and GP, or the session's leader and master looter; the
+    -- others see the items and candidates.
+    local role = Current.SessionRole(guild, roster) ~= nil
+    local canHandle = Lists.SetAllowed(self.RollAll, "epgp", roster ~= nil and unsent()[1] ~= nil, nil, role)
     for _, region in ipairs({ self.AnswerLabel, self.AnswerTime, self.AnswerUnit, self.GPLabel, self.GP }) do
         region:SetShown(canHandle)
     end
@@ -1298,7 +1297,7 @@ function window:Refresh()
     self.SendButton:SetText(item and item.open and L["Close answers now"]
         or item and item.id and L["Send again"] or L["Send to the group"])
     Dialogs.FitButton(self.SendButton)
-    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry)
+    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
     self:ShowTimes()
 
     -- The GP for the chosen candidate: their response, as they use it.
@@ -1315,7 +1314,7 @@ function window:Refresh()
     self.AwardButton:SetText(candidate and L["Award to %s"]:format(ns.Characters.Name(guild, candidate.guid))
         or L["Award"])
     Dialogs.FitButton(self.AwardButton)
-    Lists.SetAllowed(self.AwardButton, "epgp", canAward)
+    Lists.SetAllowed(self.AwardButton, "epgp", canAward, nil, role)
     self.GP:SetEnabled(candidate ~= nil and not entry)
     -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
     if item ~= keepPriceItem then keepPrice, keepPriceItem = true, item end
@@ -1324,7 +1323,7 @@ function window:Refresh()
     local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
     Lists.SetAllowed(self.KeepPrice, "config", outcome and Prices.Share(Prices.Settings(rulesetOf(guild)), outcome) > 0 or false,
         noPrice and canHandle)
-    Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry)
+    Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
     Dialogs.ShowLastAward(self.LastAward, guild, roster)
 
     if not roster then

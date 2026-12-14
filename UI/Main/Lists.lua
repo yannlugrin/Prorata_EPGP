@@ -191,15 +191,17 @@ function Lists.CreateButton(parent, text)
     return button
 end
 
----Shows a control that changes the guild's data only to a guild rank with the permission, and only when `shown` (true
----when not given); enables it when `enabled`.
+---Shows a control that changes the guild's data only to a guild rank with the permission, or when `granted` (a
+---session's leader or master looter, Current.CanAward), and only when `shown` (true when not given); enables it when
+---`enabled`.
 ---@param control table a Button, a CheckButton, a dropdown, an edit box
 ---@param key Prorata.Permission
 ---@param enabled boolean?
 ---@param shown boolean?
+---@param granted boolean?
 ---@return boolean shown
-function Lists.SetAllowed(control, key, enabled, shown)
-    local visible = shown ~= false and ns.Current.Can(key)
+function Lists.SetAllowed(control, key, enabled, shown, granted)
+    local visible = shown ~= false and (granted == true or ns.Current.Can(key))
     control:SetShown(visible)
     if enabled ~= nil then control:SetEnabled(enabled) end
     return visible

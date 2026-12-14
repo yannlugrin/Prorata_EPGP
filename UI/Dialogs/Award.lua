@@ -442,7 +442,7 @@ function dialog:Refresh()
     self.FromGroup:GenerateMenu()
     local session = Current.SessionOf(guild, state.roster)
     self.RosterHint:SetText(not session and ""
-        or session == ns.Sessions.OpenBy(guild, Current.Player()) and L["your session's roster"]
+        or session == ns.Sessions.RoleOf(guild, Current.Player()) and L["your session's roster"]
         or L["in an open session"])
 
     -- The item.
@@ -535,7 +535,7 @@ function dialog:Refresh()
     -- The last award, to undo.
     Dialogs.ShowLastAward(self.LastAward, guild, state.roster)
 
-    ns.Lists.SetAllowed(self.AwardButton, "epgp", award ~= nil)
+    ns.Lists.SetAllowed(self.AwardButton, "epgp", award ~= nil, nil, Current.SessionRole(guild, state.roster) ~= nil)
     if not state.roster then
         self.Status:SetText(L["Choose the roster."])
     elseif not state.link then

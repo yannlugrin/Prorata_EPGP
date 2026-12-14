@@ -70,6 +70,55 @@ function Current.Denied(key)
     return DENIED[key]
 end
 
+---The group's master looter, by GUID; nil outside master loot or a group.
+---@return string?
+function Current.MasterLooter()
+    if not IsInGroup() or not (C_PartyInfo and C_PartyInfo.GetLootMethod) or not Enum.LootMethod then return nil end
+    local method, partyID, raidID = C_PartyInfo.GetLootMethod()
+    if method ~= Enum.LootMethod.Masterlooter then return nil end
+    local unit
+    if IsInRaid() then
+        unit = raidID and ("raid" .. raidID)
+    elseif partyID == 0 then
+        unit = "player"
+    elseif partyID then
+        unit = "party" .. partyID
+    end
+    local guid = unit and UnitGUID(unit)
+    if guid and not issecretvalue(guid) then return guid end
+end
+
+---The open session of the roster that the player leads or is master looter of: there, they award loot and undo their
+---own entries whatever their guild rank.
+---@param guild Prorata.Guild
+---@param roster string?
+---@return string? id
+function Current.SessionRole(guild, roster)
+    if not roster then return nil end
+    return ns.Sessions.RoleOf(guild, Current.Player(), roster)
+end
+
+---Whether the player may award loot on the roster: their guild rank handles EP and GP, or they lead or are master
+---looter of an open session of it.
+---@param guild Prorata.Guild
+---@param roster string?
+---@return boolean
+function Current.CanAward(guild, roster)
+    return Current.Can("epgp") or Current.SessionRole(guild, roster) ~= nil
+end
+
+---Whether the player may undo an entry: their guild rank handles EP and GP, or it is theirs, in an open session they
+---lead or are master looter of.
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry?
+---@return boolean
+function Current.CanUndo(guild, entry)
+    if Current.Can("epgp") then return true end
+    if not entry or entry.author ~= Current.Player() or type(entry.session) ~= "string" then return false end
+    local session, me = guild.sessions[entry.session], Current.Player()
+    return session ~= nil and not session.ended and (session.leader == me or session.looter == me)
+end
+
 ---@return string
 function Current.Player()
     return UnitGUID("player")
@@ -339,14 +388,14 @@ function Current.AwardRoster(guild)
     return roster, opens[#opens]
 end
 
----The roster's open session: yours, else its latest.
+---The roster's open session: the one you lead or are master looter of, else its latest.
 ---@param guild Prorata.Guild
 ---@param roster string?
 ---@return string?
 function Current.SessionOf(guild, roster)
     if not roster then return nil end
-    local mine = ns.Sessions.OpenBy(guild, Current.Player())
-    if mine and guild.sessions[mine].roster == roster then return mine end
+    local mine = ns.Sessions.RoleOf(guild, Current.Player(), roster)
+    if mine then return mine end
     local opens = ns.Sessions.Open(guild, roster)
     return opens[#opens]
 end
@@ -400,44 +449,129 @@ function Current.Use(guild, ruleset, guid, slot, outcome)
     end
 end
 
----The group's leader takes over the open session its earlier leader, still in the group, led: the lead passed to them.
+-- Seconds before asking again to witness a take-over or a master looter change that found too few witnesses.
+local RETRY = 60
+---@type table<string, number> by session and change: when its witnesses were last asked for (GetTime)
+local triedAt = {}
+
+---Whether a change of that session wasn't asked for lately; then marks it asked.
+---@param id string
+---@param change string
+---@return boolean
+local function mayTry(id, change)
+    local key, now = id .. " " .. change, GetTime()
+    if now - (triedAt[key] or -RETRY) < RETRY then return false end
+    triedAt[key] = now
+    return true
+end
+
+---The open session this group plays and the player doesn't lead: its leader is in the group, or has left it and at
+---least half of the group, the player and another included, are its players.
 ---@param guild Prorata.Guild
 ---@param members Prorata.GroupMember[]
----@return boolean taken
-local function takeOver(guild, members)
-    local me = Current.Player()
-    if not IsInGroup() or ns.Sessions.OpenBy(guild, me) then return false end
-    local inGroup = {}
+---@return string? id
+---@return string? leader its leader when in the group
+local function groupSession(guild, members)
+    local me, inGroup = Current.Player(), {}
     for _, member in ipairs(members) do inGroup[member.guid] = true end
     for _, id in ipairs(ns.Sessions.Open(guild)) do
         local session = guild.sessions[id]
-        if session.leader ~= me and inGroup[session.leader] and ns.Sessions.TakeOver(guild, id, Current.Now(), me) then
-            ns.Print(ns.L["You lead the session on %s now."]:format(guild.rosters[session.roster].name))
-            return true
+        if session.leader ~= me then
+            if inGroup[session.leader] then return id, session.leader end
+            local players, n = ns.Sessions.Players(guild, id), 0
+            for guid in pairs(inGroup) do
+                if players[guid] then n = n + 1 end
+            end
+            if players[me] and n >= 2 and n * 2 >= #members then return id, nil end
         end
     end
-    return false
+end
+
+---The group's leader takes over the open session the group plays, with two witnesses: its earlier leader when still in
+---the group, and another member; else two others.
+---@param guild Prorata.Guild
+---@param members Prorata.GroupMember[]
+local function takeOver(guild, members)
+    local me = Current.Player()
+    if not IsInGroup() or ns.Sessions.OpenBy(guild, me) or ns.Witnessing.Busy() then return end
+    local id, leader = groupSession(guild, members)
+    if not id or not mayTry(id, "lead") then return end
+    local session = guild.sessions[id]
+    local claim = { session = id, roster = session.roster, change = "lead", leader = me, time = Current.Now() }
+    ns.Witnessing.Ask(claim, leader, function(witnesses)
+        if not witnesses then return end
+        if ns.Sessions.TakeOver(Current.Guild(), id, claim.time, me, witnesses) then
+            ns.Print(ns.L["You lead the session on %s now."]:format(guild.rosters[session.roster].name))
+            ns.Changed()
+        end
+    end)
+end
+
+---The group's new master looter becomes the master looter of the session the group plays, with two witnesses: its
+---leader, and another member; else two others.
+---@param guild Prorata.Guild
+---@param members Prorata.GroupMember[]
+local function takeLoot(guild, members)
+    local me = Current.Player()
+    if Current.MasterLooter() ~= me or ns.Witnessing.Busy() then return end
+    local id = ns.Sessions.OpenBy(guild, me) or groupSession(guild, members)
+    if not id then return end
+    local session = guild.sessions[id]
+    if session.looter == me or not mayTry(id, "looter") then return end
+    local claim = { session = id, roster = session.roster, change = "looter", looter = me, time = Current.Now() }
+    ns.Witnessing.Ask(claim, session.leader ~= me and session.leader or nil, function(witnesses)
+        if not witnesses then return end
+        if ns.Sessions.SetLooter(Current.Guild(), id, claim.time, me, witnesses) then
+            ns.Print(ns.L["You are the master looter of the session on %s now."]:format(guild.rosters[session.roster].name))
+            ns.Changed()
+        end
+    end)
+end
+
+---Starts a session on the roster with the group, once two group members witness it (Witnessing): `done` gets the
+---session's ID and the players skipped (Sessions.Start), or nil and the error ("witnesses" when too few signed). False
+---when it can't ask: another claim is being witnessed.
+---@param roster string
+---@param onceADay boolean
+---@param choices table<string, boolean>?
+---@param amounts Prorata.SessionAmounts?
+---@param done fun(id: string?, skipped: table|string, members: Prorata.GroupMember[]?)
+---@return boolean asked
+function Current.StartSession(roster, onceADay, choices, amounts, done)
+    local me, now = Current.Player(), Current.Now()
+    local claim = { session = ns.Ids.New(me, now), roster = roster, change = "start", leader = me,
+        looter = Current.MasterLooter(), time = now }
+    return ns.Witnessing.Ask(claim, nil, function(witnesses)
+        if not witnesses then
+            done(nil, "witnesses")
+            return
+        end
+        local guild, members = Current.Guild(), Current.GroupMembers()
+        Current.Record(guild, members)
+        local id, skipped = ns.Sessions.Start(guild, roster, members, claim.time, me, Current.DayStart(), onceADay,
+            choices, amounts, { session = claim.session, looter = claim.looter, witnesses = witnesses })
+        done(id, skipped, members)
+    end)
 end
 
 ---Writes the group's changes in the open session this player leads: a player who joins gets an entry, a player now
----online and in the zone gets the session EP. Only the group's leader writes; the lead passed to them, they take the
----session over. On a group change, and every few seconds.
+---online and in the zone gets the session EP. Only the group's leader writes, whatever their guild rank; the lead passed
+---to them, they take the session over, witnessed. The group's master looter becomes the session's, witnessed. On a
+---group change, and every few seconds.
 function Current.CheckSessions()
-    if not ns.data then return end
-    -- Without the permission, the session gives no more EP; the leader can still end it.
-    if not Current.IsLeader() or not Current.Can("epgp") then return end
+    if not ns.data or Current.GuildKey() == "none" then return end
     local guild, me = Current.Guild(), Current.Player()
     local members = Current.GroupMembers()
-    local changed = takeOver(guild, members)
+    takeLoot(guild, members)
+    if not Current.IsLeader() then return end
+    takeOver(guild, members)
     local id = ns.Sessions.OpenBy(guild, me)
-    if id then
-        Current.Record(guild, members)
-        local roster = guild.rosters[guild.sessions[id].roster]
-        local rewarded, written = ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())
-        for _, guid in ipairs(rewarded) do
-            ns.Print(ns.L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), roster.name))
-        end
-        changed = changed or written
+    if not id then return end
+    Current.Record(guild, members)
+    local roster = guild.rosters[guild.sessions[id].roster]
+    local rewarded, written = ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())
+    for _, guid in ipairs(rewarded) do
+        ns.Print(ns.L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), roster.name))
     end
-    if changed then ns.Changed() end
+    if written then ns.Changed() end
 end

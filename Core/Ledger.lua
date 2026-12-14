@@ -20,7 +20,7 @@ ns.Ledger = Ledger
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"
 ---@alias Prorata.RulesetChange "create"|"rename"|"delete"|"setting"|"reset"|"price"
----@alias Prorata.SessionChange "start"|"lead"|"end"
+---@alias Prorata.SessionChange "start"|"lead"|"looter"|"end"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
 ---@class Prorata.Entry
@@ -38,8 +38,11 @@ ns.Ledger = Ledger
 ---@field skip Prorata.SkipReason? a player's session entry of 0: why they got nothing
 ---@field percent number? a decay's percentage
 ---@field only "ep"|"gp"? a decay of EP only or GP only; of both without it
----@field session string? the session it was written in; a session's lead or end: the session, its start's ID; an amend
----or a revert: its target's, so that a session's entries are found without following targets
+---@field session string? the session it was written in; a session's start, lead, looter or end: the session's ID, chosen
+---at its start; an amend or a revert: its target's, so that a session's entries are found without following targets
+---@field looter string? a session's start: the GUID of its master looter, none outside master loot
+---@field witnesses Prorata.SessionWitness[]? a session's start, lead or looter: two other players' signatures on what
+---it claims (Sessions)
 ---@field sessionEP number? a session's start: the session EP it gives
 ---@field startBonusEP number? a session's start: the start bonus it gives
 ---@field onceADay boolean? a session's start: whether its EP goes to a player only once a day in the roster
@@ -340,17 +343,18 @@ function Ledger.ToCheck(guild, id)
     return entry ~= nil and Ledger.Shareable(entry) and not (guild.checked and guild.checked[id])
 end
 
----Whether an entry's signature checks with its key, and, for a key entry, the endorsements it carries (Registry).
+---Whether an entry's signature checks with its key, and, for a key entry, the endorsements it carries (Registry); for a
+---session's start or change, its witnesses' (Sessions).
 ---@param entry Prorata.Entry
 ---@param guildKey string?
 ---@return boolean
 local function signedWell(entry, guildKey)
-    return ns.Canonical.Verify(entry) and ns.Registry.Verify(entry, guildKey)
+    return ns.Canonical.Verify(entry) and ns.Registry.Verify(entry, guildKey) and ns.Sessions.Verify(entry, guildKey)
 end
 
 ---Checks the signature of an entry held, after the fact: every entry counts the moment it is received, and is checked
 ---in the background (Checking). A good signature marks it checked; a bad one rejects it (Ledger.Reject), and so does a
----key entry's endorsement that doesn't check. About 250 ms a signature in game, spread over frames inside a coroutine
+---key entry's endorsement or a session witness's signature that doesn't check. About 250 ms a signature in game, spread over frames inside a coroutine
 ---(Crypto.Slice).
 ---@param guild Prorata.Guild
 ---@param id string

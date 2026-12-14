@@ -15,6 +15,10 @@ for _, file in ipairs({
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
 
+-- Sessions need two witnesses (Sessions.Witnessed): the suite takes them as given, but for the block that tests them.
+local realWitnessed = ns.Sessions.Witnessed
+ns.Sessions.Witnessed = function() return true end
+
 local failures, checks = 0, 0
 local function check(ok, label)
     checks = checks + 1
@@ -248,15 +252,16 @@ do
     local guild, main = fresh({ sessionEP = 100, startBonusEP = 10, startingEP = 0 })
     local id = ns.Sessions.Start(guild, main, here(P1, P2), T0, OFFICER, 0, true)
     assert(id)
-    local keys, parts = {}, {}
+    local keys, parts, startEntry = {}, {}, nil
     for _, entry in pairs(guild.entries) do
         if entry.unique then keys[entry.unique] = (keys[entry.unique] or 0) + 1 end
         if entry.session == id and entry.players then parts[entry.players[1]] = entry end
+        if entry.kind == "session" and entry.change == "start" then startEntry = entry end
     end
     check(keys["session:" .. id] == 2 and parts[P1].amount == 100 and parts[P1].bonus == 10 and #parts[P1].players == 1,
         "one entry per player, with the session EP, the start bonus and the session's key")
-    check(guild.entries[id].kind == "session" and guild.entries[id].change == "start" and guild.entries[id].sessionEP == 100,
-        "a session's ID is its start entry's, which keeps its amounts")
+    check(startEntry and startEntry.session == id and startEntry.sessionEP == 100,
+        "a session's ID is chosen at its start, whose entry names it and keeps its amounts")
     ns.Ledger.SessionEP(guild, main, id, P1, 100, 10, nil, T0 + 1, OTHER)
     check(ns.Sessions.Players(guild, id)[P1].earned == 110 and near(ns.Standings.Balances(guild, main)[P1].ep, 110),
         "a player's part written twice counts once")
@@ -671,7 +676,11 @@ do
     check(guild.sessions.stale == nil and guild.sessions[id].ended == T0 + 6 and guild.sessions[id].leader == P1
         and guild.sessions[second].leader == OFFICER, "the sessions are rebuilt from the ledger alone")
     check(count(ns.Sessions.Players(guild, id)) == 3, "with their players")
-    check(select(2, ns.Ledger.Revert(guild, id, T0 + 7, OFFICER)) == "change", "a session's start can't be undone")
+    local startId
+    for entryId, entry in pairs(guild.entries) do
+        if entry.kind == "session" and entry.change == "start" and entry.session == id then startId = entryId end
+    end
+    check(select(2, ns.Ledger.Revert(guild, startId, T0 + 7, OFFICER)) == "change", "a session's start can't be undone")
 end
 
 -- Amends -----------------------------------------------------------------------------------------
@@ -1053,6 +1062,99 @@ do
     check(removed and removed.author == P2 and removed.removed.kind == "ep", "a removed entry is listed, with its author")
     check(lines[1].time >= lines[#lines].time and lines[1].id == forgedEP, "newest first")
     ns.data = nil
+end
+
+-- Witnessed sessions -----------------------------------------------------------------------------
+
+do
+    ns.Sessions.Witnessed = realWitnessed
+    local Sessions, Registry = ns.Sessions, ns.Registry
+    local function keyOf(byte)
+        local seed = byte:rep(32)
+        return { seed = ns.Crypto.ToHex(seed), public = ns.Crypto.ToHex(ns.Crypto.Ed25519.PublicKey(seed)) }
+    end
+    -- Three accounts: the leader's (P1), and two others' (P2, P3). P4 plays on P2's account, P5 on the leader's.
+    local leaderKey, aKey, bKey = keyOf(""), keyOf(""), keyOf("")
+    local function as(key) ns.data = { key = key } end
+    local function witness(key, claim, by)
+        as(key)
+        return Sessions.Witness("club:1", claim, by)
+    end
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 0 })
+    local function register(key, guid, time)
+        as(key)
+        Registry.Write(guild, "club:1", nil, 5, time, guid)
+    end
+    local function sessionEntries()
+        local n = 0
+        for _, entry in pairs(guild.entries) do
+            if entry.kind == "session" then n = n + 1 end
+        end
+        return n
+    end
+    register(leaderKey, P1, T0 + 1)
+    register(aKey, P2, T0 + 2)
+    local claim = { session = ns.Ids.New(P1, T0 + 10), roster = main, change = "start", leader = P1, looter = P2,
+        time = T0 + 10 }
+    local wA, wB = witness(aKey, claim, P2), witness(bKey, claim, P3)
+    local function start(witnesses)
+        as(leaderKey)
+        return Sessions.Start(guild, main, here(P1, P2, P3), claim.time, P1, T0, true, nil, nil,
+            { session = claim.session, looter = claim.looter, witnesses = witnesses })
+    end
+
+    check(select(2, start({ wA })) == "witnesses" and sessionEntries() == 0,
+        "one witness isn't enough, and the start isn't written")
+    check(select(2, start({ wA, wB })) == "witnesses", "nor a witness whose key isn't in the ledger")
+    register(bKey, P3, T0 + 3)
+    check(select(2, start({ wA, witness(leaderKey, claim, P1) })) == "witnesses", "nor the leader as a witness")
+    register(aKey, P4, T0 + 4)
+    check(select(2, start({ wA, witness(aKey, claim, P4) })) == "witnesses", "nor two characters of one account")
+    register(leaderKey, P5, T0 + 5)
+    check(select(2, start({ wA, witness(leaderKey, claim, P5) })) == "witnesses",
+        "nor a character of the leader's account")
+    check(sessionEntries() == 0, "none of them written")
+
+    local id = start({ wA, wB })
+    local session = id and guild.sessions[id]
+    check(id == claim.session and session and session.leader == P1 and session.looter == P2,
+        "two group members on two other accounts witness the start: its ID, its leader and its master looter")
+    check(Sessions.RoleOf(guild, P1, main) == id and Sessions.RoleOf(guild, P2, main) == id
+        and Sessions.RoleOf(guild, P3, main) == nil, "the leader and the master looter have a role in it")
+    local startEntry
+    for _, entry in pairs(guild.entries) do
+        if entry.kind == "session" and entry.change == "start" then startEntry = entry end
+    end
+    check(startEntry and Sessions.Verify(startEntry, "club:1") and not Sessions.Verify(startEntry, "club:2"),
+        "its witnesses' signatures check, for its own guild only")
+    local forged = {}
+    for key, value in pairs(startEntry) do forged[key] = value end
+    forged.looter = P3
+    check(not Sessions.Verify(forged, "club:1"), "another master looter than the one witnessed doesn't check")
+
+    -- The lead passed to P3: witnessed by the previous leader and another member.
+    local lead = { session = id, roster = main, change = "lead", leader = P3, time = T0 + 20 }
+    local byLeader, byA = witness(leaderKey, lead, P1), witness(aKey, lead, P2)
+    as(bKey)
+    check(select(2, Sessions.TakeOver(guild, id, lead.time, P3, { byLeader })) == "witnesses"
+        and guild.sessions[id].leader == P1, "a lead change needs two witnesses too")
+    check(Sessions.TakeOver(guild, id, lead.time, P3, { byLeader, byA }) and guild.sessions[id].leader == P3,
+        "witnessed, the new leader takes the session over")
+
+    -- The master looter changed to P1: witnessed by the leader and another member.
+    local looter = { session = id, roster = main, change = "looter", looter = P1, time = T0 + 30 }
+    local byNewLeader, byA2, byP4 = witness(bKey, looter, P3), witness(aKey, looter, P2), witness(aKey, looter, P4)
+    as(leaderKey)
+    check(select(2, Sessions.SetLooter(guild, id, looter.time, P1, { byA2, byP4 })) == "witnesses",
+        "a master looter change needs two accounts")
+    check(Sessions.SetLooter(guild, id, looter.time, P1, { byNewLeader, byA2 }) and guild.sessions[id].looter == P1,
+        "witnessed, the new master looter is the session's")
+    check(Sessions.RoleOf(guild, P2, main) == nil, "the previous master looter has no role left")
+
+    ns.State.Rebuild(guild)
+    check(guild.sessions[id].leader == P3 and guild.sessions[id].looter == P1, "the same session rebuilt from the ledger")
+    ns.data = nil
+    ns.Sessions.Witnessed = function() return true end
 end
 
 -- Sync ------------------------------------------------------------------------------------------

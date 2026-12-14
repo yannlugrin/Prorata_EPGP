@@ -195,7 +195,8 @@ local choices = {}
 local onceADay = true
 ---@type { sessionEP: number?, startBonusEP: number? } the amounts the leader typed; the roster's settings when nil
 local amounts = {}
----@type boolean the player may start a session: the group's leader, whose guild rank handles EP and GP
+---@type boolean the player may start a session: the group's leader, whatever their guild rank, with two members to
+---witness it
 local canStart = false
 
 function resetChoices()
@@ -412,7 +413,7 @@ local function initAttendeeRow(row, entry)
         -- What a click gives: the session EP; the start bonus is given at the start only.
         local sessionEP = Sessions.Amounts(guild, shownSession)
         setAmount(row.Amount, sessionEP, false,
-            canManage and Current.Can("epgp") and L["Click: give the EP to this player."] or nil)
+            canManage and L["Click: give the EP to this player."] or nil)
     end
 end
 
@@ -437,21 +438,28 @@ panel.StartButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local roster = nextRoster(guild)
     if not roster or not Current.IsLeader() then return end
-    local members = Current.GroupMembers()
-    Current.Record(guild, members)
     local sessionEP, startBonusEP = startAmounts(guild, roster)
-    local id, skipped = Sessions.Start(guild, roster, members, Current.Now(), Current.Player(), Current.DayStart(),
-        onceADay, choices, { sessionEP = sessionEP, startBonusEP = startBonusEP })
-    if not id or type(skipped) ~= "table" then return end
-    local rewarded = 0
-    for _, member in ipairs(members) do
-        if not skipped[member.guid] then rewarded = rewarded + 1 end
-    end
-    ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
-        guild.rosters[roster].name, rewarded, whole(sessionEP), whole(startBonusEP)))
-    -- The Standings tab shows the raid's roster; the player can still choose another one there.
-    Current.SetRoster(roster)
-    resetChoices()
+    -- Written once two group members witness it.
+    Current.StartSession(roster, onceADay, choices, { sessionEP = sessionEP, startBonusEP = startBonusEP },
+        function(id, skipped, members)
+            if not id or type(skipped) ~= "table" then
+                if skipped == "witnesses" then
+                    ns.Print(L["The session didn't start: two other group members with Prorata, on other accounts, must witness it."])
+                end
+                ns.Changed()
+                return
+            end
+            local rewarded = 0
+            for _, member in ipairs(members or {}) do
+                if not skipped[member.guid] then rewarded = rewarded + 1 end
+            end
+            ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
+                guild.rosters[roster].name, rewarded, whole(sessionEP), whole(startBonusEP)))
+            -- The Standings tab shows the raid's roster; the player can still choose another one there.
+            Current.SetRoster(roster)
+            resetChoices()
+            ns.Changed()
+        end)
     ns.Changed()
 end)
 
@@ -488,7 +496,7 @@ panel.Empty.NewButton:SetScript("OnClick", function() Main.NewRoster() end)
 ---@param guild Prorata.Guild
 ---@param roster string
 local function showStart(guild, roster)
-    canStart = Current.IsLeader() and Current.Can("epgp")
+    canStart = Current.IsLeader()
     local members = Current.GroupMembers()
     local skipped = Sessions.Preview(guild, roster, members, Current.DayStart(), onceADay)
     local entries, ticked = {}, 0
@@ -512,9 +520,20 @@ local function showStart(guild, roster)
         -- The leader's settings, as text: what the roster gives unless the leader changes it.
         panel.Info:SetText(L["Session EP %s, start bonus %s"]:format(whole(sessionEP), whole(startBonusEP)))
     end
-    panel.Summary:SetText(canStart and L["%d of %d players get the EP."]:format(ticked, #members)
-        or (Current.IsLeader() and Current.Denied("epgp") or L["Only the group's leader starts a session."]))
-    panel.StartButton:SetShown(canStart)
+    local waiting = ns.Witnessing.Claim()
+    local witnessing = waiting ~= nil and waiting.change == "start"
+    local witnessed = ns.Witnessing.Available()
+    if not canStart then
+        panel.Summary:SetText(L["Only the group's leader starts a session."])
+    elseif witnessing then
+        panel.Summary:SetText(L["Waiting for two group members to witness the start."])
+    elseif not witnessed then
+        panel.Summary:SetText(L["Two other group members with Prorata, on other accounts, must be here to witness the start."])
+    else
+        panel.Summary:SetText(L["%d of %d players get the EP."]:format(ticked, #members))
+    end
+    panel.StartButton:SetShown(canStart and (witnessed or witnessing))
+    panel.StartButton:SetEnabled(not ns.Witnessing.Busy())
 end
 
 ---@param guild Prorata.Guild
@@ -554,6 +573,9 @@ local function showSession(guild, id)
     if session.leader ~= session.startedBy then
         info = L["%s, led by %s"]:format(info, ns.Characters.Name(guild, session.leader))
     end
+    if session.looter then
+        info = L["%s, master looter %s"]:format(info, ns.Characters.Name(guild, session.looter))
+    end
     panel.Info:SetText(info)
     panel.Summary:SetText(L["%d players, %d got the session EP."]:format(#entries, rewarded))
     panel.EndButton:SetShown(canManage)
@@ -565,8 +587,8 @@ function panel:Refresh()
     local guild = Current.Guild()
     local session = Sessions.OpenBy(guild, Current.Player())
     local roster = session and guild.sessions[session].roster or nextRoster(guild)
-    -- A leader whose guild rank doesn't handle EP and GP sees the start as the others do.
-    local leader = Current.IsLeader() and Current.Can("epgp")
+    -- The group's leader, whatever their guild rank.
+    local leader = Current.IsLeader()
     if roster ~= choicesRoster then
         resetChoices()
         choicesRoster = roster

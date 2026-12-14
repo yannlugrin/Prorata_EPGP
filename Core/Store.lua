@@ -102,8 +102,8 @@ end
 -- The data format. Another one is reset: the guilds' data and the rosters chosen go, the account's key stays. 2: the
 -- rosters, rulesets and permissions made from the ledger. 3: entries named by their hash, with their parents. 4: entries
 -- carrying their author's key, signed. 5: endorsements vouching for the endorsed character's guild rank. 6: no ranks in
--- the ledger: endorsements vouch for the key alone.
-Store.DATA_VERSION = 6
+-- the ledger: endorsements vouch for the key alone. 7: sessions witnessed, named by an ID chosen at their start.
+Store.DATA_VERSION = 7
 
 ---The guild's key in the saved data ("club:<ID>"); nil for a guild table that isn't saved.
 ---@param guild Prorata.Guild
