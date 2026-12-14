@@ -146,7 +146,20 @@ local function showTooltip(row)
     if details ~= "" then GameTooltip:AddLine(details, GRAY_FONT_COLOR:GetRGB()) end
     GameTooltip:AddDoubleLine(L["EP"], twoDecimals(s.ep), nil, nil, nil, 1, 1, 1)
     GameTooltip:AddDoubleLine(L["GP"], twoDecimals(s.gp), nil, nil, nil, 1, 1, 1)
-    GameTooltip:AddDoubleLine(L["Priority"], ("%.4f"):format(s.priority), nil, nil, nil, 1, 1, 1)
+    GameTooltip:AddDoubleLine(L["Priority"], ("%.2f"):format(s.priority), nil, nil, nil, 1, 1, 1)
+    -- The keys registered for the player, and who endorsed them.
+    local guild = Current.Guild()
+    local keys = guild.keys and guild.keys[s.guid]
+    if keys and next(keys) then
+        for key, record in pairs(keys) do
+            local state, endorsers = ns.Commands.KeyState(guild, record)
+            GameTooltip:AddLine(L["Key %s: %s"]:format(key:sub(1, 8), state), NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g,
+                NORMAL_FONT_COLOR.b, true)
+            if endorsers then GameTooltip:AddLine(L["Endorsed by %s."]:format(endorsers), 1, 1, 1, true) end
+        end
+    else
+        GameTooltip:AddLine(L["No key registered yet."], GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b, true)
+    end
     GameTooltip:Show()
 end
 

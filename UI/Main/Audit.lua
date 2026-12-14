@@ -86,20 +86,6 @@ local function short(key)
     return type(key) == "string" and key:sub(1, 8) or "?"
 end
 
----The names of the players who endorsed a key so far, its last key entry's endorsers.
----@param guild Prorata.Guild
----@param record Prorata.KeyRecord?
----@return string?
-local function endorsers(guild, record)
-    local last = record and guild.entries[record.entries[#record.entries]]
-    local names = {}
-    for _, e in ipairs(last and last.endorsements or {}) do
-        if e.officer then names[#names + 1] = L["%s (officer)"]:format(ns.Characters.Name(guild, e.officer.by)) end
-        names[#names + 1] = ns.Characters.Name(guild, e.by)
-    end
-    return names[1] and table.concat(names, ", ") or nil
-end
-
 ---The line's issue, in short.
 ---@param line Prorata.AuditLine
 ---@return string
@@ -153,7 +139,7 @@ local function showTooltip(row)
         if not line.record then
             add(L["No key entry yet: its entries are not confirmed yet."])
         else
-            local by = endorsers(guild, line.record)
+            local by = select(2, ns.Commands.KeyState(guild, line.record))
             if by then add(L["Endorsed so far by %s."]:format(by)) end
             add(L["Waiting for an officer's endorsement and a witness's who isn't an officer."])
         end

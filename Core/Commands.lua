@@ -728,6 +728,45 @@ end
 
 -- Keys -------------------------------------------------------------------------------------------
 
+---A character's name: as the guild's data last saw it, else from the guild list (an endorser who wrote nothing), else
+---its GUID.
+---@param guild Prorata.Guild
+---@param guid string
+---@return string
+function Commands.CharacterName(guild, guid)
+    if guild.characters[guid] then return ns.Characters.Name(guild, guid) end
+    for _, member in ipairs(ns.Current.GuildMembers()) do
+        if member.guid == guid then return member.name end
+    end
+    return guid
+end
+
+---The names of endorsements' players, a witnessed officer marked: "Okrag Sorn (officer), Bank Storn"; nil for none.
+---@param guild Prorata.Guild
+---@param endorsements Prorata.Endorsement[]?
+---@return string?
+function Commands.Endorsers(guild, endorsements)
+    local list = {}
+    for _, e in ipairs(endorsements or {}) do
+        if e.officer then list[#list + 1] = L["%s (officer)"]:format(Commands.CharacterName(guild, e.officer.by)) end
+        list[#list + 1] = Commands.CharacterName(guild, e.by)
+    end
+    return list[1] and table.concat(list, ", ") or nil
+end
+
+---A registered key's state, in words, and who endorsed it: its full key entry's endorsers, else its last one's.
+---@param guild Prorata.Guild
+---@param record Prorata.KeyRecord
+---@return string state
+---@return string? endorsers
+function Commands.KeyState(guild, record)
+    local state = record.full and L["endorsed by an officer and a witness"]
+        or record.root and L["the guild's first key"]
+        or L["waiting for an officer's and a witness's endorsement"]
+    local last = guild.entries[record.full or record.entries[#record.entries]]
+    return state, Commands.Endorsers(guild, last and last.endorsements)
+end
+
 ---Prints the keys registered in the guild played, with their state and who endorsed them, then this character's own
 ---when it isn't registered yet.
 local function keys()
@@ -737,24 +776,12 @@ local function keys()
         return
     end
     local guild = ns.Current.Guild()
-    -- An endorser who wrote nothing may be known from the guild list only.
-    local listed = {}
-    for _, member in ipairs(ns.Current.GuildMembers()) do listed[member.guid] = member.name end
-    local function name(guid) return guild.characters[guid] and ns.Characters.Name(guild, guid) or listed[guid] or guid end
     local lines = {}
     for guid, list in pairs(guild.keys or {}) do
         for key, record in pairs(list) do
-            local state = record.full and L["endorsed by an officer and a witness"]
-                or record.root and L["the guild's first key"]
-                or L["waiting for an officer's and a witness's endorsement"]
-            local last = guild.entries[record.full or record.entries[#record.entries]]
-            local endorsers = {}
-            for _, e in ipairs(last and last.endorsements or {}) do
-                if e.officer then endorsers[#endorsers + 1] = L["%s (officer)"]:format(name(e.officer.by)) end
-                endorsers[#endorsers + 1] = name(e.by)
-            end
-            local text = L["%s, key %s: %s"]:format(name(guid), key:sub(1, 8), state)
-            if endorsers[1] then text = text .. " " .. L["(endorsed by %s)"]:format(table.concat(endorsers, ", ")) end
+            local state, endorsers = Commands.KeyState(guild, record)
+            local text = L["%s, key %s: %s"]:format(Commands.CharacterName(guild, guid), key:sub(1, 8), state)
+            if endorsers then text = text .. " " .. L["(endorsed by %s)"]:format(endorsers) end
             lines[#lines + 1] = text
         end
     end
@@ -766,14 +793,8 @@ local function keys()
     if public and not ns.Registry.Record(guild, ns.Current.Player(), public) then
         ns.Print(L["Your key %s isn't registered in this guild yet."]:format(public:sub(1, 8)))
     end
-    local endorsers = {}
-    for _, e in ipairs(ns.Endorsing.Held()) do
-        if e.officer then endorsers[#endorsers + 1] = L["%s (officer)"]:format(name(e.officer.by)) end
-        endorsers[#endorsers + 1] = name(e.by)
-    end
-    if endorsers[1] then
-        ns.Print(L["Endorsements of your key waiting for its key entry: %s."]:format(table.concat(endorsers, ", ")))
-    end
+    local held = Commands.Endorsers(guild, ns.Endorsing.Held())
+    if held then ns.Print(L["Endorsements of your key waiting for its key entry: %s."]:format(held)) end
     local given = ns.Endorsing.Given()
     if given[1] then ns.Print(L["Endorsements you gave this session: %s."]:format(table.concat(given, ", "))) end
 end
