@@ -596,9 +596,13 @@ function panel:Refresh()
     -- What this account wrote and hasn't signed yet: signed in the background, outside combat.
     local toSign = ns.Signing.Pending(guild)
     local counts = toSign > 0 and L["%d entries, %d to sign"]:format(#lines, toSign) or L["%d entries"]:format(#lines)
+    local parts = { counts }
+    -- Received by sync, waiting for their signature check: checked in the background, outside combat.
+    local toCheck = ns.Checking.Pending(guild)
+    if toCheck > 0 then parts[#parts + 1] = L["%d to check"]:format(toCheck) end
     -- Catching up with the guild: entries coming in, or parents still missing.
-    local sync = ns.Live.SyncStatus(guild)
-    self.Counts:SetText(sync and (counts .. " · " .. sync) or counts)
+    parts[#parts + 1] = ns.Live.SyncStatus(guild)
+    self.Counts:SetText(table.concat(parts, " · "))
     self.ShowUndone:SetChecked(showUndone)
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()

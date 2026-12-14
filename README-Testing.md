@@ -23,11 +23,16 @@ Both characters in the guild, both with this build; the second one is enough as 
 
 ## Sync (two clients)
 
-- One client logged out; the other writes entries (a roster, a session with its players, an undo). The first logs in: within about 10 s its History shows them all, the footer says "Syncing" meanwhile and then "N entries", the same N as the other's. Logged out: both `SavedVariables\Prorata.lua` hold the same entry IDs.
+- One client logged out; the other writes entries (a roster, a session with its players, an undo). The first logs in: within about 10 s its History shows them all and its standings match, while the footer says "Syncing", then "M to check" counting down (about half a second an entry, after its own entries to sign); at the end "N entries", the same N as the other's. Logged out: both `SavedVariables\Prorata.lua` hold the same entry IDs, and each entry's ID under `checked`.
+- Log out while entries are still to check: at the next login the footer counts them again, and they are checked.
+- In combat, the count to check stops; it goes on after.
+- Write an entry in combat on one client and log out before combat ends: the other client never receives it unsigned; it arrives after the author's next login, signed.
 - Both write while apart (each logged in alone in turn), then both log in: each gets the other's entries; the next entry written joins both branches.
 - A client that holds entries with gaps (from before this build) fills them at its next login.
 - A new character in the guild, on an empty ledger: it gets the whole ledger, rosters and sessions included.
 - In a boss fight, the logging-in client's sync waits until the fight ends.
+- Joining a guild: a character not in the guild, with no data for it (its guild's data removed from `SavedVariables` while logged out), is invited while logged in. On Forever the guild's add-on channel doesn't work for a new member until they relog: chat says "You joined <guild>: log out and back in so that Prorata syncs with your guild.", the same line shows at the top of the Prorata window on every tab until the relog (or until it leaves the guild), and nothing comes through the guild. A `/reload` after joining hides the message: the character then counts as in the guild at login. Grouped with a guild member, it syncs through the group within about 15 s: invite it, or join it, and its History fills. After a relog, it syncs through the guild and no message shows. `/prorata sync` on both clients tells where a sync stops: no guild shown, heads not sent, the guild message refused by the game, no message received, or the newcomer's messages ignored by the other. If the game doesn't show the guild to the new member (the guild panel empty, a known Forever bug), nothing goes through the guild until it does; the sync starts as soon as it does, or at the next login.
+- A live entry counts at once on the other client, and shows in "to check" for about half a second.
 
 ## Versions
 

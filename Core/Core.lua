@@ -16,6 +16,7 @@ local addonName, ns = ...
 ---@field Canonical Prorata.Canonical
 ---@field Keys Prorata.Keys
 ---@field Signing Prorata.Signing
+---@field Checking Prorata.Checking
 ---@field Versions Prorata.Versions
 ---@field Live Prorata.Live
 ---@field Sync Prorata.Sync
@@ -86,6 +87,8 @@ frame:RegisterEvent("GROUP_ROSTER_UPDATE")
 -- A new guild rank, or the guild's ranks changed: the permissions follow.
 frame:RegisterEvent("PLAYER_GUILD_UPDATE")
 frame:RegisterEvent("GUILD_RANKS_UPDATE")
+-- The guild list loaded or changed: after joining a guild, the game may know it only then.
+frame:RegisterEvent("GUILD_ROSTER_UPDATE")
 
 frame:SetScript("OnEvent", function(_, event, ...)
     local arg1 = ...
@@ -95,6 +98,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Keys.Ensure()
         -- What was written and not signed before the last logout.
         ns.Signing.Start()
+        -- What came by sync and wasn't checked before the last logout.
+        ns.Checking.Start()
         ns.Live.Start()
         ns.Launcher.Register()
         -- Players coming online or into the zone don't always change the group: look every few seconds.
@@ -102,6 +107,13 @@ frame:SetScript("OnEvent", function(_, event, ...)
     elseif event == "GROUP_ROSTER_UPDATE" then
         ns.Current.CheckSessions()
         ns.Live.GroupChanged()
+    elseif event == "GUILD_ROSTER_UPDATE" then
+        -- Often: no refresh, and nothing to do once the guild is greeted.
+        ns.Live.GuildChanged()
+    elseif event == "PLAYER_GUILD_UPDATE" then
+        -- Joined a guild, or the game knows it at last: sync with it.
+        ns.Live.GuildChanged()
+        if ns.data then ns.Changed() end
     elseif ns.data then
         ns.Changed()
     end

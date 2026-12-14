@@ -5,6 +5,7 @@ local addonName, ns = ...
 ---@class Prorata.Main
 ---@field Window Frame
 ---@field NewRoster fun() defined by the Rosters tab
+---@field SetNotice fun(text: string?) a line under the title bar, above every tab; nil removes it
 ---@field WIDTH number
 local Main = {}
 ns.Main = Main
@@ -12,6 +13,9 @@ ns.Main = Main
 local WIDTH, HEIGHT = 860, 600
 Main.WIDTH = WIDTH
 local TAB_SPACING = 3
+-- The notice's line: the tabs' content moves down by its height while it shows.
+local NOTICE_HEIGHT = 22
+local NOTICE_TOP, NOTICE_LEFT = -28, 64
 
 -- Window -----------------------------------------------------------------------------------------
 
@@ -47,6 +51,32 @@ end
 ---@type { tab: Button, panel: Frame }[] in tab order
 local tabs = {}
 
+-- Notice -----------------------------------------------------------------------------------------
+
+-- Something the player must do, seen whatever the tab: chat lines scroll away.
+local notice = window:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+notice:SetPoint("TOPLEFT", NOTICE_LEFT, NOTICE_TOP)
+notice:SetPoint("TOPRIGHT", -12, NOTICE_TOP)
+notice:SetJustifyH("LEFT")
+notice:SetWordWrap(false)
+notice:Hide()
+
+---Places a tab's content under the notice when it shows, else at the window's top.
+---@param panel Frame
+local function place(panel)
+    panel:ClearAllPoints()
+    panel:SetPoint("TOPLEFT", 0, notice:IsShown() and -NOTICE_HEIGHT or 0)
+    panel:SetPoint("BOTTOMRIGHT")
+end
+
+---Shows a line under the title bar, above every tab, with the game's alert icon; nil removes it.
+---@param text string?
+function Main.SetNotice(text)
+    notice:SetText(text and ("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16:16|t " .. text) or "")
+    notice:SetShown(text ~= nil)
+    for _, entry in ipairs(tabs) do place(entry.panel) end
+end
+
 ---Shows the panel of a tab and hides the others.
 ---@param panel Frame
 function Main.SelectTab(panel)
@@ -71,6 +101,7 @@ function Main.AddTab(label, panel)
     PanelTemplates_TabResize(tab, 0)
     tab:SetScript("OnClick", function() Main.SelectTab(panel) end)
     tabs[#tabs + 1] = { tab = tab, panel = panel }
+    place(panel)
     PanelTemplates_SetNumTabs(window, #tabs)
     Main.SelectTab(tabs[1].panel)
     ns.Skin.Apply(function(S) S.Tab(tab) end)

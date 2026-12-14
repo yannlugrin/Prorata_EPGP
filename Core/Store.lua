@@ -27,6 +27,9 @@ ns.Store = Store
 ---@field deletedRulesets table<string, { at: number, by: string }> by ruleset ID: when and by whom; made from the ledger
 ---@field permissions table<Prorata.Permission, Prorata.PermissionSetting> the lowest rank allowed for each permission
 ---changed from Permissions.DEFAULT_RANK; made from the ledger
+---@field checked table<string, true>? by entry ID: the entries whose signature checked (Ledger.Confirm), and this account's
+---own once signed
+---@field rejected table<string, true>? by entry ID: entries removed for a bad signature, refused from then on (Ledger.Reject)
 
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings

@@ -33,21 +33,25 @@ local function positions(id, size, hashes)
     return list
 end
 
----A Bloom filter of the guild's entry IDs.
+---A Bloom filter of the IDs of the guild's entries, and of those it rejected (Ledger.Reject): neither is to send.
 ---@param guild Prorata.Guild
 ---@return Prorata.BloomFilter
 function Sync.Filter(guild)
-    local count = 0
+    local rejected, count = guild.rejected or {}, 0
     for _ in pairs(guild.entries) do count = count + 1 end
+    for _ in pairs(rejected) do count = count + 1 end
     local size = math.max(MIN_BYTES, math.ceil(count * BITS_PER_ENTRY / 8))
     local bytes = {}
     for i = 1, size do bytes[i] = 0 end
-    for id in pairs(guild.entries) do
+    local function add(id)
         for _, position in ipairs(positions(id, size * 8, HASHES)) do
             local index, mask = math.floor(position / 8) + 1, 2 ^ (position % 8)
             if math.floor(bytes[index] / mask) % 2 == 0 then bytes[index] = bytes[index] + mask end
         end
     end
+    for id in pairs(guild.entries) do add(id) end
+    -- The rejected ones too: not to send again.
+    for id in pairs(rejected) do add(id) end
     return { bytes = bytes, hashes = HASHES }
 end
 

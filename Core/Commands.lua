@@ -750,6 +750,7 @@ local function help()
         "/prorata standings [all] — " .. L["the standings; all shows the players who aren't members too"],
         "/prorata log — " .. L["the last ten entries"],
         "/prorata settings — " .. L["open the settings"],
+        "/prorata sync — " .. L["what sync knows: the guild, the heads sent, the messages received"],
     }) do
         -- The chat reads "|" as the start of an escape sequence ("|r" ends a colour): "||" shows one.
         ns.Print((line:gsub("|", "||")))
@@ -776,6 +777,7 @@ local commands = {
     standings = standings,
     log = log,
     settings = function() ns.SettingsPanel.Open() end,
+    sync = function() ns.Live.Report() end,
 }
 
 ---Runs a /prorata command line.

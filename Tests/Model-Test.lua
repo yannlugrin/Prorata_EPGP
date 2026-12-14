@@ -808,6 +808,47 @@ do
     entry.pubkey = pubkey
     check(ns.Rosters.SetSetting(guild, main, "minEP", 5, T0 + 2, OFFICER) and guild.rosters[main].settings.minEP == 5,
         "a setting's entry keeps its own key beside the account's")
+
+    -- Every entry received counts at once; its signature is checked afterwards.
+    local order = ns.Ledger.Order(guild)
+    check(not ns.Ledger.Shareable(guild.entries[order[1]]), "an entry not signed yet isn't shared")
+    for _, entryId in ipairs(order) do
+        ns.Keys.SignEntry(guild.entries[entryId])
+        ns.Ledger.MarkChecked(guild, entryId)
+    end
+    check(ns.Ledger.Shareable(guild.entries[order[1]]) and not ns.Ledger.ToCheck(guild, order[1]),
+        "signed here: shared, nothing to check")
+    local other = ns.Store.NewGuild()
+    for _, entryId in ipairs(order) do ns.Ledger.Receive(other, guild.entries[entryId], entryId) end
+    check(other.rosters[main] and other.rosters[main].settings.minEP == 5, "received, the entries count at once")
+    check(ns.Ledger.ToCheck(other, order[1]) and ns.Ledger.ToCheck(other, order[#order]), "their signatures still to check")
+    -- Checked newest first: the order doesn't matter.
+    for i = #order, 1, -1 do check(ns.Ledger.Confirm(other, order[i]) == true, "a good signature: checked " .. i) end
+    check(not ns.Ledger.ToCheck(other, order[1]) and ns.Ledger.Confirm(other, order[1]) == nil, "nothing left to check")
+
+    -- A bad signature: removed, refused from then on, the same everywhere.
+    local forged = ns.Ledger.AwardEP(guild, main, { P1 }, 500, "correction", T0 + 3, OFFICER)
+    local copy = {}
+    for k, v in pairs(guild.entries[forged]) do copy[k] = v end
+    copy.sig = ("0"):rep(128)
+    local last = ns.Ledger.AwardEP(guild, main, { P1 }, 1, "correction", T0 + 4, OFFICER)
+    ns.Ledger.Receive(other, copy, forged)
+    ns.Ledger.Receive(other, guild.entries[last], last)
+    check(near(ns.Standings.Balances(other, main)[P1].ep, ns.Standings.Balances(guild, main)[P1].ep), "it counts until checked")
+    check(ns.Ledger.Confirm(other, forged) == false and not other.entries[forged] and other.rejected[forged],
+        "a bad signature is rejected")
+    ns.Ledger.Settle(other)
+    check(near(ns.Standings.Balances(other, main)[P1].ep, ns.Standings.Balances(guild, main)[P1].ep - 500),
+        "and no longer counts")
+    check(other.entries[last] ~= nil, "the entries naming it stay")
+    check(ns.Ledger.Missing(other)[1] == nil, "a rejected entry isn't asked for")
+    check(ns.Ledger.Receive(other, guild.entries[forged], forged) and not other.entries[forged], "nor taken again")
+    check(ns.Sync.MayHold(ns.Sync.Filter(other), forged), "and the filter keeps it from being sent again")
+
+    -- The account's own entries, still to sign: neither shared nor checked.
+    local mine = ns.Ledger.AwardEP(guild, main, { P1 }, 2, "correction", T0 + 5, OFFICER)
+    check(not ns.Ledger.Shareable(guild.entries[mine]) and not ns.Ledger.ToCheck(guild, mine)
+        and ns.Ledger.Confirm(guild, mine) == nil and guild.entries[mine], "an entry not signed yet is neither sent nor rejected")
     ns.data = nil
 end
 

@@ -240,9 +240,9 @@ end
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param entry Prorata.Entry
----@return boolean new false when it was held already
+---@return boolean new false when it was held already, or rejected (Ledger.Reject)
 function Ledger.Insert(guild, id, entry)
-    if guild.entries[id] then return false end
+    if guild.entries[id] or (guild.rejected and guild.rejected[id]) then return false end
     if not unsettled[guild] then
         local made = current(guild)
         local parents = type(entry.parents) == "table" and entry.parents or {}
@@ -288,15 +288,74 @@ function Ledger.Receive(guild, entry, expected)
     return id, new
 end
 
----The parents the guild's entries name and it doesn't hold, sorted: what sync asks for.
+---Whether an entry can be shared: signed. One not signed yet waits in its author's queue (Signing) and goes out live
+---once it is; sync never sends it, and a receiver doesn't take it.
+---@param entry Prorata.Entry
+---@return boolean
+function Ledger.Shareable(entry)
+    return type(entry.sig) == "string"
+end
+
+---Removes an entry whose signature doesn't check: a forged or altered entry. Its ID is refused from then on (never
+---inserted, never asked for), the same on every client, and the entries naming it stay. Like Ledger.Insert, it leaves
+---the state for Ledger.Settle.
+---@param guild Prorata.Guild
+---@param id string
+function Ledger.Reject(guild, id)
+    guild.entries[id] = nil
+    if guild.checked then guild.checked[id] = nil end
+    guild.rejected = guild.rejected or {}
+    guild.rejected[id] = true
+    Ledger.Forget(guild)
+    unsettled[guild] = true
+end
+
+---Marks an entry's signature as checked: this account's own once signed, another's once Ledger.Confirm checked it.
+---@param guild Prorata.Guild
+---@param id string
+function Ledger.MarkChecked(guild, id)
+    guild.checked = guild.checked or {}
+    guild.checked[id] = true
+end
+
+---Whether the entry is held and signed, its signature not checked yet: what Ledger.Confirm checks.
+---@param guild Prorata.Guild
+---@param id string
+---@return boolean
+function Ledger.ToCheck(guild, id)
+    local entry = guild.entries[id]
+    return entry ~= nil and Ledger.Shareable(entry) and not (guild.checked and guild.checked[id])
+end
+
+---Checks the signature of an entry held, after the fact: every entry counts the moment it is received, and is checked
+---in the background (Checking). A good signature marks it checked; a bad one rejects it (Ledger.Reject). About 250 ms
+---in game, spread over frames inside a coroutine (Crypto.Slice).
+---@param guild Prorata.Guild
+---@param id string
+---@return boolean? good true when checked, false when rejected, nil when there is nothing to check
+function Ledger.Confirm(guild, id)
+    if not Ledger.ToCheck(guild, id) then return nil end
+    local entry = guild.entries[id]
+    local ok, good = ns.Crypto.Protected(ns.Canonical.Verify, entry)
+    -- Rejected or removed meanwhile.
+    if guild.entries[id] ~= entry then return nil end
+    if ok and good then
+        Ledger.MarkChecked(guild, id)
+        return true
+    end
+    Ledger.Reject(guild, id)
+    return false
+end
+
+---The parents the guild's entries name and it doesn't hold, sorted: what sync asks for. A rejected entry isn't missing.
 ---@param guild Prorata.Guild
 ---@return string[]
 function Ledger.Missing(guild)
-    local entries, missing, list = guild.entries, {}, {}
+    local entries, rejected, missing, list = guild.entries, guild.rejected or {}, {}, {}
     for _, entry in pairs(entries) do
         if type(entry.parents) == "table" then
             for _, parent in ipairs(entry.parents) do
-                if type(parent) == "string" and not entries[parent] and not missing[parent] then
+                if type(parent) == "string" and not entries[parent] and not rejected[parent] and not missing[parent] then
                     missing[parent] = true
                     list[#list + 1] = parent
                 end

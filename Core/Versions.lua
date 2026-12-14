@@ -6,8 +6,9 @@ local _, ns = ...
 local Versions = {}
 ns.Versions = Versions
 
--- The messages' format. A player whose messages carry a higher one runs a version this one can't read.
-Versions.PROTOCOL = 1
+-- The messages' format. A player whose messages carry a higher one runs a version this one can't read. 2: every message
+-- carries its sender's public key.
+Versions.PROTOCOL = 2
 
 ---@class Prorata.Version
 ---@field major integer

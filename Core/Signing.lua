@@ -34,6 +34,8 @@ local function work()
         queued[item.entry] = nil
         if toSign(item.entry) then
             ns.Keys.SignEntry(item.entry)
+            -- Signed here: nothing to check.
+            ns.Ledger.MarkChecked(item.guild, item.id)
             signed[#signed + 1] = item
         end
     end
@@ -87,6 +89,12 @@ function Signing.Start()
     for _, guild in pairs(ns.data.guilds) do
         for _, id in ipairs(ns.Ledger.Order(guild)) do Signing.Add(guild, id, guild.entries[id]) end
     end
+end
+
+---Whether entries wait to be signed: the checking queue (Checking) waits until none do.
+---@return boolean
+function Signing.Busy()
+    return worker ~= nil or queue[1] ~= nil
 end
 
 ---The guild's entries this account wrote and hasn't signed yet.

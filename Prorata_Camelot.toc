@@ -42,6 +42,7 @@ Core\Permissions.lua
 Core\Loot.lua
 Core\Current.lua
 Core\Signing.lua
+Core\Checking.lua
 Core\Live.lua
 Core\Comm.lua
 Core\Commands.lua
