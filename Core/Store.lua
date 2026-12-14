@@ -15,7 +15,8 @@ ns.Store = Store
 ---@field key { seed: string, public: string }? the account's key pair, in hexadecimal, made at the first login (Keys)
 ---@field seenKeys table<string, table<string, true>>? by character GUID: the other keys than this account's seen
 ---signing entries under their name, told once (Alerts)
----@field version integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset
+---@field version integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset, with the
+---keys seen, which named its entries
 
 ---One guild's data. The ledger is what its members share; the rosters, rulesets, permissions and sessions are made
 ---from it, and rebuilt from it at every load (State): they are never changed otherwise.
@@ -131,6 +132,8 @@ function Store.Init()
     ns.settings = db.profile
     if ns.data.version ~= Store.DATA_VERSION then
         ns.data.guilds, ns.data.chosenRosters, ns.data.favoriteRosters = {}, {}, {}
+        -- The keys seen signing entries the reset drops: told again if those entries come back.
+        ns.data.seenKeys = nil
         ns.data.version = Store.DATA_VERSION
     end
     for _, guild in pairs(ns.data.guilds) do ns.State.Rebuild(guild) end

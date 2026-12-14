@@ -126,7 +126,7 @@ The model files (`Ids`, `Characters`, `Ledger`, `State`, `Rosters`, `Sessions`, 
 
 ## Saved Data
 
-One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character. AceDB saves only the values that differ from their defaults. Each guild's data is under its key, `club:<guild club ID>` (`none` outside a guild). `version` is the data format, `Store.DATA_VERSION` (7: sessions witnessed, named by an ID chosen at their start): with another one, `Store.Init` drops the guilds' data and the rosters chosen, and keeps the key.
+One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character. AceDB saves only the values that differ from their defaults. Each guild's data is under its key, `club:<guild club ID>` (`none` outside a guild). `version` is the data format, `Store.DATA_VERSION` (7: sessions witnessed, named by an ID chosen at their start): with another one, `Store.Init` drops the guilds' data, the rosters chosen and the keys seen (`seenKeys`, Alerts), and keeps the key.
 
 ```lua
 ProrataDB = {
