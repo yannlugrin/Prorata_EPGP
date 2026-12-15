@@ -4,9 +4,18 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-15
+
+Everyone in the guild who uses Prorata must update: older versions can't read this version's messages, and they tell you so. Your data is kept.
+
+- Temporary prices: a token nobody priced before the raid can be awarded at a GP you type, kept as its price until an officer confirms it; its awards follow the price until then.
+- Adding many players to a roster at once, from the guild's members.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Added
 
-- *Add from the guild* in the Rosters tab: the guild's members not in the roster, filtered by rank, online or not, and by name; tick them (or *Tick all shown*) and add them all at once, in one entry, each with the starting EP once.
+- *Add from the guild* in the Rosters tab: the guild's members not in the roster, with their level, filtered by rank, online or not, and by name; tick them (or *Tick all shown*) and add them all at once, in one entry, each with the starting EP once.
 - Temporary prices, for items the formula can't price (no item level, a token nobody priced before the raid): in the loot window and the award dialog, *Temporary price* (right of the GP field, ticked by default) keeps the GP typed as the item's price, marked temporary; `/prorata item <link> <GP> temp` sets one too. Its awards are temporary as well, and follow the price until it is confirmed with *Confirm price* in the Prices tab, which marks the temporary prices. The Audit tab lists the temporary prices and their awards. Everyone needs this version.
 
 ### Changed
@@ -158,7 +167,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.2.0...HEAD
+[0.2.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.2.0
 [0.1.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0
 [0.1.0-beta.4]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.3
