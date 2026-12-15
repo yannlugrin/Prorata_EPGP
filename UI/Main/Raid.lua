@@ -556,17 +556,16 @@ local function showStart(guild, roster)
     end
     local waiting = ns.Witnessing.Claim()
     local witnessing = waiting ~= nil and waiting.change == "start"
-    local witnessed = ns.Witnessing.Available()
-    if not canStart then
-        panel.Summary:SetText(L["Only the group's leader starts a session."])
-    elseif witnessing then
+    -- A group, its leader, master loot, then the witnesses: the first one missing.
+    local problem = Current.StartProblem()
+    if witnessing then
         panel.Summary:SetText(L["Waiting for two group members to witness the start."])
-    elseif not witnessed then
-        panel.Summary:SetText(L["Two other group members with Prorata, on other accounts, must be here to witness the start."])
+    elseif problem then
+        panel.Summary:SetText(problem)
     else
         panel.Summary:SetText(L["%d of %d players get the EP."]:format(ticked, #members))
     end
-    panel.StartButton:SetShown(canStart and (witnessed or witnessing))
+    panel.StartButton:SetShown(canStart and (problem == nil or witnessing))
     panel.StartButton:SetEnabled(not ns.Witnessing.Busy())
 end
 

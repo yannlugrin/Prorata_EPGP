@@ -88,6 +88,28 @@ function Current.MasterLooter()
     if guid and not issecretvalue(guid) then return guid end
 end
 
+---Whether the group's loot method is master loot; true when the game doesn't tell it.
+---@return boolean
+function Current.IsMasterLoot()
+    if not (C_PartyInfo and C_PartyInfo.GetLootMethod and Enum.LootMethod and Enum.LootMethod.Masterlooter) then
+        return true
+    end
+    return IsInGroup() and C_PartyInfo.GetLootMethod() == Enum.LootMethod.Masterlooter
+end
+
+---What keeps the player from starting a session now, the first one to fix: no group, not its leader, not master loot,
+---too few group members to witness it; nil when nothing does.
+---@return string?
+function Current.StartProblem()
+    local L = ns.L
+    if not IsInGroup() then return L["Form a group to start a session."] end
+    if not Current.IsLeader() then return L["Only the group's leader starts a session."] end
+    if not Current.IsMasterLoot() then return L["Set the loot method to Master Looter to start a session."] end
+    if not ns.Witnessing.Available() then
+        return L["Two other group members with Prorata, on other accounts, must be here to witness the start."]
+    end
+end
+
 ---The open session of the roster that the player leads or is master looter of: there, they award loot and undo their
 ---own entries whatever their guild rank.
 ---@param guild Prorata.Guild

@@ -436,15 +436,17 @@ end
 ---The session EP goes once a day to each player, unless "nolimit". The group's leader, whatever their guild rank.
 local function startSession(rest)
     local guild, roster = activeRoster()
-    if not roster or not leaderOnly() then return end
+    if not roster then return end
     local onceADay = rest:lower() ~= "nolimit"
     local open = ns.Sessions.OpenBy(guild, Current.Player())
     if open then
         ns.Print(L["You already have a session open, on %s: /prorata end ends it."]:format(guild.rosters[guild.sessions[open].roster].name))
         return
     end
-    if not ns.Witnessing.Available() then
-        ns.Print(L["Two other group members with Prorata, on other accounts, must be here to witness the start."])
+    -- A group, its leader, master loot, then the witnesses: the first one missing.
+    local problem = Current.StartProblem()
+    if problem then
+        ns.Print(problem)
         return
     end
     local asked = Current.StartSession(roster, onceADay, nil, nil, function(id, skipped, members)

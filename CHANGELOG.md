@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- Starting a session needs a group with master loot as its loot method. The Raid tab and `/prorata start` say what to do first: form a group, then set master loot, then have two other group members with Prorata to witness it.
+
 ## [0.1.0-beta.3] - 2026-12-15
 
 A beta to test the bench and a raid's history. Your data is kept this time. Everyone in the test should update: a raid's standby players come from its leader's Prorata.
