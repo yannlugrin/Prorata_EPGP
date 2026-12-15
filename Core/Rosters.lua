@@ -248,16 +248,43 @@ end
 ---@return boolean ok
 ---@return "roster"|"archived"|"member"? error
 function Rosters.AddMember(guild, id, guid, now, author)
-    local roster = guild.rosters[id]
-    if not roster then return false, "roster" end
-    if roster.archived then return false, "archived" end
-    if Rosters.IsMember(guild, id, guid) then return false, "member" end
-    ns.Ledger.RecordChange(guild, id, "add", now, author, { players = { guid } })
-    if roster.settings.startingEP > 0 and not ns.Ledger.HasStartingEP(guild, id, guid) then
-        -- Given once per player, even if two officers add them before sharing their entries.
-        ns.Ledger.AwardEP(guild, id, { guid }, roster.settings.startingEP, "starting", now, author, { unique = "starting" })
-    end
+    local added, err = Rosters.AddMembers(guild, id, { guid }, now, author)
+    if not added[1] then return false, err or "member" end
     return true
+end
+
+---Adds players at once, those not members yet, in one entry; the first time, the roster's starting EP goes with it, in
+---one entry for those who never got it.
+---@param guild Prorata.Guild
+---@param id string
+---@param guids string[]
+---@param now number
+---@param author string
+---@return string[] added the players added, in the order given
+---@return "roster"|"archived"? error
+function Rosters.AddMembers(guild, id, guids, now, author)
+    local roster = guild.rosters[id]
+    if not roster then return {}, "roster" end
+    if roster.archived then return {}, "archived" end
+    local added, seen = {}, {}
+    for _, guid in ipairs(guids) do
+        if not seen[guid] and not Rosters.IsMember(guild, id, guid) then added[#added + 1] = guid end
+        seen[guid] = true
+    end
+    if not added[1] then return added end
+    ns.Ledger.RecordChange(guild, id, "add", now, author, { players = added })
+    if roster.settings.startingEP > 0 then
+        local starting = {}
+        for _, guid in ipairs(added) do
+            if not ns.Ledger.HasStartingEP(guild, id, guid) then starting[#starting + 1] = guid end
+        end
+        -- Given once per player, even if two officers add them before sharing their entries.
+        if starting[1] then
+            ns.Ledger.AwardEP(guild, id, starting, roster.settings.startingEP, "starting", now, author,
+                { unique = "starting" })
+        end
+    end
+    return added
 end
 
 ---Removes a player from the members; the ledger keeps their entries.

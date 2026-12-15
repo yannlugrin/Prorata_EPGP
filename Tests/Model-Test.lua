@@ -799,6 +799,26 @@ do
     check(#ns.Sessions.Loot(guild, second) == 0, "a session without items")
 end
 
+-- Adding members at once -------------------------------------------------------------------------
+
+do
+    local guild, main = fresh({ startingEP = 50 })
+    ns.Rosters.AddMember(guild, main, P1, T0, OFFICER)
+    local before = #ns.Ledger.Entries(guild, main)
+    local added = ns.Rosters.AddMembers(guild, main, { P1, P2, P3, P2 }, T0 + 1, OFFICER)
+    check(#added == 2 and added[1] == P2 and added[2] == P3, "the players not members yet, once each, in the order given")
+    check(#ns.Ledger.Entries(guild, main) == before + 2, "one add entry and one starting EP entry for them all")
+    local balances = ns.Standings.Balances(guild, main)
+    check(near(balances[P1].ep, 50) and near(balances[P2].ep, 50) and near(balances[P3].ep, 50),
+        "each gets the starting EP once")
+    check(ns.Rosters.IsMember(guild, main, P2) and ns.Rosters.IsMember(guild, main, P3), "both are members")
+    check(#ns.Rosters.AddMembers(guild, main, { P1, P2 }, T0 + 2, OFFICER) == 0
+        and #ns.Ledger.Entries(guild, main) == before + 2, "nobody new: nothing written")
+    ns.Rosters.RemoveMember(guild, main, P2, T0 + 3, OFFICER)
+    ns.Rosters.AddMembers(guild, main, { P2 }, T0 + 4, OFFICER)
+    check(near(ns.Standings.Balances(guild, main)[P2].ep, 50), "back again: no second starting EP")
+end
+
 -- A temporary price: its awards follow it until it is confirmed -----------------------------------
 
 do

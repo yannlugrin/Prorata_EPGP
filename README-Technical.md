@@ -82,6 +82,7 @@ Prorata_EPGP/
 │   │   ├── Correction.lua         The EP/GP correction dialog: chosen players or the whole roster, EP or GP added or removed, note, preview
 │   │   ├── Decay.lua              The decay dialog: the whole roster or chosen players, percentage of EP and GP, EP only or GP only, note, last decay, preview
 │   │   ├── Award.lua              The award dialog: roster, item link, winner from the group or the roster, outcomes with their GP, use, GP, chat line, undo the last award
+│   │   ├── AddMembers.lua         Add from the guild: the guild's members not in a roster, by rank, online, name; those ticked added at once (Rosters.AddMembers)
 │   │   └── Export.lua             The export window: standings or ledger, a roster or all, tabs or commas; the text selected, to copy
 │   └── Main/
 │       ├── Lists.lua              The tabs' lists: columns laid out right to left, sortable headers, class names and icons, footer, the roster dropdown

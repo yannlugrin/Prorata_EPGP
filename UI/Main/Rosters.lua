@@ -339,11 +339,8 @@ panel.AddNote:SetWordWrap(false)
 local function addMembers(guids)
     local id, roster = chosen()
     if not id or not roster or not editable() then return end
-    local guild, now, me = Current.Guild(), Current.Now(), Current.Player()
-    local added = {}
-    for _, guid in ipairs(guids) do
-        if Rosters.AddMember(guild, id, guid, now, me) then added[#added + 1] = guid end
-    end
+    local guild = Current.Guild()
+    local added = Rosters.AddMembers(guild, id, guids, Current.Now(), Current.Player())
     if #added == 1 then
         ns.Print(L["%s added to %s."]:format(ns.Characters.Name(guild, added[1]), roster.name))
     else
@@ -422,6 +419,14 @@ panel.AddGroupButton = addButton(L["Add the group"], MEMBERS_LEFT, LINE_3)
 panel.AddGroupButton:SetPoint("LEFT", panel.AddTargetButton, "RIGHT", 4, 0)
 panel.AddGroupButton:SetScript("OnClick", function()
     addMembers(Current.Record(Current.Guild(), Current.GroupMembers()))
+end)
+
+-- Many at once: the guild's members, ticked by rank or by name.
+panel.AddGuildButton = addButton(L["Add from the guild"], MEMBERS_LEFT, LINE_3)
+panel.AddGuildButton:SetPoint("LEFT", panel.AddGroupButton, "RIGHT", 4, 0)
+panel.AddGuildButton:SetScript("OnClick", function()
+    local id = chosen()
+    if id and editable() then ns.AddMembersDialog.Open(id) end
 end)
 
 -- Settings ---------------------------------------------------------------------------------------
@@ -655,10 +660,12 @@ local function refreshMembers(guild, id, roster)
     if roster then
         panel.AddNote:SetText(L["A player added gets the starting EP once: %s."]:format(showNumber(roster.settings.startingEP)))
     end
-    for _, control in ipairs({ panel.NameInput, panel.AddButton, panel.AddTargetButton, panel.AddGroupButton }) do
+    for _, control in ipairs({ panel.NameInput, panel.AddButton, panel.AddTargetButton, panel.AddGroupButton,
+        panel.AddGuildButton }) do
         Lists.SetAllowed(control, "rosters", nil, canEdit)
     end
     panel.AddGroupButton:SetEnabled(IsInGroup())
+    panel.AddGuildButton:SetEnabled(IsInGuild())
 end
 
 ---@param guild Prorata.Guild

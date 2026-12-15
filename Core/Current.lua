@@ -355,6 +355,7 @@ end
 ---@field rank string? the guild rank's name
 ---@field rankIndex integer? the guild rank's index, 0 for the guild master
 ---@field online boolean whether they are online (away and busy included)
+---@field level number? their character's level
 
 ---The guild's members, from the game's guild list; none outside a guild, or while the game hasn't loaded it.
 ---@return Prorata.GuildMember[]
@@ -369,7 +370,7 @@ function Current.GuildMembers()
             -- The game's rank order counts from 1 for the guild master; a rank index, from 0.
             local presence, states = info.presence, Enum.ClubMemberPresence
             list[#list + 1] = { guid = info.guid, name = info.name, class = classInfo and classInfo.classFile,
-                rank = info.guildRank, rankIndex = info.guildRankOrder and info.guildRankOrder - 1,
+                rank = info.guildRank, rankIndex = info.guildRankOrder and info.guildRankOrder - 1, level = info.level,
                 online = presence == states.Online or presence == states.Away or presence == states.Busy }
         end
     end

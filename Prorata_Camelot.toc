@@ -63,6 +63,7 @@ UI\Dialogs\Correction.lua
 UI\Dialogs\Decay.lua
 UI\Dialogs\Award.lua
 UI\Dialogs\Export.lua
+UI\Dialogs\AddMembers.lua
 UI\Loot.lua
 UI\LootPopups.lua
 UI\Main\Window.lua
