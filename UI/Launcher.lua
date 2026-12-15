@@ -30,7 +30,13 @@ local dataObject = LibStub("LibDataBroker-1.1"):NewDataObject(addonName, {
         -- Not owned by the clicked button: a menu closes with its owner, and EllesmereUI's minimap button bar hides
         -- on the press that picks an option, before the option's click lands.
         MenuUtil.CreateContextMenu(nil, function(_, root)
-            root:CreateButton(L["Standings"], function() ns.Main.Toggle() end)
+            root:CreateButton(L["Open Prorata"], function() ns.Main.Toggle() end)
+            -- The loot window and Award: for who awards loot, by guild rank or in a session they lead or are master
+            -- looter of.
+            if ns.data and (ns.Current.Can("epgp") or ns.Sessions.RoleOf(ns.Current.Guild(), ns.Current.Player())) then
+                root:CreateButton(L["Loot window"], function() ns.LootWindow.Toggle() end)
+                root:CreateButton(L["Award"], function() ns.AwardDialog.Open() end)
+            end
             root:CreateButton(L["Settings"], function() ns.SettingsPanel.Open() end)
         end)
     end,

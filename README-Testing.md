@@ -85,7 +85,7 @@ Every test that starts a session needs this setup: the leader and two other grou
 
 ## Launcher
 
-- The minimap button: click opens or closes the window; right-click opens a menu with Standings and Settings; its tooltip says so.
+- The minimap button: click opens or closes the window; right-click opens a menu with *Open Prorata* (the window), *Loot window* (opens or closes it), *Award* (the award dialog) and *Settings*; its tooltip says so. Without a rank that handles EP and GP, and outside a session you lead or are master looter of, the menu has only *Open Prorata* and *Settings*.
 - The add-on compartment entry opens or closes the window.
 - Unchecking *Show minimap button* or *Show in the add-on compartment* hides it, and it stays hidden after `/reload`.
 - *Date format* (General page): three choices with the 31st of December as example, "Day first: 31/12/2026", "Month first: 12/31/2026", "Year first: 2026-12-31"; day first at first. Choose one: the History tab (Time column and tooltips), `/prorata log`, the decay window's last decay and the Rosters tab's joined dates follow at once, the window open or not; it stays after `/reload`. The times stay 24-hour.
