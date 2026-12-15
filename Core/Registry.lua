@@ -327,15 +327,23 @@ end
 
 ---An entry's standing, from the ledger alone: confirmed when its key is registered for its author; not confirmed yet
 ---while its author has no key registered; a conflict when it is signed with a key not registered for its author while
----another is. A key entry registers its own key: always confirmed.
+---another is, or with a key the ledger doesn't vouch for (Registry.Vouched) while it vouches for another of theirs: a
+---key entry written under their name by someone else registers that key, but nobody endorses it. It clears once the
+---key is endorsed (a second computer of theirs). A key entry registers its own key: always confirmed (the Audit tab
+---flags its key).
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
 ---@return Prorata.EntryStatus
 function Registry.Status(guild, entry)
-    local keys = guild.keys and guild.keys[entry.author]
-    if keys and type(entry.pubkey) == "string" and keys[entry.pubkey] then return "confirmed" end
-    if keys and next(keys) then return "conflict" end
-    return "unconfirmed"
+    local author, key = entry.author, entry.pubkey
+    local keys = guild.keys and guild.keys[author]
+    if not (keys and next(keys)) then return "unconfirmed" end
+    if type(key) ~= "string" or not keys[key] then return "conflict" end
+    if entry.kind == "key" or Registry.Vouched(guild, author, key) then return "confirmed" end
+    for other in pairs(keys) do
+        if other ~= key and Registry.Vouched(guild, author, other) then return "conflict" end
+    end
+    return "confirmed"
 end
 
 ---The guild's entries in conflict and not undone: how many, by author then key.

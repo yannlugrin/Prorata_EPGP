@@ -418,7 +418,7 @@ local function showTooltip(row)
         GameTooltip:AddLine(L["Not confirmed yet: its author's key isn't registered in the guild yet."],
             GRAY_FONT_COLOR.r, GRAY_FONT_COLOR.g, GRAY_FONT_COLOR.b, true)
     elseif status == "conflict" then
-        GameTooltip:AddLine(L["Conflict: signed with a key not registered for %s, while another of their keys is. An officer should check it."]
+        GameTooltip:AddLine(L["Conflict: signed with a key not endorsed for %s, while another of their keys is. An officer should check it; it clears once that key is endorsed."]
             :format(ns.Characters.Name(guild, entry.author)), RED_FONT_COLOR.r, RED_FONT_COLOR.g, RED_FONT_COLOR.b, true)
     end
     GameTooltip:Show()

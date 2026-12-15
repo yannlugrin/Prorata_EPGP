@@ -236,7 +236,7 @@ L["confirm you are there as a standby player, for any character of your account"
 L["Confirmed"] = true
 L["Conflict"] = true
 L["Conflict, undone"] = true
-L["Conflict: signed with a key not registered for %s, while another of their keys is. An officer should check it."] = true
+L["Conflict: signed with a key not endorsed for %s, while another of their keys is. An officer should check it; it clears once that key is endorsed."] = true
 L["Conflicts: %d · Keys not fully endorsed: %d · Removed: %d · Temporary prices: %d, awards: %d"] = true
 L["correct GP, or take some away with a negative amount; items go through award"] = true
 L["correction"] = true
@@ -273,7 +273,7 @@ L["Endorsed by %s."] = true
 L["Endorsed so far by %s."] = true
 L["Endorsements of your key waiting for its key entry: %s."] = true
 L["Endorsements you gave this session: %s."] = true
-L["Entries under %s's name (%d) are signed with a key not registered for them: an officer should check them."] = true
+L["Entries under %s's name (%d) are signed with a key not endorsed for them: an officer should check them."] = true
 L["Entries under your name (%d) were signed with another key than this computer's: if you didn't write them from another computer, tell an officer."] = true
 L["Entry"] = true
 L["EP"] = true

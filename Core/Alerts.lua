@@ -15,8 +15,9 @@ ns.Alerts = Alerts
 
 local L = ns.L
 
--- Seconds between two looks, and how long a conflict lasts before it is told.
-local CHECK_EVERY, LASTING = 30, 60
+-- Seconds between two looks, and how long a conflict lasts before it is told: a second computer's key needs an officer
+-- and another player to endorse it.
+local CHECK_EVERY, LASTING = 30, 600
 
 ---@type table<string, number> by author: since when their entries are in conflict (GetTime)
 local conflictSince = {}
@@ -44,7 +45,7 @@ function Alerts.Check()
             told[author] = true
             local count = 0
             for _, n in pairs(keys) do count = count + n end
-            alert(L["Entries under %s's name (%d) are signed with a key not registered for them: an officer should check them."]
+            alert(L["Entries under %s's name (%d) are signed with a key not endorsed for them: an officer should check them."]
                 :format(ns.Characters.Name(guild, author), count))
         end
     end

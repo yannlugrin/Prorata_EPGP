@@ -142,7 +142,7 @@ local function showTooltip(row)
         add(L["Awarded at a temporary price: its GP follows the item's price until it is confirmed in the Prices tab."])
         add(L["Click to see it in History."])
     elseif line.kind == "conflict" then
-        add(L["Conflict: signed with a key not registered for %s, while another of their keys is. An officer should check it."]
+        add(L["Conflict: signed with a key not endorsed for %s, while another of their keys is. An officer should check it; it clears once that key is endorsed."]
             :format(name))
         if line.undone then add(L["Undone: it no longer counts."]) end
         if line.entry.roster then add(L["Click to see it in History."]) end

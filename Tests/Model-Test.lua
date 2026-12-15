@@ -1330,8 +1330,15 @@ do
     as(witness)
     local second = ns.Ledger.AwardEP(g, roster, { P2 }, 2, "correction", T0 + 24, P1)
     Registry.Write(g, "club:1", nil, 5, T0 + 25, P1)
-    check(Registry.Status(g, g.entries[second]) == "confirmed" and Registry.Status(g, g.entries[odd]) == "confirmed",
-        "a key entry for the other key confirms everything signed with it, earlier entries included")
+    check(Registry.Status(g, g.entries[second]) == "conflict" and Registry.Status(g, g.entries[odd]) == "conflict",
+        "a key entry nobody endorsed, while another key of its author's is endorsed: still a conflict")
+    check(Registry.Status(g, g.entries[Registry.Record(g, P1, witness.public).entries[1]]) == "confirmed",
+        "the key entry itself stays confirmed: the Audit tab flags its key")
+    as(witness)
+    Registry.Write(g, "club:1", nil, 5, T0 + 26, P2)
+    local p2Second = ns.Ledger.AwardEP(g, roster, { P1 }, 2, "correction", T0 + 27, P2)
+    check(Registry.Status(g, g.entries[p2Second]) == "confirmed",
+        "a key nobody endorsed, its author having no endorsed key: confirmed, as before")
     check(Registry.Vouched(g, P1, owner.public) and Registry.Vouched(g, OFFICER, officer.public)
         and not Registry.Vouched(g, P1, witness.public) and not Registry.Vouched(g, P2, owner.public),
         "the ledger vouches for an endorsed key and the root; not for a key entry nobody endorsed, nor no key entry")
@@ -1352,16 +1359,32 @@ do
     end
     local conflict = line("conflict", function(l) return l.id == forgedEP end)
     check(conflict and not conflict.undone and conflict.author == P1, "a conflict is listed by entry")
-    check(line("conflict", function(l) return l.id == odd end) == nil, "an entry whose key got registered no longer is")
+    local oddLine = line("conflict", function(l) return l.id == odd end)
+    check(oddLine and oddLine.undone, "an entry whose key got registered, nobody endorsing it, still is, undone")
     check(line("key", function(l) return l.key == keyOf("\9").public end) == nil, "nor its key, listed by entry instead")
     local rootLine = line("key", function(l) return l.author == OFFICER end)
     check(rootLine and rootLine.record.root and not rootLine.vouched, "the root, not fully endorsed yet, is listed")
     local otherKey = line("key", function(l) return l.author == P1 and l.key == witness.public end)
-    check(otherKey and otherKey.vouched and otherKey.count == 2, "a key not vouched for while another of its owner's is: flagged")
+    check(otherKey and otherKey.vouched and otherKey.count == 0,
+        "a key not vouched for while another of its owner's is: flagged, its entries listed as conflicts")
     check(line("key", function(l) return l.author == P1 and l.key == owner.public end) == nil, "a fully endorsed key isn't")
     local removed = line("removed", function(l) return l.id == fresh2 end)
     check(removed and removed.author == P2 and removed.removed.kind == "ep", "a removed entry is listed, with its author")
     check(lines[1].time >= lines[#lines].time and lines[1].id == forgedEP, "newest first")
+
+    -- The other key endorsed (a second computer of the player's): its entries are confirmed, no longer listed.
+    as(officer)
+    local officerSays = Registry.Endorse("club:1", P1, witness.public, OFFICER, 1)
+    as(keyOf("\4"))
+    local witnessSays = Registry.Endorse("club:1", P1, witness.public, OTHER, 5, officerSays)
+    as(witness)
+    Registry.Write(g, "club:1", { witnessSays }, 5, T0 + 40, P1)
+    check(Registry.Vouched(g, P1, witness.public) and Registry.Status(g, g.entries[second]) == "confirmed"
+        and Registry.Status(g, g.entries[odd]) == "confirmed", "endorsed: everything signed with it is confirmed")
+    lines = Registry.Audit(g)
+    check(line("conflict", function(l) return l.id == second end) == nil
+        and line("key", function(l) return l.author == P1 and l.key == witness.public end) == nil,
+        "and neither its entries nor its key are listed any more")
     ns.data = nil
 end
 

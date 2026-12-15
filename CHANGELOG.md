@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- An entry signed with a key nobody endorsed, while its author already has an endorsed key, shows as a conflict in History and the Audit tab: someone writing under another player's name can no longer hide it by registering their own key for them. It clears once that key is endorsed (a second computer of the player's). A conflict is told in chat after 10 minutes, not one.
+
 ## [0.2.0] - 2026-12-15
 
 Everyone in the guild who uses Prorata must update: older versions can't read this version's messages, and they tell you so. Your data is kept.
