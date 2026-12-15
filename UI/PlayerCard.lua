@@ -224,7 +224,7 @@ local function initLootRow(row, line)
     row.roster:SetText(guild.rosters[line.roster].name)
     local response = OUTCOMES[entry.outcome] or entry.outcome or ""
     if entry.use then response = ("%s, %s"):format(response, USES[entry.use] or entry.use) end
-    if line.undone then response = L["%s, undone"]:format(response) end
+    if line.undone then response = L["%s, award undone"]:format(response) end
     row.response:SetText(response)
     row.gp:SetText(entry.kind == "gp" and ns.Prices.Show(entry.amount) or "")
     for _, region in ipairs({ row.Date, row.Name, row.roster, row.response, row.gp }) do

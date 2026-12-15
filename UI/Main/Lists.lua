@@ -307,6 +307,21 @@ function Lists.CreateNameRegions(row, iconLeft, columnsWidth)
     row.Name:SetWordWrap(false)
 end
 
+---What a session is in a list: its start's date and time, its leader, and whether it is open or undone.
+---@param guild Prorata.Guild
+---@param id string
+---@return string
+function Lists.SessionLabel(guild, id)
+    local L, session = ns.L, guild.sessions[id]
+    local text = L["%s, led by %s"]:format(ns.Store.FormatDate(session.started, "noYear", true),
+        ns.Characters.Name(guild, session.leader))
+    if session.start and ns.Ledger.RevertedSet(guild, session.roster)[session.start] then
+        return L["%s, undone"]:format(text)
+    end
+    if not session.ended then return L["%s, open"]:format(text) end
+    return text
+end
+
 ---@param guild Prorata.Guild
 ---@param guid string
 ---@return string? class file name

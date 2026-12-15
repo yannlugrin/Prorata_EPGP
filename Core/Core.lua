@@ -52,6 +52,7 @@ local addonName, ns = ...
 ---@field LootPopups Prorata.LootPopups
 ---@field Comm Prorata.Comm
 ---@field Main Prorata.Main
+---@field SessionView Prorata.SessionViews
 ---@field StandingsTab Frame
 ---@field HistoryTab Prorata.HistoryTab
 ---@field RostersTab Frame

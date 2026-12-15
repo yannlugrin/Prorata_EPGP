@@ -6,10 +6,14 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- The Raid tab lists the raid's items under its players: when, which item, who got it, how (need, off-spec, greed, disenchant, bank) and for how many GP.
+- A *Raids* tab: the roster's raids grouped by day, each named after the leader who started it, searched by leader or date. Click one for its players, the EP they got or why not, and its items, as the Raid tab shows them. Its *Show in History* shows the raid in History.
 - A *Prices* tab: the items whose GP price is set by hand in a ruleset, with the formula's price beside it, searched by name or ID. Officers who change the GP formula add a price there, change one, or put the item back to the formula.
 
 ### Changed
 
+- In the Raid tab, the leader's *Session EP*, *Start bonus* and *Standby EP* moved to the line under the roster's.
+- History has no *Session* dropdown any more, too long with many raids: a raid is picked in the Raids tab (*Show in History*), and History names it on its top bar, with a × back to every entry.
 - An award says so in chat: "Prorata: [item] awarded to Name (need, 45 GP)", in place of "Prorata: [item] to Name (…)".
 - Answering a loot popup reminds you of your answer in your own chat: "Your answer for [item]: Need."
 

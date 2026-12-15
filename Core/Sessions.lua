@@ -299,6 +299,57 @@ local function skipReason(guild, session, presence, dayStart)
     if session.onceADay and Sessions.RewardedSince(guild, session.roster, presence.guid, dayStart) then return "today" end
 end
 
+---An item given in a session.
+---@class Prorata.SessionItem
+---@field id string the award's entry
+---@field entry Prorata.Entry
+---@field amount number? the GP charged; nil for disenchant and bank
+---@field undone boolean
+
+---The items given in the session, awarded (need, off-spec, greed) or given (disenchant, bank), in the order given;
+---undone ones included, marked.
+---@param guild Prorata.Guild
+---@param id string
+---@return Prorata.SessionItem[]
+function Sessions.Loot(guild, id)
+    local list, session = {}, guild.sessions[id]
+    if not session then return list end
+    local reverted = ns.Ledger.RevertedSet(guild, session.roster)
+    for _, entryId in ipairs(ns.Ledger.Entries(guild, session.roster)) do
+        local entry = guild.entries[entryId]
+        if entry.session == id and entry.item and (entry.kind == "gp" or entry.kind == "loot") then
+            list[#list + 1] = {
+                id = entryId,
+                entry = entry,
+                amount = entry.kind == "gp" and entry.amount or nil,
+                undone = reverted[entryId] == true,
+            }
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.entry.time ~= b.entry.time then return a.entry.time < b.entry.time end
+        return a.id < b.id
+    end)
+    return list
+end
+
+---The roster's sessions, open, ended or undone, the newest first.
+---@param guild Prorata.Guild
+---@param roster string
+---@return string[]
+function Sessions.OfRoster(guild, roster)
+    local ids = {}
+    for id, session in pairs(guild.sessions) do
+        if session.roster == roster then ids[#ids + 1] = id end
+    end
+    table.sort(ids, function(a, b)
+        local sa, sb = guild.sessions[a].started, guild.sessions[b].started
+        if sa ~= sb then return sa > sb end
+        return a > b
+    end)
+    return ids
+end
+
 ---The session EP and start bonus the session gives.
 ---@param guild Prorata.Guild
 ---@param id string

@@ -18,7 +18,8 @@ local TIME_WIDTH = 70
 local ENTRY_LEFT = TIME_WIDTH + 10
 local EMPTY_TEXT_WIDTH = 400
 local FILTER_GAP = 8
-local PLAYER_FILTER_WIDTH, KIND_FILTER_WIDTH, SESSION_FILTER_WIDTH = 140, 130, 200
+local PLAYER_FILTER_WIDTH, KIND_FILTER_WIDTH = 140, 130
+local CLEAR_BUTTON_SIZE = 24
 -- Up to this many names in the Players column; all of them in the tooltip.
 local SHOWN_NAMES = 2
 
@@ -180,49 +181,25 @@ panel.KindFilter:SetSelectionText(function()
     return L["%d kinds"]:format(count)
 end)
 
----What a session is in the filter: its start's date and time, its leader, and whether it is open or undone.
----@param guild Prorata.Guild
----@param id string
----@return string
-local function sessionLabel(guild, id)
-    local session = guild.sessions[id]
-    local text = L["%s, led by %s"]:format(ns.Store.FormatDate(session.started, "noYear", true),
-        ns.Characters.Name(guild, session.leader))
-    if session.start and Ledger.RevertedSet(guild, session.roster)[session.start] then
-        return L["%s, undone"]:format(text)
-    end
-    if not session.ended then return L["%s, open"]:format(text) end
-    return text
-end
-
-panel.SessionFilter = ns.Dialogs.CreateDropdown(panel, SESSION_FILTER_WIDTH)
-panel.SessionFilter:SetPoint("LEFT", panel.KindFilter, "RIGHT", FILTER_GAP, 0)
-panel.SessionFilter:SetupMenu(function(_, root)
-    if not ns.data then return end
-    local guild, roster = Current.Guild(), Current.Roster()
-    root:CreateRadio(L["All sessions"], function() return sessionFilter == nil end, function()
-        sessionFilter = nil
-        panel:Refresh()
-    end)
-    if not roster then return end
-    -- The roster's sessions, the newest first.
-    local ids = {}
-    for id, session in pairs(guild.sessions) do
-        if session.roster == roster then ids[#ids + 1] = id end
-    end
-    table.sort(ids, function(a, b)
-        local sa, sb = guild.sessions[a].started, guild.sessions[b].started
-        if sa ~= sb then return sa > sb end
-        return a > b
-    end)
-    for _, id in ipairs(ids) do
-        root:CreateRadio(sessionLabel(guild, id), function() return sessionFilter == id end, function()
-            sessionFilter = id
-            panel:Refresh()
-        end)
-    end
-    root:SetScrollMode(400)
+-- The raid shown, picked in the Raids or Raid tab (Show in History): its label, and a button back to every entry.
+-- Too many raids for a dropdown.
+panel.SessionClear = CreateFrame("Button", nil, panel, "UIPanelCloseButton")
+panel.SessionClear:SetSize(CLEAR_BUTTON_SIZE, CLEAR_BUTTON_SIZE)
+panel.SessionClear:SetPoint("LEFT", panel.KindFilter, "RIGHT", FILTER_GAP, 0)
+panel.SessionClear:SetScript("OnClick", function()
+    sessionFilter = nil
+    panel:Refresh()
 end)
+panel.SessionClear:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L["All sessions"], 1, 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+panel.SessionClear:SetScript("OnLeave", GameTooltip_Hide)
+panel.SessionShown = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+panel.SessionShown:SetPoint("LEFT", panel.SessionClear, "RIGHT", 2, 0)
+panel.SessionShown:SetJustifyH("LEFT")
+panel.SessionShown:SetWordWrap(false)
 
 ---Whether an entry is of a kind ticked; one of several kinds (an item's GP) is shown when one of them is.
 ---@param entry table
@@ -625,9 +602,15 @@ function panel:Refresh()
     end
     if sessionFilter and not guild.sessions[sessionFilter] then sessionFilter = nil end
     self.NoRoster:SetShown(roster == nil)
-    for _, region in ipairs({ listInset, footer, self.PlayerFilter, self.KindFilter, self.SessionFilter }) do
+    for _, region in ipairs({ listInset, footer, self.PlayerFilter, self.KindFilter }) do
         region:SetShown(roster ~= nil)
     end
+    self.SessionClear:SetShown(roster ~= nil and sessionFilter ~= nil)
+    self.SessionShown:SetShown(roster ~= nil and sessionFilter ~= nil)
+    self.SessionShown:SetText(sessionFilter and L["Raid: %s"]:format(Lists.SessionLabel(guild, sessionFilter)) or "")
+    -- Up to the panel's right edge, cut beyond.
+    local right, left = self:GetRight(), self.SessionClear:GetRight()
+    if right and left then self.SessionShown:SetWidth(math.max(0, right - 14 - left - 2)) end
     if not roster then return end
 
     local ids = Ledger.Entries(guild, roster)
@@ -725,7 +708,6 @@ function panel:Refresh()
     self.ShowUndone:SetChecked(showUndone)
     self.PlayerFilter:GenerateMenu()
     self.KindFilter:GenerateMenu()
-    self.SessionFilter:GenerateMenu()
 
     local undoShown = Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)),
         not guild.rosters[roster].archived, selected ~= nil and Current.CanUndo(guild, guild.entries[selected]))
@@ -766,7 +748,7 @@ function panel:ShowPlayer(guid, roster)
     self:Refresh()
 end
 
----Opens the History tab on a session (the Raid tab): its roster chosen, the session filter set, the other filters
+---Opens the History tab on a session (the Raids and Raid tabs): its roster chosen, the session filter set, the other filters
 ---cleared.
 ---@param id string
 function panel:ShowSession(id)

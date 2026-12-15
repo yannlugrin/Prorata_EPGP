@@ -9,8 +9,8 @@ local Sessions = ns.Sessions
 local window = Main.Window
 
 local INFO_TOP = -68
--- The middle of the roster label, at the top of the tab.
-local ROSTER_LINE_MIDDLE = -44
+-- The middle of the line under the roster's.
+local INFO_LINE_MIDDLE = -74
 local LIST_TOP = -100
 local ROW_HEIGHT = 22
 local CLASS_ICON_SIZE = 16
@@ -21,44 +21,12 @@ local REFRESH_INTERVAL = 5
 local SKINNED_CHECKBOX_LABEL_GAP = 6
 local SKINNED_SMALL_CHECKBOX_SIZE = 16
 
--- Short tags, so that a state stays on one line.
-local SKIP_REASONS = {
-    offline = L["Offline"],
-    zone = L["Other zone"],
-    today = L["Rewarded today"],
-    withheld = L["Held back"],
-    unconfirmed = L["Not confirmed"],
-}
-
----@param n number
----@return string
-local function whole(n)
-    return ("%d"):format(math.floor(n + 0.5))
-end
-
----@param n number
----@return string
-local function gain(n)
-    return "+" .. whole(n)
-end
-
----A player's tags: "Guest" for one who isn't a member, then the reasons.
----@param guild Prorata.Guild
----@param roster string
----@param guid string
----@param ... string?
----@return string
-local function state(guild, roster, guid, ...)
-    local parts = {}
-    if not ns.Rosters.IsMember(guild, roster, guid) then parts[1] = L["Guest"] end
-    for i = 1, select("#", ...) do
-        local part = select(i, ...)
-        if part then parts[#parts + 1] = part end
-    end
-    return table.concat(parts, ", ")
-end
-
-local classOf = Lists.ClassOf
+local SessionView = ns.SessionView
+local SKIP_REASONS = SessionView.SKIP_REASONS
+local whole = SessionView.Whole
+local state = SessionView.State
+local createAmount = SessionView.CreateAmount
+local setAmount = SessionView.SetAmount
 
 local panel = CreateFrame("Frame", nil, window)
 panel:SetAllPoints()
@@ -99,14 +67,15 @@ panel.RosterDropdown, panel.RosterLabel = Lists.CreateRosterDropdown(panel,
 panel.RosterText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
 panel.RosterText:SetPoint("LEFT", panel.RosterLabel, "RIGHT", 8, 0)
 
--- After the session's roster: the amounts it gives.
+-- On the line above the list, at its right edge: the amounts the session gives.
 panel.SessionAmounts = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-panel.SessionAmounts:SetPoint("LEFT", panel.RosterText, "RIGHT", 16, 0)
+panel.SessionAmounts:SetPoint("TOPRIGHT", -16, INFO_TOP)
+panel.SessionAmounts:SetJustifyH("RIGHT")
 
 panel.Info = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
--- On the line above the list, at its left edge: where the "once a day" checkbox stands before a session.
+-- On the same line, at its left edge: where the "once a day" checkbox stands before a session.
 panel.Info:SetPoint("TOPLEFT", 16, INFO_TOP)
-panel.Info:SetPoint("TOPRIGHT", -16, INFO_TOP)
+panel.Info:SetPoint("RIGHT", panel.SessionAmounts, "LEFT", -16, 0)
 panel.Info:SetJustifyH("LEFT")
 panel.Info:SetWordWrap(false)
 
@@ -128,48 +97,6 @@ local function createList(nameLeft, columns, frameType, init)
 end
 
 local createNameRegions = Lists.CreateNameRegions
-
----An amount of EP in a row's column, which the leader clicks to give or hold back that EP: white when given, grey
----when not, gold under the mouse while it can be clicked.
----@class Prorata.Amount: Button
----@field tooltip string? what a click does
-
----@param row Frame
----@param column Prorata.Column
----@param onClick fun(row: Prorata.NamedRow)
----@return Prorata.Amount
-local function createAmount(row, column, onClick)
-    local amount = CreateFrame("Button", nil, row)
-    ---@cast amount Prorata.Amount
-    amount:SetPoint("TOPLEFT", row, "TOPRIGHT", column.right - column.width, 0)
-    amount:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", column.right, 0)
-    local text = amount:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    text:SetPoint("RIGHT")
-    amount:SetFontString(text)
-    amount:SetHighlightFontObject("GameFontNormal")
-    amount:SetScript("OnClick", function(self) onClick(self:GetParent()) end)
-    amount:SetScript("OnEnter", function(self)
-        if not self:IsEnabled() or not self.tooltip then return end
-        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-        GameTooltip:SetText(self.tooltip, 1, 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    amount:SetScript("OnLeave", GameTooltip_Hide)
-    return amount
-end
-
----@param amount Prorata.Amount
----@param value number
----@param given boolean
----@param tooltip string? what a click does; nil when it can't be clicked
-local function setAmount(amount, value, given, tooltip)
-    local font = given and "GameFontHighlight" or "GameFontDisable"
-    amount:SetNormalFontObject(font)
-    amount:SetDisabledFontObject(font)
-    amount:SetText(gain(value))
-    amount.tooltip = tooltip
-    amount:SetEnabled(tooltip ~= nil)
-end
 
 local ICON_LEFT = 4
 
@@ -314,8 +241,8 @@ local function createAmountInput(key, label, maxLetters)
 end
 
 panel.StandbyEPInput = createAmountInput("standbyEP", L["Standby EP"], 4)
--- On the roster's line, at the right: the middle of the roster label.
-panel.StandbyEPInput:SetPoint("RIGHT", panel, "TOPRIGHT", -16, ROSTER_LINE_MIDDLE)
+-- On the line under the roster's, at the right.
+panel.StandbyEPInput:SetPoint("RIGHT", panel, "TOPRIGHT", -16, INFO_LINE_MIDDLE)
 panel.StandbyEPInput:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
     GameTooltip:SetText(L["What a standby player gets in this raid: the session EP × the roster's Standby %, unless you type another amount."],
@@ -328,8 +255,8 @@ panel.StartBonusInput:SetPoint("RIGHT", panel.StandbyEPInput.Label, "LEFT", -16,
 panel.SessionEPInput = createAmountInput("sessionEP", L["Session EP"], 4)
 panel.SessionEPInput:SetPoint("RIGHT", panel.StartBonusInput.Label, "LEFT", -16, 0)
 
--- Under the fields, its box under the start of the session EP's label.
-panel.OnceADay:SetPoint("TOPLEFT", panel.SessionEPInput.Label, "BOTTOMLEFT", -4, -12)
+-- On the same line, at the left.
+panel.OnceADay:SetPoint("LEFT", panel, "TOPLEFT", 12, INFO_LINE_MIDDLE)
 
 ---@param input EditBox
 ---@param value number
@@ -340,110 +267,11 @@ local function showAmountInput(input, value, enabled)
     input:SetEnabled(enabled)
 end
 
--- Open session: its attendees ---------------------------------------------------------------------
-
----An attendee of the open session.
----@class Prorata.AttendeeEntry
----@field guid string
----@field name string
----@field class string?
----@field joined number when first seen
----@field atStart boolean
----@field rewarded boolean
----@field undone boolean their entry was undone
----@field earned number the EP got from the session
----@field reason Prorata.SkipReason? why they wait for the EP, while in the group
----@field inGroup boolean
----@field standby boolean? on standby, outside the group
----@field today boolean? on standby, already rewarded by another session that day: nothing to give
----@field skip Prorata.SkipReason? why their part is 0
-
--- From right to left.
-local SESSION_COLUMNS = {
-    { key = "ep", width = 60, label = L["EP"], justify = "RIGHT" },
-    { key = "joined", width = 70, label = L["Joined"] },
-    { key = "version", width = 130, label = L["Version"] },
-    { key = "state", width = 150, label = L["State"] },
-}
-local sessionColumnsWidth = Lists.LayOut(SESSION_COLUMNS)
-local sessionColumns = {}
-for _, column in ipairs(SESSION_COLUMNS) do sessionColumns[column.key] = column end
+-- Open session: its players and items -------------------------------------------------------------
 
 ---@type string? the session shown
 local shownSession
----@type boolean the player may give the EP and end the session: the group's leader, who leads it
-local canManage = false
-
----A click on a waiting player's amount gives them the session's EP.
----@param row Prorata.NamedRow
-local function giveEP(row)
-    local guid = row.entry.guid
-    local guild = Current.Guild()
-    local session = shownSession and guild.sessions[shownSession]
-    if not session then return end
-    local ok = Sessions.Reward(guild, shownSession, guid, Current.Now(), Current.Player(), Current.DayStart())
-    if ok then
-        ns.Print((row.entry.standby and L["%s confirmed as standby on %s."] or L["%s gets the session EP on %s."])
-            :format(ns.Characters.Name(guild, guid), guild.rosters[session.roster].name))
-    end
-    ns.Changed()
-end
-
-local function initAttendeeRow(row, entry)
-    ---@cast entry Prorata.AttendeeEntry
-    if not row.Name then
-        createNameRegions(row, ICON_LEFT, sessionColumnsWidth)
-        row.State = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        Lists.Place(row.State, row, sessionColumns.state)
-        row.State:SetWordWrap(false)
-        row.Joined = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        Lists.Place(row.Joined, row, sessionColumns.joined)
-        row.Version = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        Lists.Place(row.Version, row, sessionColumns.version)
-        row.Version:SetWordWrap(false)
-        row.Amount = createAmount(row, sessionColumns.ep, giveEP)
-        Lists.AddHoverHighlight(row, { row.Amount })
-        row.Me = Lists.CreateRowMark(row)
-        Lists.OpenCardOnClick(row, function(self) return self.entry.guid end)
-    end
-    row.entry = entry
-    local guild = Current.Guild()
-    local session = guild.sessions[shownSession]
-    row.Me:SetShown(entry.guid == Current.Player())
-    Lists.SetClassIcon(row.ClassIcon, entry.class)
-    row.Name:SetText(Lists.ClassColoredName(entry.name, entry.class))
-    local waiting
-    if entry.undone then
-        waiting = L["Undone"]
-    elseif entry.standby and not entry.inGroup then
-        -- On call outside the group: confirmed, or why not yet; another raid gave them EP that day.
-        waiting = entry.today and SKIP_REASONS.today or entry.skip and SKIP_REASONS[entry.skip] or nil
-    elseif not entry.rewarded then
-        waiting = entry.inGroup and (entry.reason and SKIP_REASONS[entry.reason] or L["Waiting"]) or L["Absent"]
-    end
-    row.State:SetText(state(guild, session.roster, entry.guid, entry.standby and L["Standby"] or nil, waiting))
-    row.Version:SetText(entry.inGroup and ns.Live.VersionText(entry.guid) or "")
-    if entry.atStart then
-        row.Joined:SetText(L["At start"])
-    else
-        row.Joined:SetText(date("%H:%M", entry.joined))
-    end
-    if entry.rewarded then
-        setAmount(row.Amount, entry.earned, true, nil)
-    elseif entry.standby then
-        -- What a click gives a standby player: the standby EP.
-        setAmount(row.Amount, session.standbyEP or 0, false,
-            canManage and not entry.today and L["Click: confirm this standby player."] or nil)
-    else
-        -- What a click gives: the session EP; the start bonus is given at the start only.
-        local sessionEP = Sessions.Amounts(guild, shownSession)
-        setAmount(row.Amount, sessionEP, false,
-            canManage and L["Click: give the EP to this player."] or nil)
-    end
-end
-
-local sessionInset, _, sessionBox = createList(ICON_LEFT + CLASS_ICON_SIZE + 6, SESSION_COLUMNS, "Frame",
-    initAttendeeRow)
+local sessionView = SessionView.Create(panel, LIST_TOP, true)
 
 -- Footer -----------------------------------------------------------------------------------------
 
@@ -573,52 +401,11 @@ end
 ---@param id string
 local function showSession(guild, id)
     shownSession = id
-    local session = guild.sessions[id]
-    canManage = Current.IsLeader() and session.leader == Current.Player()
-    local presences = {}
-    for _, member in ipairs(Current.GroupMembers()) do presences[member.guid] = member end
-    local dayStart = Current.DayStart()
-    local entries, rewarded = {}, 0
-    for guid, player in pairs(Sessions.Players(guild, id)) do
-        local presence = presences[guid]
-        local entry = {
-            guid = guid,
-            name = ns.Characters.Name(guild, guid),
-            class = classOf(guild, guid),
-            joined = player.joined,
-            atStart = player.atStart,
-            rewarded = not player.skip and not player.undone,
-            undone = player.undone,
-            earned = player.earned,
-            inGroup = presence ~= nil,
-            reason = Sessions.Waiting(guild, id, player, presence, dayStart),
-            standby = player.standby,
-            skip = player.skip,
-            -- Once a day: another session gave them EP that day, so a click would be refused.
-            today = player.standby and player.skip ~= nil and guild.sessions[id].onceADay
-                and Sessions.RewardedSince(guild, guild.sessions[id].roster, guid, dayStart, player.entry),
-        }
-        if entry.rewarded then rewarded = rewarded + 1 end
-        entries[#entries + 1] = entry
-    end
-    table.sort(entries, function(a, b) return a.name < b.name end)
-    sessionBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
-
-    local sessionEP, startBonusEP = Sessions.Amounts(guild, id)
-    local amountsText = session.standbyEP
-        and L["Session EP %s, start bonus %s, standby EP %s"]:format(whole(sessionEP), whole(startBonusEP),
-            whole(session.standbyEP))
-        or L["Session EP %s, start bonus %s"]:format(whole(sessionEP), whole(startBonusEP))
-    panel.SessionAmounts:SetText(amountsText .. (session.onceADay and "" or (", " .. L["no daily limit"])))
-    local info = L["Started by %s at %s"]:format(ns.Characters.Name(guild, session.startedBy), date("%H:%M", session.started))
-    if session.leader ~= session.startedBy then
-        info = L["%s, led by %s"]:format(info, ns.Characters.Name(guild, session.leader))
-    end
-    if session.looter then
-        info = L["%s, master looter %s"]:format(info, ns.Characters.Name(guild, session.looter))
-    end
-    panel.Info:SetText(info)
-    panel.Summary:SetText(L["%d players, %d got the session EP."]:format(#entries, rewarded))
+    local players, rewarded = sessionView:Show(guild, id)
+    panel.SessionAmounts:SetText(SessionView.AmountsText(guild, id))
+    panel.Info:SetText(SessionView.InfoText(guild, id, true))
+    panel.Summary:SetText(L["%d players, %d got the session EP."]:format(players, rewarded))
+    local canManage = sessionView.canManage
     panel.EndButton:SetShown(canManage)
     panel.HistoryButton:ClearAllPoints()
     if canManage then
@@ -655,12 +442,13 @@ function panel:Refresh()
     local starting = roster ~= nil and not session
     self.Info:SetShown(session ~= nil or (starting and not leader))
     self.SessionAmounts:SetShown(session ~= nil)
+    if not session then self.SessionAmounts:SetText("") end
     startInset:SetShown(starting)
     for _, region in ipairs({ self.OnceADay, self.SessionEPInput, self.SessionEPInput.Label,
         self.StartBonusInput, self.StartBonusInput.Label, self.StandbyEPInput, self.StandbyEPInput.Label }) do
         region:SetShown(starting and leader)
     end
-    sessionInset:SetShown(session ~= nil)
+    sessionView:SetShown(session ~= nil)
     self.StartButton:Hide()
     self.EndButton:Hide()
     self.HistoryButton:Hide()
@@ -703,7 +491,7 @@ ns.Skin.Apply(function(S)
     S.Checkbox(panel.OnceADay)
     panel.OnceADay:SetSize(SKINNED_SMALL_CHECKBOX_SIZE, SKINNED_SMALL_CHECKBOX_SIZE)
     panel.OnceADay:ClearAllPoints()
-    panel.OnceADay:SetPoint("TOPLEFT", panel.SessionEPInput.Label, "BOTTOMLEFT", 0, -16)
+    panel.OnceADay:SetPoint("LEFT", panel, "TOPLEFT", 16, INFO_LINE_MIDDLE)
     panel.OnceADay.Text:SetPoint("LEFT", panel.OnceADay, "RIGHT", SKINNED_CHECKBOX_LABEL_GAP, 0)
     Lists.ClickableLabel(panel.OnceADay)
 end)

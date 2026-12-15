@@ -67,7 +67,9 @@ UI\Loot.lua
 UI\LootPopups.lua
 UI\Main\Window.lua
 UI\Main\Standings.lua
+UI\Main\SessionView.lua
 UI\Main\Raid.lua
+UI\Main\Raids.lua
 UI\Main\Standby.lua
 UI\Main\History.lua
 UI\Main\Rosters.lua

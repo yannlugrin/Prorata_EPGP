@@ -87,8 +87,10 @@ Prorata_EPGP/
 │       ├── Lists.lua              The tabs' lists: columns laid out right to left, sortable headers, class names and icons, footer, the roster dropdown
 │       ├── Window.lua             The main window (ButtonFrameTemplate, closes on Escape) and its tabs (PanelTabButtonTemplate), one hidden by rank (SetTabShown)
 │       ├── Standings.lua          The Standings tab: the standings in a ScrollBox list, sortable, a player's tooltip with their keys, the non-members checkbox, the correction and decay buttons
-│       ├── History.lua            The History tab: the roster's ledger newest first, by player and kind, undone entries shown or not, Undo of the entry chosen
-│       ├── Raid.lua               The Raid tab: the group with the EP each gets (click an amount to give or hold it back) and the start, or the open session's players (with or without EP, undone ones too), End
+│       ├── History.lua            The History tab: the roster's ledger newest first, by player and kind, a raid opened from the Raids or Raid tab, undone entries shown or not, Undo of the entry chosen
+│       ├── SessionView.lua        A raid's players (with or without EP and why, undone ones too) and its items (Sessions.Loot), shared by the Raid and Raids tabs
+│       ├── Raid.lua               The Raid tab: the group with the EP each gets (click an amount to give or hold it back) and the start, or the open session's players and items (SessionView), End
+│       ├── Raids.lua              The Raids tab: the chosen roster's raids grouped by day, named after the leader who started them, searched by leader or date; one opened shows its players and items (SessionView)
 │       ├── Standby.lua            The Standby tab: the standby players of every active roster and open session, Confirm my presence, a click on an unconfirmed EP confirms it, Add standby (a roster's list or your raid), Remove, Clear list
 │       ├── Audit.lua              The Audit tab, for officers: conflicts, keys not fully endorsed, entries removed for a bad signature; a conflict opens its entry in History
 │       ├── Prices.lua             The Prices tab: a ruleset's items with their price set by hand (`itemPrices`), searched by name or ID, with the formula's price; New price (an item shift-clicked or its ID, then its GP, in the game's input popups), Change price, Back to the formula (`Rulesets.SetItemPrice`)

@@ -775,6 +775,30 @@ do
     check(guild.sessions[id].ended == T0 + 3600, "rebuilt from the ledger: ended")
 end
 
+-- A session's items, and the roster's sessions ------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 0 })
+    local link = "|cffa335ee|Hitem:19019::::|h[Thunderfury]|h|r"
+    local first = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 1, P1, T0, true)
+    assert(first)
+    local need = ns.Ledger.Award(guild, main, P2, link, "need", 100, T0 + 2, P1, { session = first })
+    local banked = ns.Ledger.Award(guild, main, P3, link, "bank", nil, T0 + 3, P1, { session = first })
+    local undone = ns.Ledger.Award(guild, main, P1, link, "greed", 10, T0 + 4, P1, { session = first })
+    ns.Ledger.Award(guild, main, P1, link, "need", 50, T0 + 5, OFFICER)
+    ns.Ledger.Revert(guild, undone, T0 + 6, OFFICER)
+    ns.Sessions.End(guild, first, T0 + 8, P1)
+    local loot = ns.Sessions.Loot(guild, first)
+    check(#loot == 3 and loot[1].id == need and loot[2].id == banked and loot[3].id == undone,
+        "a session's items in the order given, disenchant and bank too, not those outside it")
+    check(loot[1].amount == 100 and loot[2].amount == nil and loot[3].undone and not loot[1].undone,
+        "their GP, none for the bank, an undone one marked")
+    local second = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 10, P1, T0, true)
+    local sessions = ns.Sessions.OfRoster(guild, main)
+    check(#sessions == 2 and sessions[1] == second and sessions[2] == first, "the roster's sessions, the newest first")
+    check(#ns.Sessions.Loot(guild, second) == 0, "a session without items")
+end
+
 -- Standby EP chosen at the start ------------------------------------------------------------------
 
 do
