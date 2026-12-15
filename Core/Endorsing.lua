@@ -6,8 +6,8 @@ local _, ns = ...
 ---Asking: every few seconds, out of combat, once the guild is greeted and sync is quiet (a key entry written before the
 ---guild's entries arrive could take a root that exists already), Registry.Plan says what the key needs. A key entry is
 ---written when it can be; else one guild member online with Prorata is asked by whisper: an officer for their
----endorsement, then another player to witness it, one who isn't an officer first (any member for a key needed at once,
----when no officer can be asked). The endorsements that come back are checked, then held in the saved data until the key
+---endorsement, then another player to witness it, one who isn't an officer first, the same one asked again after a
+---minute when no other can be (any member for a key needed at once, when no officer can be asked). The endorsements that come back are checked, then held in the saved data until the key
 ---entry is written.
 ---
 ---Giving: a guild member who asks gets this character's endorsement of the key their messages carry (the game
@@ -21,6 +21,9 @@ ns.Endorsing = Endorsing
 local CHECK_EVERY = 20
 -- Seconds an ask waits for its answer before another player is asked, and before the same player is asked again.
 local ASK_WAIT, ASK_AGAIN = 15, 300
+-- Seconds before the same player is asked again to witness, when no other player can be: a player who just joined the
+-- guild may not be in their guild list yet, and their ask is then ignored.
+local WITNESS_AGAIN = 60
 -- Seconds before answering the same player's ask again.
 local ANSWER_AGAIN = 10
 
@@ -77,12 +80,19 @@ local function ask(guild, guildKey, me, plan, held)
     if now < waitingUntil then return end
     local endorsed = {}
     for _, e in ipairs(held) do endorsed[e.by] = true end
+    ---Whether the member was last asked at least that many seconds ago.
+    ---@param member Prorata.GuildMember
+    ---@param wait number
+    ---@return boolean
+    local function askable(member, wait)
+        return now - (asked[member.guid] or -wait) >= wait
+    end
     local officers, others = {}, {}
     for _, member in ipairs(ns.Current.GuildMembers()) do
         local version = ns.Versions.Of(member.guid)
         -- Not a character of this account (the ledger registers its key for them): it shares this key.
         if member.online and member.guid ~= me and member.rankIndex and version
-            and version.protocol >= ns.Versions.PROTOCOL and now - (asked[member.guid] or -ASK_AGAIN) >= ASK_AGAIN
+            and version.protocol >= ns.Versions.PROTOCOL and askable(member, WITNESS_AGAIN)
             and not ns.Registry.SharesKey(guild, member.guid, ns.Keys.Public()) then
             if ns.Registry.IsOfficer(guild, member.rankIndex) then
                 officers[#officers + 1] = member
@@ -93,15 +103,25 @@ local function ask(guild, guildKey, me, plan, held)
     end
     local target
     if plan.ask == "witness" then
-        -- Any player but the officer: one who isn't an officer first.
-        for _, list in ipairs({ others, officers }) do
-            for _, member in ipairs(list) do
-                if member.guid ~= plan.officer.by and not ns.Registry.SharesKey(guild, member.guid, plan.officer.pubkey) then
-                    target = target or member
+        -- Any player but the officer: one who isn't an officer first; one not asked in ASK_AGAIN first, else asked
+        -- again after WITNESS_AGAIN.
+        for _, wait in ipairs({ ASK_AGAIN, WITNESS_AGAIN }) do
+            for _, list in ipairs({ others, officers }) do
+                for _, member in ipairs(list) do
+                    if member.guid ~= plan.officer.by and askable(member, wait)
+                        and not ns.Registry.SharesKey(guild, member.guid, plan.officer.pubkey) then
+                        target = target or member
+                    end
                 end
             end
         end
     else
+        -- An officer's endorsement: the same player asked again after ASK_AGAIN only.
+        for _, list in ipairs({ officers, others }) do
+            for i = #list, 1, -1 do
+                if not askable(list[i], ASK_AGAIN) then table.remove(list, i) end
+            end
+        end
         for _, member in ipairs(officers) do
             if not endorsed[member.guid] then target = target or member end
         end

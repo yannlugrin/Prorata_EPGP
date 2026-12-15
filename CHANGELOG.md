@@ -13,6 +13,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- A new player's key is registered sooner: when only one player can witness it and didn't answer (they may not see the new player in the guild yet), they are asked again after 1 minute instead of 5.
 - The minimap button's menu: *Open Prorata* in place of *Standings*, and *Loot window* and *Award* for who awards loot.
 - Out of a group, there's no session: when the session's leader has been out of any group for 30 minutes (they left it, the group broke up, or they logged back in alone; counted across logins) and nobody took the session over, it ends by itself, so that raids nobody ended don't stay open. When the last two players of its group part, the group is gone, and the session ends at once: its leader's Prorata ends it, told by theirs if the leader is elsewhere and online.
 - The GP formula's defaults: base 100 and item level step 30, for phases 10 item levels apart. An epic chest of item level 70 costs 503 GP, the previous phase's items cost 79% of the new ones, and a phase's items twice those of three phases before. When a new phase comes out, multiply the base by 0.794 to keep its chest at about 500. A ruleset still on the defaults gets the new prices.
