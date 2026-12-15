@@ -4,6 +4,17 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.1.0-beta.4] - 2026-12-15
+
+A beta to test the master looter's trades and raids that end by themselves. Your data is kept. Everyone in the test should update: a new player's key, and a raid's start and end, depend on the other players' Prorata too.
+
+- Trades: with *Fill trades* (on by default), opening a trade with a winner puts the items they won from your bags in the trade window. Once traded, the item shows as given in the loot window, whose list is now kept across a /reload or a logout.
+- Raids: starting one needs a group, its lead and master loot, then two witnesses. A raid ends by itself when its group is gone, or when its leader has been out of any group for 30 minutes. An officer can end a forgotten raid from the History tab.
+- The GP formula's defaults changed again: an epic chest of item level 70 costs about 500 GP. A ruleset still on the defaults gets the new prices.
+- The minimap button's menu opens the loot window and the award dialog.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Added
 
 - *Fill trades* in the loot window, on by default: when you trade with a winner, the items they won that are in your bags go in the trade window by themselves, items shift-clicked into the list included.
@@ -113,7 +124,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0-beta.3...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0-beta.4...HEAD
+[0.1.0-beta.4]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.4
 [0.1.0-beta.3]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.1
