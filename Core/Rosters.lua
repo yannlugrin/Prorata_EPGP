@@ -38,9 +38,9 @@ Rosters.DEFAULT_SETTINGS = {
     startingEP = 0,
     baseGP = 500,
     minEP = 0,
-    sessionEP = 100,
-    startBonusEP = 0,
-    decayPercent = 10,
+    sessionEP = 1000,
+    startBonusEP = 100,
+    decayPercent = 15,
     standbyPercent = 100,
     standbyConfirm = 1,
 }

@@ -13,8 +13,8 @@ ns.Prices = Prices
 ---A ruleset's price settings; a value not set takes its default.
 ---@class Prorata.PriceSettings
 ---@field base number the price of an epic of slot modifier 1 at item level 0; by default an epic chest of item level
----65 costs 500
----@field ilvlStep number the item levels that double a price; by default 10, twice the 5 item levels between raids
+---70 costs 503
+---@field ilvlStep number the item levels that double a price; by default 30, three phases of 10 item levels
 ---@field decimals integer the decimals prices keep: 0, 1 or 2
 ---@field offsets table<string, number> the quality offsets, by key of Prices.QUALITY_KEYS
 ---@field uses table<string, boolean> whether each use ("hunter", "tank", "offHand") changes a weapon's or a shield's
@@ -24,8 +24,8 @@ ns.Prices = Prices
 ---@field mods table<string, number> the slot modifiers, and those by use in their place
 
 Prices.DEFAULTS = {
-    base = 5.525,
-    ilvlStep = 10,
+    base = 100,
+    ilvlStep = 30,
     decimals = 0,
     -- epgpweb's rarity − 4.
     offsets = { uncommon = -2, rare = -1, epic = 0, legendary = 1 },

@@ -764,7 +764,7 @@ end
 -- A session left open, ended by an officer ---------------------------------------------------------
 
 do
-    local guild, main = fresh({ sessionEP = 100 })
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 0 })
     local id = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 1, P1, T0, true)
     assert(id)
     check(ns.Sessions.End(guild, id, T0 + 3600, OFFICER) and guild.sessions[id].ended == T0 + 3600,
@@ -1691,10 +1691,10 @@ do
     check(ns.Prices.Price(web, 226, EPIC, "twoHand") == 399, "epgpweb: an epic two-hander of ilvl 226 is 399 GP")
     check(ns.Prices.Price(web, 200, RARE, "twoHand") == 99, "epgpweb: a rare two-hander of ilvl 200 is 99 GP")
 
-    check(ns.Prices.Price(settings, 65, EPIC, "major") == 500, "an epic chest of ilvl 65 is 500 GP")
-    check(ns.Prices.Price(settings, 65, EPIC, "minor") == 250, "an epic neck of ilvl 65 is 250 GP")
-    check(ns.Prices.Price(settings, 65, EPIC, "medium") == 375, "epic shoulders of ilvl 65 are 375 GP")
-    check(ns.Prices.Price(settings, 75, EPIC, "major") == 1000, "10 item levels more double the price")
+    check(ns.Prices.Price(settings, 65, EPIC, "major") == 448, "an epic chest of ilvl 65 is 448 GP")
+    check(ns.Prices.Price(settings, 65, EPIC, "minor") == 224, "an epic neck of ilvl 65 is 224 GP")
+    check(ns.Prices.Price(settings, 65, EPIC, "medium") == 336, "epic shoulders of ilvl 65 are 336 GP")
+    check(ns.Prices.Price(settings, 95, EPIC, "major") == 897, "30 item levels more double the price")
     check(ns.Prices.Price(settings, 65, COMMON, "major") == nil, "a common item has no price")
     check(ns.Prices.Price(settings, 65, EPIC, nil) == nil, "an item without a slot has no price")
 
@@ -1786,9 +1786,9 @@ do
     local rare = ns.Prices.Price(settings, 65, RARE, "major")
     check(set("offsets.rare", -0.5), "a quality's offset is changed")
     settings = ns.Prices.Settings(ruleset())
-    check(ns.Prices.Price(settings, 65, RARE, "major") > rare and ns.Prices.Price(settings, 65, EPIC, "major") == 500,
+    check(ns.Prices.Price(settings, 65, RARE, "major") > rare and ns.Prices.Price(settings, 65, EPIC, "major") == 448,
         "the rare's price follows its offset, the epic's doesn't move")
-    check(ns.Prices.Price(settings, 65, LEGENDARY, "major") == 1000, "a legendary is twice an epic by default")
+    check(ns.Prices.Price(settings, 65, LEGENDARY, "major") == 897, "a legendary is twice an epic by default")
 
     -- A use turned off: the slot's price for it, and nobody asked about it; the other uses keep theirs.
     check(set("uses.tank", false), "the tank's prices turned off")
@@ -1824,10 +1824,10 @@ do
     check(modOf(settings, "mainHand", { hunter = true }) == 0.4 and modOf(settings, "mainHand", { tank = true }) == 0.6
         and modOf(settings, "mainHand", { offHand = true }) == 1.5, "a main-hand: the hunter's or the tank's, never the off-hand's")
     check(modOf(settings, "oneHand", { hunter = true, tank = true, offHand = true }) == 0.4, "the hunter's comes first")
-    -- An epic one-hander of item level 65: 500.07 × 0.4, × 0.6, × 0.25, rounded down.
+    -- An epic one-hander of item level 65: 448.98 × 0.4, × 0.6, × 0.25, rounded down.
     local groups = ns.Prices.UsePrices(settings, 65, EPIC, "oneHand")
     check(#groups == 3 and groups[1].uses[1] == "hunter" and groups[2].uses[1] == "tank"
-        and groups[3].uses[1] == "offHand" and groups[3].gp == 125, "different prices, one group each, hunter first")
+        and groups[3].uses[1] == "offHand" and groups[3].gp == 112, "different prices, one group each, hunter first")
     set("mods.tankOneHand", 0.4)
     settings = ns.Prices.Settings(ruleset())
     groups = ns.Prices.UsePrices(settings, 65, EPIC, "oneHand")
@@ -1843,14 +1843,14 @@ do
     check(select(2, set("base", 0)) == "value" and select(2, set("base", "50")) == "value"
         and select(2, set("offSpecPercent", 101)) == "value" and select(2, set("mods.twoHand", -1)) == "value",
         "a value out of its limits is refused")
-    check(set("base", 60) and set("base", 5.525) and ruleset().priceSettings.base.value == nil,
+    check(set("base", 60) and set("base", 100) and ruleset().priceSettings.base.value == nil,
         "the default value is kept as the default")
     local before = count(guild.entries)
-    check(set("base", 5.525) and count(guild.entries) == before, "a setting unchanged writes nothing")
+    check(set("base", 100) and count(guild.entries) == before, "a setting unchanged writes nothing")
     set("base", 60)
     ns.Rulesets.ResetPriceSettings(guild, ns.Rulesets.DEFAULT, T0 + 1, OTHER)
     settings = ns.Prices.Settings(ruleset())
-    check(settings.base == 5.525 and settings.uses.tank and settings.offsets.rare == -1 and settings.offSpecPercent == 0,
+    check(settings.base == 100 and settings.uses.tank and settings.offsets.rare == -1 and settings.offSpecPercent == 0,
         "a reset puts every setting back")
     local resets = 0
     for _, entry in pairs(guild.entries) do
@@ -1942,7 +1942,7 @@ do
 
     local raid10, err = R.Create(guild, "  Raid   10 ", DEFAULT_NAME, tick(), OFFICER)
     check(raid10 and not err and guild.rulesets[raid10].name == "Raid 10", "a ruleset is created, its name cleaned")
-    check(ns.Prices.Settings(guild.rulesets[raid10]).base == 5.525, "a new ruleset starts from the default formula")
+    check(ns.Prices.Settings(guild.rulesets[raid10]).base == 100, "a new ruleset starts from the default formula")
     check(select(2, R.Create(guild, "raid 10", DEFAULT_NAME, t, OFFICER)) == "taken"
         and select(2, R.Create(guild, "DEFAULT", DEFAULT_NAME, t, OFFICER)) == "taken"
         and select(2, R.Create(guild, " ", DEFAULT_NAME, t, OFFICER)) == "name"
