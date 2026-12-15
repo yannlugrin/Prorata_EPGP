@@ -236,6 +236,7 @@ L["disenchant"] = true
 L["Disenchant"] = true
 L["Each permission goes to a guild rank and every rank above it. The guild master always has them all. Outside a guild, everything is allowed."] = true
 L["End session"] = true
+L["End the session on %s led by %s, started %s? Its players keep their EP."] = true
 L["Endorsed by %s."] = true
 L["Endorsed so far by %s."] = true
 L["Endorsements of your key waiting for its key entry: %s."] = true

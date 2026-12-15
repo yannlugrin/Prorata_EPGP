@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- An officer can end a raid nobody ended: in the History tab, pick it in the *Session* filter, then *End session*. Its players keep their EP.
+
 ### Changed
 
 - Starting a session needs a group with master loot as its loot method. The Raid tab and `/prorata start` say what to do first: form a group, then set master loot, then have two other group members with Prorata to witness it.

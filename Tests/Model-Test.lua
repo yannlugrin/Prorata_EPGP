@@ -761,6 +761,20 @@ do
         "an empty list isn't cleared")
 end
 
+-- A session left open, ended by an officer ---------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100 })
+    local id = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 1, P1, T0, true)
+    assert(id)
+    check(ns.Sessions.End(guild, id, T0 + 3600, OFFICER) and guild.sessions[id].ended == T0 + 3600,
+        "an officer ends a session its leader left open")
+    check(ns.Sessions.OpenBy(guild, P1) == nil and near(ns.Standings.Balances(guild, main)[P2].ep, 100),
+        "its leader can start another; its players keep their EP")
+    ns.State.Rebuild(guild)
+    check(guild.sessions[id].ended == T0 + 3600, "rebuilt from the ledger: ended")
+end
+
 -- Standby EP chosen at the start ------------------------------------------------------------------
 
 do

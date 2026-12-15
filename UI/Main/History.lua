@@ -580,6 +580,23 @@ panel.UndoButton:SetScript("OnClick", function()
     end)
 end)
 
+-- A session left open (its leader gone to bed): an officer, or its leader, ends it from its history.
+panel.EndButton = Lists.CreateButton(footer.Content, L["End session"])
+panel.EndButton:SetScript("OnClick", function()
+    local guild, id = Current.Guild(), sessionFilter
+    local session = id and guild.sessions[id]
+    if not session or session.ended then return end
+    local text = L["End the session on %s led by %s, started %s? Its players keep their EP."]:format(
+        guild.rosters[session.roster].name, ns.Characters.Name(guild, session.leader),
+        ns.Store.FormatDate(session.started, "long", true))
+    StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
+        if ns.Sessions.End(guild, id, Current.Now(), Current.Player()) then
+            ns.Print(L["Session on %s ended."]:format(guild.rosters[session.roster].name))
+        end
+        ns.Changed()
+    end)
+end)
+
 -- No roster --------------------------------------------------------------------------------------
 
 -- In place of the list and the footer while the guild has no roster, or none is chosen.
@@ -710,8 +727,18 @@ function panel:Refresh()
     self.KindFilter:GenerateMenu()
     self.SessionFilter:GenerateMenu()
 
-    Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)), not guild.rosters[roster].archived,
-        selected ~= nil and Current.CanUndo(guild, guild.entries[selected]))
+    local undoShown = Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)),
+        not guild.rosters[roster].archived, selected ~= nil and Current.CanUndo(guild, guild.entries[selected]))
+    -- The session shown, still open: an officer or its leader ends it. Not undone: an undone one is over already.
+    local open = sessionFilter and ns.Sessions.Open(guild, roster)
+    local isOpen = false
+    for _, id in ipairs(open or {}) do
+        if id == sessionFilter then isOpen = true end
+    end
+    Lists.SetAllowed(self.EndButton, "epgp", nil, isOpen,
+        isOpen and guild.sessions[sessionFilter].leader == Current.Player())
+    self.EndButton:ClearAllPoints()
+    self.EndButton:SetPoint("RIGHT", undoShown and self.UndoButton or self.ExportButton, "LEFT", -4, 0)
 end
 
 ---Opens the History tab on an entry (the Audit tab): its roster chosen, every filter cleared, the entry chosen and
