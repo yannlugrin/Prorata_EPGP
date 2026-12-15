@@ -4,7 +4,7 @@ An EPGP system using a dynamic formula, made to handle multiple rosters and raid
 
 For **World of Warcraft: Forever** only. Source code, issues and releases: [github.com/yannlugrin/Prorata_EPGP](https://github.com/yannlugrin/Prorata_EPGP).
 
-> **Beta.** A version to test with your guild: the ledger is shared and checked by every player's Prorata, raid sessions are witnessed by two group members, and the loot window (with its trades), the GP formula, the History tab and the bench (standby players) are in. Everyone in the test needs the same version. Please report what goes wrong or any suggestion (see [Reporting a problem](#reporting-a-problem)).
+> Everyone in your guild who uses Prorata should have the same version: the ledger is shared and checked by every player's Prorata. Please report what goes wrong or any suggestion (see [Reporting a problem](#reporting-a-problem)).
 
 ## Features
 
