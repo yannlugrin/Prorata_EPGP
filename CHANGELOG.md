@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- A *Prices* tab: the items whose GP price is set by hand in a ruleset, with the formula's price beside it, searched by name or ID. Officers who change the GP formula add a price there, change one, or put the item back to the formula.
+
 ### Changed
 
 - An award says so in chat: "Prorata: [item] awarded to Name (need, 45 GP)", in place of "Prorata: [item] to Name (…)".

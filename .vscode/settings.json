@@ -62,7 +62,11 @@
         "NUM_BAG_SLOTS",
         "ERR_TRADE_COMPLETE",
         "ERR_TRADE_CANCELLED",
-        "TradeFrame"
+        "TradeFrame",
+        "StaticPopupDialogs",
+        "StaticPopup_StandardNonEmptyTextHandler",
+        "StaticPopup_StandardEditBoxOnEscapePressed",
+        "StaticPopup_Show"
     ],
     "Lua.type.weakUnionCheck": true
 }

@@ -71,5 +71,6 @@ UI\Main\Raid.lua
 UI\Main\Standby.lua
 UI\Main\History.lua
 UI\Main\Rosters.lua
+UI\Main\Prices.lua
 UI\Main\Audit.lua
 UI\PlayerCard.lua

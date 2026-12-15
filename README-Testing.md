@@ -184,6 +184,17 @@ Restart the client first: the tab is a new file. In a guild, with *Manage the ro
 - *Delete* on the archived roster: the confirmation gives its members, ledger entries and sessions; *Yes*: it's gone, no roster chosen. *No*: nothing changes.
 - A change from a command (`/prorata roster add <name>`, `/prorata roster set baseGP 2`) shows in the open tab at once.
 
+## Main window: Prices
+
+- Set two prices first: `/prorata item <link> 150`, and another item from the loot window with *Keep the GP typed as its price*.
+- The *Prices* tab, after *Rosters*: the ruleset dropdown shows the chosen roster's ruleset; both items are listed by name, with their icon, GP, the formula's price (or "-" while the game hasn't the item), who set it and when. Hovering a row shows the item's tooltip. The footer counts them.
+- Search: type part of a name, or an item ID: only matching items stay; nothing matches: "No item matches the search."; clear it (×): all come back.
+- Another ruleset in the dropdown: its own items; one without any says how to set a price.
+- As a rank that changes the GP formula: select an item, *Change price*: the popup has its price selected; type 200 and accept: the row shows 200, and `/prorata item <link>` says so. A word in place of a number: "Type the GP.", nothing changes. *Back to the formula*: the item leaves the list, and its tooltip shows the formula's price again.
+- *New price*: the popup asks for an item; shift-click one (its link shows in the field) or type its ID, then *Next*: a second popup asks its GP, the formula's selected (empty for an item without one). Type 120: the item is listed and chosen, at 120. An ID that's no item: "No item with the ID …"; a word: "Shift-click an item, or type its ID and Enter". An item that already has a price: its price is the one shown, and the new one replaces it.
+- Without that rank: no *New price*, *Change price* nor *Back to the formula*.
+- A price set by another player shows at once when it arrives.
+
 ## Main window: Raid
 
 Alone, the group is you; with a friend, try the greyed players too. Starting a session needs two other group members with Prorata, on other accounts (Witnessed sessions above).
