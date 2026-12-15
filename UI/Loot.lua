@@ -828,20 +828,6 @@ window.NoCandidates = candidatesInset:CreateFontString(nil, "OVERLAY", "GameFont
 window.NoCandidates:SetPoint("CENTER")
 window.NoCandidates:SetWidth(WIDTH - RIGHT_LEFT - 80)
 
--- An item without a price: the GP typed for its award kept as its price, as /prorata item does; temporary while
--- ticked (ticked again for each item), confirmed later in the Prices tab.
-local temporaryPrice, temporaryPriceItem = true, nil
-window.KeepPrice = Dialogs.CreateCheckbox(window, L["Temporary price"], window, "TOPLEFT", RIGHT_LEFT, LIST_TOP)
-window.KeepPrice:SetScript("OnClick", function(self) temporaryPrice = self:GetChecked() == true end)
-window.KeepPrice:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(L["Temporary price"], 1, 1, 1)
-    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Prices tab, and the awards made at it get the confirmed price."],
-        nil, nil, nil, true)
-    GameTooltip:Show()
-end)
-window.KeepPrice:SetScript("OnLeave", GameTooltip_Hide)
-
 -- The chosen item's answers: sending it, the time left, closing them now.
 window.SendButton = Dialogs.CreateButton(window, L["Send to the group"])
 window.SendButton:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, LIST_TOP)
@@ -865,6 +851,20 @@ window.GP:SetScript("OnTextChanged", function(self, userInput)
     award.gp, award.edited = ns.Prices.Parse(self:GetText()), true
     window:Refresh()
 end)
+
+-- An item without a price: the GP typed for its award kept as its price, as /prorata item does; temporary while
+-- ticked (ticked again for each item), confirmed later in the Prices tab. Right of the GP it is about.
+local temporaryPrice, temporaryPriceItem = true, nil
+window.KeepPrice = Dialogs.CreateCheckbox(window, L["Temporary price"], window.GP, "RIGHT", 12, 0)
+window.KeepPrice:SetScript("OnClick", function(self) temporaryPrice = self:GetChecked() == true end)
+window.KeepPrice:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L["Temporary price"], 1, 1, 1)
+    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Prices tab, and the awards made at it get the confirmed price."],
+        nil, nil, nil, true)
+    GameTooltip:Show()
+end)
+window.KeepPrice:SetScript("OnLeave", GameTooltip_Hide)
 
 window.AwardButton = Dialogs.CreateButton(window, L["Award"])
 window.AwardButton:SetPoint("LEFT", window.GP, "RIGHT", 10, 0)
@@ -1353,8 +1353,15 @@ function window:Refresh()
     local noPrice = item ~= nil and not entry and roster ~= nil and Current.Price(rulesetOf(guild), item.link) == nil
     self.KeepPrice:SetChecked(temporaryPrice)
     local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
-    Lists.SetAllowed(self.KeepPrice, "config", outcome and Prices.Share(Prices.Settings(rulesetOf(guild)), outcome) > 0 or false,
-        noPrice and canHandle)
+    local keepShown = Lists.SetAllowed(self.KeepPrice, "config",
+        outcome and Prices.Share(Prices.Settings(rulesetOf(guild)), outcome) > 0 or false, noPrice and canHandle)
+    -- The award after the GP, or after the box when it shows.
+    self.AwardButton:ClearAllPoints()
+    if keepShown then
+        self.AwardButton:SetPoint("LEFT", self.KeepPrice.Text, "RIGHT", 12, 0)
+    else
+        self.AwardButton:SetPoint("LEFT", self.GP, "RIGHT", 10, 0)
+    end
     Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
     Dialogs.ShowLastAward(self.LastAward, guild, roster)
 

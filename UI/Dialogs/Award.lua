@@ -43,9 +43,12 @@ local OUTCOMES = {
 ---@field offHand boolean
 ---@field gp number? the GP typed or computed
 ---@field edited boolean the GP was typed
+---@field temporaryPrice boolean an item without a price: the GP typed kept as its price, temporary; ticked again for
+---each item
+---@field temporaryPriceItem string? the item it was ticked again for
 
 ---@type Prorata.AwardState
-local state = { outcome = "need", tank = false, offHand = false, edited = false, locked = false }
+local state = { outcome = "need", tank = false, offHand = false, edited = false, locked = false, temporaryPrice = true }
 
 ---A player a winner is chosen among.
 ---@class Prorata.AwardCandidate
@@ -307,6 +310,18 @@ dialog.GP:SetScript("OnTextChanged", function(self, userInput)
 end)
 dialog.GPSource = dialog:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 dialog.GPSource:SetPoint("LEFT", dialog.GP, "RIGHT", 10, 0)
+-- An item without a price: the GP typed for its award kept as its price, temporary while ticked, confirmed later in
+-- the Prices tab. Right of the GP it is about.
+dialog.KeepPrice = Dialogs.CreateCheckbox(dialog, L["Temporary price"], dialog.GPSource, "RIGHT", 12, 0)
+dialog.KeepPrice:SetScript("OnClick", function(self) state.temporaryPrice = self:GetChecked() == true end)
+dialog.KeepPrice:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L["Temporary price"], 1, 1, 1)
+    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Prices tab, and the awards made at it get the confirmed price."],
+        nil, nil, nil, true)
+    GameTooltip:Show()
+end)
+dialog.KeepPrice:SetScript("OnLeave", GameTooltip_Hide)
 dialog.ResetGP = Lists.CreateButton(dialog, L["Reset"])
 dialog.ResetGP:SetPoint("LEFT", dialog.GPSource, "RIGHT", 10, 0)
 dialog.ResetGP:SetScript("OnClick", function()
@@ -405,13 +420,26 @@ dialog.AwardButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local award = pending(guild)
     if not award or not state.roster then return end
+    -- Without a price: the price this GP is the share of, to keep, temporary while ticked.
+    local settings = Prices.Settings(rulesetOf(guild))
+    local share = Prices.Share(settings, award.outcome)
+    local keep = dialog.KeepPrice:IsShown() and award.amount and Current.Can("config") and share > 0
+        and Prices.Round(settings, award.amount / share) or nil
+    local temporary = keep and state.temporaryPrice or nil
     local id = ns.Ledger.Award(guild, state.roster, award.players[1], award.item, award.outcome, award.amount,
         Current.Now(), Current.Player(), { use = award.use, session = Current.SessionOf(guild, state.roster),
-            temporary = award.amount and Current.IsTemporary(rulesetOf(guild), award.item) or nil })
+            temporary = award.amount and (temporary or (not keep and Current.IsTemporary(rulesetOf(guild), award.item)))
+                or nil })
     if not id then return end
     local text = Dialogs.AwardedText(guild, guild.entries[id])
     ns.Print(text)
     Dialogs.Announce(text)
+    local itemID = Current.ItemID(award.item)
+    if keep and itemID and Current.SetItemPrice(guild, select(2, ns.Rulesets.OfRoster(guild, state.roster)), itemID, keep,
+        temporary) then
+        ns.Print((temporary and L["%s: temporary price set to %s GP, whatever its use."]
+            or L["%s: price set to %s GP, whatever its use."]):format(award.item, Prices.Show(keep)))
+    end
     -- Ready for the next item.
     state.link, state.winner, state.edited, state.outcome = nil, nil, false, "need"
     state.tank, state.offHand = false, false
@@ -522,6 +550,11 @@ function dialog:Refresh()
         self.GPSource:SetText(state.link and L["no price: type one"] or "")
     end
     self.ResetGP:SetShown(not noGP and state.edited and price ~= nil)
+    -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
+    if state.link ~= state.temporaryPriceItem then state.temporaryPrice, state.temporaryPriceItem = true, state.link end
+    self.KeepPrice:SetChecked(state.temporaryPrice)
+    Lists.SetAllowed(self.KeepPrice, "config", not NO_GP[state.outcome] and Prices.Share(settings, state.outcome) > 0,
+        not noGP and state.link ~= nil and price == nil and not setPrice)
 
     -- The line the group will read.
     local award = pending(guild)

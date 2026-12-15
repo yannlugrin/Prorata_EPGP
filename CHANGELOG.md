@@ -7,7 +7,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 ### Added
 
 - *Add from the guild* in the Rosters tab: the guild's members not in the roster, filtered by rank, online or not, and by name; tick them (or *Tick all shown*) and add them all at once, in one entry, each with the starting EP once.
-- Temporary prices, for items the formula can't price (no item level, a token nobody priced before the raid): in the loot window, *Temporary price* (ticked by default) keeps the GP typed as the item's price, marked temporary; `/prorata item <link> <GP> temp` sets one too. Its awards are temporary as well, and follow the price until it is confirmed with *Confirm price* in the Prices tab, which marks the temporary prices. The Audit tab lists the temporary prices and their awards. Everyone needs this version.
+- Temporary prices, for items the formula can't price (no item level, a token nobody priced before the raid): in the loot window and the award dialog, *Temporary price* (right of the GP field, ticked by default) keeps the GP typed as the item's price, marked temporary; `/prorata item <link> <GP> temp` sets one too. Its awards are temporary as well, and follow the price until it is confirmed with *Confirm price* in the Prices tab, which marks the temporary prices. The Audit tab lists the temporary prices and their awards. Everyone needs this version.
 
 ### Changed
 
