@@ -8,6 +8,7 @@ local Current = ns.Current
 local Prices = ns.Prices
 local Loot = ns.Loot
 local Comm = ns.Comm
+local issecretvalue = issecretvalue or function() return false end
 
 -- The loot window: the items to award, from the game's loot window or shift-clicked, and for the one chosen, its
 -- candidates ranked by response, priority and roll. The master looter awards it to the first, or to the disenchanter,
@@ -59,6 +60,7 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field given boolean? given by master loot
 ---@field left boolean? gone from its body's loot without Prorata giving it: to someone, or into your bags
 ---@field bagBase integer? how many of it your bags held when it was looted, to see it come into them
+---@field traded boolean? traded to its winner
 
 ---A candidate, as the window knows them.
 ---@class Prorata.LootCandidate: Prorata.Candidate
@@ -206,12 +208,15 @@ local function inBags(item)
     return item.left == true and item.bagBase ~= nil and bagCount(item.link) > item.bagBase
 end
 
----Whether you have the item to trade to its winner: in your bags, awarded to someone else.
+---Whether you have the item to trade to its winner: in your bags, awarded to someone else, not traded yet. Looted, it
+---left the loot into your bags; added by hand, your bags hold one.
 ---@param item Prorata.LootItem
 ---@param entry Prorata.Entry? its award
 ---@return boolean
 local function toTrade(item, entry)
-    return entry ~= nil and inBags(item) and entry.players[1] ~= Current.Player()
+    if entry == nil or item.traded or entry.players[1] == Current.Player() then return false end
+    if item.source then return inBags(item) end
+    return bagCount(item.link) > 0
 end
 
 ---Whether the awarded item still has to reach its winner through you: by master loot, or by trade.
@@ -340,6 +345,17 @@ end
 
 window.ItemsLabel = Dialogs.AddLabel(window, "", LIST_TOP)
 
+-- Trading with a winner puts their items from your bags in the trade window. Under the item list.
+window.FillTrades = Dialogs.CreateCheckbox(window, L["Fill trades"], window, "BOTTOMLEFT", Dialogs.SIDE, AWARD_Y + 30)
+window.FillTrades:SetScript("OnClick", function(self) ns.settings.loot.fillTrades = self:GetChecked() == true end)
+window.FillTrades:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(L["When you trade with a winner, the items they won that are in your bags go in the trade window."],
+        1, 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+window.FillTrades:SetScript("OnLeave", GameTooltip_Hide)
+
 -- Clearing the list: the awarded items, or all, asked first when some have no winner yet.
 window.Clear = Dialogs.CreateDropdown(window, 90)
 window.Clear:SetPoint("RIGHT", window, "TOPLEFT", Dialogs.SIDE + LEFT_WIDTH, LIST_TOP)
@@ -367,7 +383,8 @@ end)
 
 local itemsInset = CreateFrame("Frame", nil, window, "InsetFrameTemplate")
 itemsInset:SetPoint("TOPLEFT", Dialogs.SIDE - 4, LIST_TOP - 14)
-itemsInset:SetPoint("BOTTOMLEFT", Dialogs.SIDE - 4, AWARD_Y + 16)
+-- Above Fill trades.
+itemsInset:SetPoint("BOTTOMLEFT", Dialogs.SIDE - 4, AWARD_Y + 46)
 itemsInset:SetWidth(LEFT_WIDTH + 8)
 
 local itemsBox = CreateFrame("Frame", nil, itemsInset, "WowScrollBoxList")
@@ -1276,6 +1293,7 @@ function window:Refresh()
 
     -- The items.
     self.ItemsLabel:SetText(L["Items (%d)"]:format(#items))
+    self.FillTrades:SetChecked(ns.settings.loot.fillTrades)
     itemsBox:SetDataProvider(CreateDataProvider(items), ScrollBoxConstants.RetainScrollPosition)
     self.NoItems:SetShown(items[1] == nil)
     self.NoItems:SetText(L["No item yet: loot one (%s and better), or shift-click one into the field below."]:format(
@@ -1423,6 +1441,141 @@ ns.OnChange(function()
     if window:IsShown() then window:Refresh() end
 end)
 
+-- Trades -----------------------------------------------------------------------------------------
+
+-- The trade window's slots that are traded: the last one isn't.
+local TRADE_SLOTS = (MAX_TRADE_ITEMS or 7) - 1
+
+---The item's ID, from its link.
+---@param link string
+---@return integer?
+local function itemIdOf(link)
+    return tonumber(link:match("|Hitem:(%d+)"))
+end
+
+---The trade partner, by GUID: from the game, else by name in the group.
+---@return string?
+local function tradePartner()
+    local guid = UnitGUID("NPC")
+    if guid and not issecretvalue(guid) then return guid end
+    local name = Current.UnitName("NPC")
+    for _, member in ipairs(name and Current.GroupMembers() or {}) do
+        if member.name == name then return member.guid end
+    end
+end
+
+---The awarded items to trade to this player, oldest first.
+---@param guild Prorata.Guild
+---@param partner string by GUID
+---@return Prorata.LootItem[]
+local function toTradeTo(guild, partner)
+    local list = {}
+    for _, item in ipairs(items) do
+        local entry = awardOf(guild, item)
+        if entry and entry.players[1] == partner and toTrade(item, entry) then list[#list + 1] = item end
+    end
+    return list
+end
+
+---A bag slot holding the item, not locked and not taken yet: the same link first, else the same item.
+---@param item Prorata.LootItem
+---@param taken table<string, true> by "bag:slot"
+---@return integer? bag
+---@return integer? slot
+local function bagSlotOf(item, taken)
+    local id, sameItem = itemIdOf(item.link), nil
+    for bag = 0, NUM_BAG_SLOTS or 4 do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            local key = bag .. ":" .. slot
+            if info and not info.isLocked and not taken[key] then
+                if info.hyperlink == item.link then return bag, slot end
+                if not sameItem and id and info.itemID == id then sameItem = { bag, slot } end
+            end
+        end
+    end
+    if sameItem then return sameItem[1], sameItem[2] end
+end
+
+---With Fill trades on, puts the items the trade partner won and you hold in the trade window's free slots.
+local function fillTrade()
+    if not ns.data or not ns.settings.loot.fillTrades or CursorHasItem() then return end
+    -- Closed meanwhile.
+    if TradeFrame and not TradeFrame:IsShown() then return end
+    if not (C_Container and C_Container.PickupContainerItem and ClickTradeButton) then return end
+    local partner = tradePartner()
+    if not partner then return end
+    local taken, tradeSlot = {}, 0
+    for _, item in ipairs(toTradeTo(Current.Guild(), partner)) do
+        repeat tradeSlot = tradeSlot + 1 until tradeSlot > TRADE_SLOTS or not GetTradePlayerItemLink(tradeSlot)
+        if tradeSlot > TRADE_SLOTS then return end
+        local bag, slot = bagSlotOf(item, taken)
+        if bag then
+            taken[bag .. ":" .. slot] = true
+            C_Container.PickupContainerItem(bag, slot)
+            ClickTradeButton(tradeSlot)
+            if CursorHasItem() then ClearCursor() end
+        else
+            -- Not found: the slot stays free.
+            tradeSlot = tradeSlot - 1
+        end
+    end
+end
+
+-- The trade on: its partner, and the items you put in it as last seen. Kept past its close, as "Trade complete." may
+-- come after.
+---@type { partner: string?, links: string[] }?
+local trade
+
+---Notes what you put in the trade window.
+local function noteTrade()
+    if not trade then return end
+    trade.links = {}
+    for slot = 1, TRADE_SLOTS do
+        local link = GetTradePlayerItemLink(slot)
+        if link then trade.links[#trade.links + 1] = link end
+    end
+end
+
+---The trade went through: each awarded item it gave to its winner is traded. Another copy of the item looted after it
+---counted it in the bags then: its count goes down by one.
+local function tradeDone()
+    local done = trade
+    trade = nil
+    if not done or not done.partner or not ns.data then return end
+    local guild, changed = Current.Guild(), false
+    for _, link in ipairs(done.links) do
+        local list, match = toTradeTo(guild, done.partner), nil
+        for _, item in ipairs(list) do
+            if item.link == link then
+                match = item
+                break
+            end
+        end
+        if not match then
+            for _, item in ipairs(list) do
+                if itemIdOf(item.link) == itemIdOf(link) then
+                    match = item
+                    break
+                end
+            end
+        end
+        if match then
+            match.traded, changed = true, true
+            local after = false
+            for _, other in ipairs(items) do
+                if other == match then
+                    after = true
+                elseif after and not other.traded and other.bagBase and other.bagBase > 0
+                    and itemIdOf(other.link) == itemIdOf(match.link) then
+                    other.bagBase = other.bagBase - 1
+                end
+            end
+        end
+    end
+    if changed and window:IsShown() then window:Refresh() end
+end
+
 -- Looting as master looter opens it; with it open, any looting adds to it.
 window:RegisterEvent("LOOT_OPENED")
 window:RegisterEvent("LOOT_CLOSED")
@@ -1430,8 +1583,25 @@ window:RegisterEvent("LOOT_SLOT_CLEARED")
 window:RegisterEvent("BAG_UPDATE_DELAYED")
 window:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 window:RegisterEvent("GROUP_ROSTER_UPDATE")
+-- A trade: filled with the partner's items, and followed to see them traded.
+window:RegisterEvent("TRADE_SHOW")
+window:RegisterEvent("TRADE_PLAYER_ITEM_CHANGED")
+window:RegisterEvent("TRADE_ACCEPT_UPDATE")
+window:RegisterEvent("UI_INFO_MESSAGE")
 window:SetScript("OnEvent", function(self, event, ...)
-    if event == "LOOT_OPENED" then
+    if event == "TRADE_SHOW" then
+        trade = { partner = tradePartner(), links = {} }
+        if items[1] then C_Timer.After(0.2, fillTrade) end
+    elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_ACCEPT_UPDATE" then
+        noteTrade()
+    elseif event == "UI_INFO_MESSAGE" then
+        local _, message = ...
+        if message == ERR_TRADE_COMPLETE then
+            tradeDone()
+        elseif message == ERR_TRADE_CANCELLED then
+            trade = nil
+        end
+    elseif event == "LOOT_OPENED" then
         lootOpen = true
         if not ns.data then return end
         if takeLoot(self:IsShown() or isMasterLooter()) then
@@ -1458,10 +1628,10 @@ window:SetScript("OnEvent", function(self, event, ...)
         end
         if self:IsShown() then self:Refresh() end
     elseif event == "BAG_UPDATE_DELAYED" then
-        -- An item that left the loot may have come into the bags, or gone out by trade.
+        -- An item that left the loot, or added by hand, may have come into the bags, or gone out by trade.
         if not self:IsShown() then return end
         for _, item in ipairs(items) do
-            if item.left then
+            if item.left or not item.source then
                 self:Refresh()
                 return
             end

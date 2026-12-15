@@ -49,8 +49,9 @@ ns.Store = Store
 ---Settings (ProrataDB.profile; one "Default" profile shared by every character).
 ---@class Prorata.Settings
 ---@field launcher { hide: boolean, showInCompartment: boolean, minimapPos: number? } LibDBIcon's own format: the minimap button and the add-on compartment entry
----@field loot { threshold: integer, answerTime: integer } the loot window: the lowest item quality it takes from the
----game's loot window; the seconds the players have to answer
+---@field loot { threshold: integer, answerTime: integer, fillTrades: boolean } the loot window: the lowest item quality
+---it takes from the game's loot window; the seconds the players have to answer; a trade with a winner gets their items
+---from your bags by itself
 ---@field dateFormat Prorata.DateFormat how dates are written
 
 Store.DEFAULTS = {
@@ -61,7 +62,7 @@ Store.DEFAULTS = {
     },
     profile = {
         launcher = { hide = false, showInCompartment = true },
-        loot = { threshold = 4, answerTime = 30 },
+        loot = { threshold = 4, answerTime = 30, fillTrades = true },
         dateFormat = "dmy",
     },
 }

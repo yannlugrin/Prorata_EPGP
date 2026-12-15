@@ -57,7 +57,12 @@
         "StaticPopup_ShowCustomGenericConfirmation",
         "MenuResponse",
         "StaticPopup_FindVisible",
-        "CreateScrollBoxLinearView"
+        "CreateScrollBoxLinearView",
+        "MAX_TRADE_ITEMS",
+        "NUM_BAG_SLOTS",
+        "ERR_TRADE_COMPLETE",
+        "ERR_TRADE_CANCELLED",
+        "TradeFrame"
     ],
     "Lua.type.weakUnionCheck": true
 }

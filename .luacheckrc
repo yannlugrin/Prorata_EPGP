@@ -21,6 +21,8 @@ read_globals = {
     "ChatEdit_InsertLink", "C_ChatInfo", "hooksecurefunc", "GetLootSourceInfo", "C_PartyInfo", "GetTime",
     "GREEN_FONT_COLOR", "Item", "Ambiguate", "time", "MinimalSliderWithSteppersMixin", "StaticPopup_ShowGenericConfirmation", "StaticPopup_ShowCustomGenericInputBox", "StaticPopup_ShowCustomGenericConfirmation", "MenuResponse", "StaticPopup_FindVisible", "GiveMasterLoot", "GetMasterLootCandidate", "UnitName", "GetLootThreshold", "GetGuildInfo", "GuildControlGetNumRanks", "GuildControlGetRankName",
     "GetRaidRosterInfo", "C_Map", "C_DateAndTime", "C_Timer",
+    "C_Container", "CursorHasItem", "ClickTradeButton", "GetTradePlayerItemLink", "MAX_TRADE_ITEMS", "NUM_BAG_SLOTS",
+    "TradeFrame", "ERR_TRADE_COMPLETE", "ERR_TRADE_CANCELLED",
     "bit", "GetCursorPosition", "debugprofilestop", "fastrandom", "InCombatLockdown", "geterrorhandler", "C_InstanceEncounter",
     "UIParent", "UISpecialFrames", "Mixin", "C_ClassColor", "GameTooltip", "GameTooltip_Hide", "GRAY_FONT_COLOR",
     "PanelTemplates_TabResize", "PanelTemplates_SetNumTabs", "PanelTemplates_SetTab",

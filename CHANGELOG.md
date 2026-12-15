@@ -6,6 +6,8 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Added
 
+- *Fill trades* in the loot window, on by default: when you trade with a winner, the items they won that are in your bags go in the trade window by themselves, items shift-clicked into the list included.
+- The loot window follows your trades: an item traded to its winner shows as given, even with two identical items from one boss.
 - An officer can end a raid nobody ended: in the History tab, pick it in the *Session* filter, then *End session*. Its players keep their EP.
 
 ### Changed
