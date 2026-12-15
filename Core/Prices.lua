@@ -315,6 +315,7 @@ end
 ---when and by whom are kept, so that the change can be shared.
 ---@class Prorata.ItemPrice
 ---@field gp number?
+---@field temporary boolean? set as not sure yet: the awards at it follow it until it is confirmed
 ---@field at number
 ---@field by string GUID
 

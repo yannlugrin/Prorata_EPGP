@@ -117,6 +117,8 @@ local function describe(guild, entry)
         return L["%s EP to %s (%s)"]:format(whole(entry.amount + (entry.bonus or 0)), names(guild, entry.players), why)
     elseif entry.kind == "gp" then
         local why = entry.outcome and outcomeText(entry) or REASONS[entry.reason] or ""
+        -- At a temporary price, until its price is confirmed.
+        if entry.temporary then why = L["%s, temporary price"]:format(why) end
         local text = L["%s GP to %s (%s)"]:format(ns.Prices.Show(entry.amount), names(guild, entry.players), why)
         return entry.item and (text .. " " .. entry.item) or text
     elseif entry.kind == "loot" then
@@ -155,6 +157,8 @@ local function describe(guild, entry)
         for key, value in pairs(target) do amended[key] = value end
         amended.amount, amended.bonus, amended.skip, amended.standby = entry.amount, entry.bonus, entry.skip,
             entry.standby
+        -- An award's price confirmed: no longer temporary.
+        if target.kind == "gp" then amended.temporary = not entry.confirmed or nil end
         return L["Amended: %s"]:format(describe(guild, amended))
     end
     return L["Undo: %s"]:format(target and describe(guild, target) or "?")
@@ -568,17 +572,23 @@ local function chargeGP(rest)
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
----/prorata item <item link> [GP|reset]: the item's price; with a number (2 decimals at most), sets it in place of the formula's;
----reset puts the formula's back. In the ruleset of your open session's roster, else of the chosen roster.
+---/prorata item <item link> [GP [temp]|reset]: the item's price; with a number (2 decimals at most), sets it in place of
+---the formula's, temporary with temp (confirmed by setting it again without), its awards at a temporary price brought to
+---it; reset puts the formula's back. In the ruleset of your open session's roster, else of the chosen roster.
 local function itemPrice(rest)
     local guild = Current.Guild()
     local ruleset, rulesetId = Current.Ruleset(guild)
     local item = rest:match("|c.-|h|r") or rest:match("|H.-|h.-|h")
     local id = Current.ItemID(item)
     local after = item and rest:gsub(item:gsub("%p", "%%%0"), "", 1):match("^%s*(.-)%s*$")
+    local temporary
+    if after then
+        local number, word = after:match("^(%S+)%s+(%S+)$")
+        if word and word:lower() == "temp" then after, temporary = number, true end
+    end
     local value = after and ns.Prices.Parse(after)
     if not id or (after ~= "" and after:lower() ~= "reset" and not value) then
-        ns.Print(L["Usage: /prorata item <item link> [GP, or reset for the formula's]"])
+        ns.Print(L["Usage: /prorata item <item link> [GP, GP temp for a temporary price, or reset for the formula's]"])
         return
     end
     if after ~= "" and not permitted("config") then return end
@@ -586,19 +596,21 @@ local function itemPrice(rest)
     local link = item
     if #ns.Rulesets.List(guild) > 1 then item = ("%s (%s)"):format(item, Current.RulesetName(guild, rulesetId)) end
     if value then
-        ns.Rulesets.SetItemPrice(guild, rulesetId, id, value, Current.Now(), Current.Player())
-        ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item, ns.Prices.Show(value)))
+        local _, fixed = Current.SetItemPrice(guild, rulesetId, id, value, temporary)
+        ns.Print((temporary and L["%s: temporary price set to %s GP, whatever its use."]
+            or L["%s: price set to %s GP, whatever its use."]):format(item, ns.Prices.Show(value)))
+        if fixed > 0 then ns.Print(L["Awards at a temporary price brought to it: %d."]:format(fixed)) end
         return
     end
     if after ~= "" then
-        ns.Rulesets.SetItemPrice(guild, rulesetId, id, nil, Current.Now(), Current.Player())
+        Current.SetItemPrice(guild, rulesetId, id, nil)
         ns.Print(L["%s: back to the formula."]:format(item))
     end
     local price = Current.Price(ruleset, link)
     local _, record = ns.Prices.ItemPrice(ruleset, id)
     if record then
-        ns.Print(L["%s: %s GP, set by %s on %s."]:format(item, price, ns.Characters.Name(guild, record.by),
-            when(record.at)))
+        ns.Print((record.temporary and L["%s: %s GP, temporary, set by %s on %s."] or L["%s: %s GP, set by %s on %s."])
+            :format(item, price, ns.Characters.Name(guild, record.by), when(record.at)))
     elseif price then
         ns.Print(L["%s: %s, set by the formula."]:format(item, Current.FormulaPriceText(ruleset, link)))
     else
@@ -661,7 +673,8 @@ local function award(rest)
     local opens = ns.Sessions.Open(guild, roster)
     local open = session or opens[#opens]
     local id = ns.Ledger.Award(guild, roster, guid, item, outcome, amount, Current.Now(), Current.Player(),
-        { use = use, session = open })
+        { use = use, session = open,
+            temporary = amount and Current.IsTemporary(ns.Rulesets.OfRoster(guild, roster), item) or nil })
     if id then ns.Print(describe(guild, guild.entries[id])) end
 end
 
@@ -892,7 +905,7 @@ local function help()
         "/prorata standby clear [confirm] — " .. L["take everyone off the chosen roster's standby list"],
         "/prorata ep <amount> [name|raid] — " .. L["give EP, or take it with a negative amount"],
         "/prorata gp <amount> [name] — " .. L["correct GP, or take some away with a negative amount; items go through award"],
-        "/prorata item <item> [GP|reset] — " .. L["an item's price; with a number, set it in place of the formula's; reset puts the formula's back"],
+        "/prorata item <item> [GP [temp]|reset] — " .. L["an item's price; with a number, set it in place of the formula's (temp: a temporary price, confirmed by setting it again without); reset puts the formula's back"],
         "/prorata award [<item> [need|offspec|greed|disenchant|bank] [name]] — " .. L["award an item to a player at its price for that outcome; disenchant and bank cost nothing; without a name, opens the award window"],
         "/prorata loot — " .. L["open or close the loot window"],
         "/prorata decay — " .. L["the last decay, and how to run one"],

@@ -433,6 +433,35 @@ function Current.Price(ruleset, link, use)
         false
 end
 
+---Whether an award of the item is at a temporary price: its price set by hand is temporary, or it has none, the formula
+---unable to price it (no item level, a token). Not while its data isn't loaded.
+---@param ruleset Prorata.Ruleset
+---@param link string?
+---@return boolean
+function Current.IsTemporary(ruleset, link)
+    local _, set = ns.Prices.ItemPrice(ruleset, Current.ItemID(link) or 0)
+    if set then return set.temporary == true end
+    if not link or issecretvalue(link) or not C_Item.GetItemInfo(link) then return false end
+    return Current.Item(link) == nil
+end
+
+---Sets an item's price in a ruleset, as Rulesets.SetItemPrice does, then brings its awards at a temporary price to it
+---when you handle EP and GP: amended, and confirmed once the price is no longer temporary.
+---@param guild Prorata.Guild
+---@param rulesetId string
+---@param itemID number
+---@param gp number?
+---@param temporary boolean?
+---@return boolean ok
+---@return integer fixed the awards amended
+function Current.SetItemPrice(guild, rulesetId, itemID, gp, temporary)
+    if not ns.Rulesets.SetItemPrice(guild, rulesetId, itemID, gp, Current.Now(), Current.Player(), temporary) then
+        return false, 0
+    end
+    if gp == nil or not Current.Can("epgp") then return true, 0 end
+    return true, ns.Rulesets.FixAwards(guild, rulesetId, itemID, Current.Now(), Current.Player())
+end
+
 -- The uses as the price's brackets name them.
 local USE_NAMES = { hunter = ns.L["hunter"], tank = ns.L["tank"], offHand = ns.L["off-hand"] }
 

@@ -16,8 +16,12 @@ local function addPrice(tooltip)
     local ruleset, id = ns.Current.Ruleset(guild)
     local price, set = ns.Current.Price(ruleset, link)
     if not price then return end
-    -- Whatever the use, a price set by hand.
-    local text = set and L["%s GP (set price)"]:format(price) or ns.Current.FormulaPriceText(ruleset, link)
+    -- Whatever the use, a price set by hand; temporary until confirmed.
+    local text = ns.Current.FormulaPriceText(ruleset, link)
+    if set then
+        local _, record = Prices.ItemPrice(ruleset, ns.Current.ItemID(link) or 0)
+        text = (record and record.temporary and L["%s GP (temporary price)"] or L["%s GP (set price)"]):format(price)
+    end
     if #ns.Rulesets.List(guild) > 1 then
         tooltip:AddLine(L["Prorata (%s): %s"]:format(ns.Current.RulesetName(guild, id), text), NORMAL_FONT_COLOR:GetRGB())
     else

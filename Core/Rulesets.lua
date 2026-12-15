@@ -198,24 +198,115 @@ function Rulesets.ResetPriceSettings(guild, id, now, author)
     return true
 end
 
----Sets an item's price in the ruleset, or puts it back to the formula without one.
+---Sets an item's price in the ruleset, temporary or not, or puts it back to the formula without one. A temporary
+---price is used like any other until it is confirmed: set again, not temporary.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param itemID number
 ---@param gp number? at least 0
 ---@param now number
 ---@param author string
+---@param temporary boolean? a price not sure yet, for an item the formula can't price
 ---@return boolean ok
 ---@return "ruleset"|"item"|"amount"? error
-function Rulesets.SetItemPrice(guild, id, itemID, gp, now, author)
+function Rulesets.SetItemPrice(guild, id, itemID, gp, now, author, temporary)
     local ruleset = Rulesets.All(guild)[id]
     if not ruleset then return false, "ruleset" end
     local ok, err = ns.Prices.CheckItemPrice(itemID, gp)
     if not ok then return false, err end
-    if ns.Prices.ItemPrice(ruleset, itemID) ~= gp then
-        ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "price", itemID = itemID, new = gp }, now, author)
+    temporary = gp ~= nil and temporary or nil
+    local price, set = ns.Prices.ItemPrice(ruleset, itemID)
+    if price ~= gp or (set and set.temporary) ~= temporary then
+        ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "price", itemID = itemID, new = gp,
+            temporary = temporary }, now, author)
     end
     return true
+end
+
+---The item's ID in an award's item link.
+---@param link any
+---@return number?
+local function itemOf(link)
+    return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+end
+
+---An award at a temporary price, its price not confirmed yet.
+---@class Prorata.TemporaryAward
+---@field id string the award's entry
+---@field roster string
+---@field ruleset string the roster's ruleset
+---@field itemID number
+---@field item string its link
+---@field player string GUID
+---@field outcome "need"|"offSpec"|"greed"
+---@field amount number its GP now
+---@field time number when it was awarded
+
+---The awards at a temporary price not confirmed yet, in the rosters not archived, oldest first; only those of a
+---ruleset, of an item, when given.
+---@param guild Prorata.Guild
+---@param rulesetId string?
+---@param itemID number?
+---@return Prorata.TemporaryAward[]
+function Rulesets.TemporaryAwards(guild, rulesetId, itemID)
+    local list = {}
+    for roster, data in pairs(guild.rosters) do
+        local _, ruleset = Rulesets.OfRoster(guild, roster)
+        if not data.archived and (not rulesetId or ruleset == rulesetId) then
+            local reverted = ns.Ledger.RevertedSet(guild, roster)
+            local amends = ns.Ledger.Amends(guild, roster, reverted)
+            for _, id in ipairs(ns.Ledger.Entries(guild, roster)) do
+                local entry = guild.entries[id]
+                local item = itemOf(entry.item)
+                if entry.kind == "gp" and ns.Ledger.CanAmend(entry) and item and not reverted[id]
+                    and (not itemID or item == itemID) then
+                    local amount, _, _, _, confirmed = ns.Ledger.Values(entry, amends[id])
+                    if not confirmed then
+                        list[#list + 1] = { id = id, roster = roster, ruleset = ruleset, itemID = item, item = entry.item,
+                            player = entry.players[1], outcome = entry.outcome, amount = amount, time = entry.time }
+                    end
+                end
+            end
+        end
+    end
+    table.sort(list, function(a, b)
+        if a.time ~= b.time then return a.time < b.time end
+        return a.id < b.id
+    end)
+    return list
+end
+
+---The GP an award at a temporary price gets from the item's price in its ruleset: its outcome's share; nil without a
+---price.
+---@param guild Prorata.Guild
+---@param award Prorata.TemporaryAward
+---@return number? gp
+---@return boolean? confirmed the price is no longer temporary
+function Rulesets.FixedGP(guild, award)
+    local ruleset = Rulesets.All(guild)[award.ruleset]
+    if not ruleset then return nil end
+    local price, set = ns.Prices.ItemPrice(ruleset, award.itemID)
+    if not price or not set then return nil end
+    return ns.Prices.ForOutcome(ns.Prices.Settings(ruleset), price, award.outcome), not set.temporary
+end
+
+---Brings the awards at a temporary price of an item, in a ruleset, to its price now: amended to their outcome's share,
+---and confirmed once the price is no longer temporary.
+---@param guild Prorata.Guild
+---@param rulesetId string
+---@param itemID number
+---@param now number
+---@param author string
+---@return integer fixed the awards amended
+function Rulesets.FixAwards(guild, rulesetId, itemID, now, author)
+    local fixed = 0
+    for _, award in ipairs(Rulesets.TemporaryAwards(guild, rulesetId, itemID)) do
+        local gp, confirmed = Rulesets.FixedGP(guild, award)
+        if gp and ns.Ledger.Amend(guild, award.id, { amount = gp, confirmed = confirmed }, now, author) then
+            fixed = fixed + 1
+        end
+    end
+    return fixed
 end
 
 -- Applying the entries ----------------------------------------------------------------------------
@@ -251,7 +342,8 @@ function Rulesets.Apply(guild, _, entry)
     elseif change == "price" then
         if ns.Prices.CheckItemPrice(entry.itemID, entry.new) then
             ruleset.itemPrices = ruleset.itemPrices or {}
-            ruleset.itemPrices[entry.itemID] = { gp = entry.new, at = entry.time, by = entry.author }
+            ruleset.itemPrices[entry.itemID] = { gp = entry.new, at = entry.time, by = entry.author,
+                temporary = entry.new ~= nil and entry.temporary == true or nil }
         end
     elseif change == "delete" then
         if id == Rulesets.DEFAULT then return end

@@ -50,10 +50,12 @@ function Standings.Balances(guild, roster)
                     end
                 end
             elseif entry.kind == "gp" then
+                -- An award at a temporary price: its GP as its last amend sets it.
+                local amount = ns.Ledger.Values(entry, amends[id])
                 for _, guid in ipairs(entry.players) do
                     if counts(skipped, id, guid) then
                         local b = balance(guid)
-                        b.gp = b.gp + entry.amount
+                        b.gp = b.gp + amount
                     end
                 end
             elseif entry.kind == "decay" then

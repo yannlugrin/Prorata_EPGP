@@ -11,7 +11,7 @@ ns.Versions = Versions
 -- character's guild rank. 5: rank asks and endorsements, whispered. 6: an officer can witness; three keys. 7: no rank
 -- asks; endorsements vouch for the key alone. 8: sessions witnessed (witness asks and signatures, whispered).
 --- 9: a session's start undone undoes the whole session.
-Versions.PROTOCOL = 9
+Versions.PROTOCOL = 10
 
 ---@class Prorata.Version
 ---@field major integer

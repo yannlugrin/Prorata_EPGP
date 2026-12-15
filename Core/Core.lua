@@ -55,6 +55,7 @@ local addonName, ns = ...
 ---@field SessionView Prorata.SessionViews
 ---@field StandingsTab Frame
 ---@field HistoryTab Prorata.HistoryTab
+---@field PricesTab Prorata.PricesTab
 ---@field RostersTab Frame
 
 ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)

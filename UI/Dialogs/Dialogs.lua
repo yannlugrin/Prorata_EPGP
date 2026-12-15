@@ -337,6 +337,7 @@ local OUTCOME_TEXTS = {
     bank = L["bank"],
 }
 local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-hand"] }
+Dialogs.OUTCOME_TEXTS = OUTCOME_TEXTS
 
 ---An award, written or about to be.
 ---@class Prorata.AwardLine

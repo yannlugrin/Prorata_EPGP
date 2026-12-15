@@ -68,10 +68,19 @@ local STATUS_ICONS = {
     conflict = "|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:14:14|t ",
 }
 
+---Whether an entry is an amend of an entry of that kind: a player's part in a session (ep), an award (gp).
+---@param e Prorata.Entry
+---@param kind Prorata.EntryKind
+---@return boolean
+local function amendOf(e, kind)
+    local target = e.kind == "amend" and Current.Guild().entries[e.target]
+    return target and target.kind == kind or false
+end
+
 -- The kinds to show, in the filter's order; each says whether an entry is of it.
 local KINDS = {
-    { key = "ep", label = L["EP"], test = function(e) return e.kind == "ep" or e.kind == "amend" end },
-    { key = "gp", label = L["GP"], test = function(e) return e.kind == "gp" end },
+    { key = "ep", label = L["EP"], test = function(e) return e.kind == "ep" or amendOf(e, "ep") end },
+    { key = "gp", label = L["GP"], test = function(e) return e.kind == "gp" or amendOf(e, "gp") end },
     { key = "items", label = L["Items"], test = function(e) return e.item ~= nil end },
     { key = "correction", label = L["Corrections"], test = function(e) return e.reason == "correction" end },
     { key = "decay", label = L["Decay"], test = function(e) return e.kind == "decay" end },
@@ -241,11 +250,14 @@ local function what(guild, entry)
         for key, value in pairs(target) do amended[key] = value end
         amended.amount, amended.bonus, amended.skip, amended.standby = entry.amount, entry.bonus, entry.skip,
             entry.standby
+        -- An award's price confirmed: no longer temporary.
+        if target.kind == "gp" then amended.temporary = not entry.confirmed or nil end
         text = L["Amended: %s"]:format(what(guild, amended))
     elseif entry.kind == "gp" or entry.kind == "loot" then
         if entry.outcome then
             text = OUTCOMES[entry.outcome] or entry.outcome
             if entry.use then text = ("%s, %s"):format(text, USES[entry.use] or entry.use) end
+            if entry.temporary then text = L["%s, temporary price"]:format(text) end
             if entry.item then text = ("%s %s"):format(entry.item, text) end
         else
             text = entry.reason == "correction" and L["Correction"] or L["GP"]
@@ -308,6 +320,8 @@ local function amountOf(line)
         return ep and L["%s EP"]:format(signed(ep)) or ""
     end
     if entry.kind == "amend" then
+        local target = Current.Guild().entries[entry.target]
+        if target and target.kind == "gp" then return L["%s GP"]:format(signed(entry.amount)) end
         return entry.skip and "" or L["%s EP"]:format(signed(entry.amount + (entry.bonus or 0)))
     end
     if entry.kind == "gp" then return L["%s GP"]:format(signed(entry.amount)) end

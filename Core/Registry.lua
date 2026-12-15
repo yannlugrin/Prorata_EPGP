@@ -403,8 +403,8 @@ end
 
 ---A line of the Audit tab: what needs an officer's eye.
 ---@class Prorata.AuditLine
----@field kind "conflict"|"key"|"removed" an entry in conflict; a key not fully endorsed; an entry removed for a bad
----signature
+---@field kind "conflict"|"key"|"removed"|"price"|"temporary" an entry in conflict; a key not fully endorsed; an entry
+---removed for a bad signature; a temporary item price (the Audit tab's); an award at a temporary price (the Audit tab's)
 ---@field time number the entry's; a key's: its newest entry's
 ---@field author string? the GUID of the entry's author, or of the key's owner; nil for a removal of an earlier build
 ---@field id string? an entry's ID (conflict, removed)
@@ -416,6 +416,9 @@ end
 ---@field vouched boolean? a key: whether another key of its owner is vouched for (Registry.Vouched): then this one isn't
 ---theirs as far as the ledger knows
 ---@field removed Prorata.Removed? a removal: what was kept of the entry
+---@field ruleset string? a temporary price: its ruleset
+---@field itemID number? a temporary price: its item
+---@field gp number? a temporary price
 
 ---What needs an officer's eye, newest first: the entries in conflict, undone ones included; the keys used in the ledger
 ---that aren't fully endorsed, their owner's conflicts aside (those are listed by entry); the entries removed for a bad

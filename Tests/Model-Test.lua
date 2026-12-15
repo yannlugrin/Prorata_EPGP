@@ -799,6 +799,65 @@ do
     check(#ns.Sessions.Loot(guild, second) == 0, "a session without items")
 end
 
+-- A temporary price: its awards follow it until it is confirmed -----------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100 })
+    local token = "|cffa335ee|Hitem:12345::::|h[Token]|h|r"
+    local other = "|cffa335ee|Hitem:19019::::|h[Thunderfury]|h|r"
+    local rules = ns.Rulesets.DEFAULT
+    assert(ns.Rulesets.SetPriceSetting(guild, rules, "offSpecPercent", 50, T0, OFFICER))
+    local settings = ns.Prices.Settings(ns.Rulesets.All(guild)[rules])
+    check(ns.Rulesets.SetItemPrice(guild, rules, 12345, 120, T0 + 1, OFFICER, true), "a temporary price is set")
+    local _, set = ns.Prices.ItemPrice(ns.Rulesets.All(guild)[rules], 12345)
+    check(set and set.gp == 120 and set.temporary, "kept as temporary")
+    local need = ns.Ledger.Award(guild, main, P1, token, "need", 120, T0 + 2, OFFICER, { temporary = true })
+    local offGP = ns.Prices.ForOutcome(settings, 120, "offSpec")
+    assert(offGP > 0)
+    local greed = ns.Ledger.Award(guild, main, P2, token, "offSpec", offGP, T0 + 3, OFFICER, { temporary = true })
+    local plain = ns.Ledger.Award(guild, main, P3, other, "need", 300, T0 + 4, OFFICER)
+    assert(need and greed and plain)
+    check(not ns.Ledger.CanAmend(guild.entries[plain]) and select(2, ns.Ledger.Amend(guild, plain, { amount = 1 },
+        T0 + 5, OFFICER)) == "kind", "an award at a price not temporary can't be amended")
+    local awards = ns.Rulesets.TemporaryAwards(guild)
+    check(#awards == 2 and awards[1].id == need and awards[2].id == greed and awards[1].amount == 120,
+        "the awards at a temporary price, oldest first, not the others")
+    check(#ns.Rulesets.TemporaryAwards(guild, rules, 19019) == 0, "none of another item")
+
+    -- Changed, still temporary: the awards follow it, not confirmed yet.
+    ns.Rulesets.SetItemPrice(guild, rules, 12345, 200, T0 + 6, OFFICER, true)
+    check(ns.Rulesets.FixAwards(guild, rules, 12345, T0 + 6, OFFICER) == 2, "both awards brought to the new price")
+    local gp = ns.Standings.Balances(guild, main)
+    check(near(gp[P1].gp, 200) and near(gp[P2].gp, ns.Prices.ForOutcome(settings, 200, "offSpec")),
+        "the GP follows: need the whole price, off-spec its share")
+    check(#ns.Rulesets.TemporaryAwards(guild) == 2, "still temporary")
+    check(ns.Rulesets.FixAwards(guild, rules, 12345, T0 + 7, OFFICER) == 0, "nothing to change twice")
+
+    -- Confirmed: the awards get the price, confirmed, and leave the list.
+    ns.Rulesets.SetItemPrice(guild, rules, 12345, 250, T0 + 8, OFFICER)
+    _, set = ns.Prices.ItemPrice(ns.Rulesets.All(guild)[rules], 12345)
+    check(set.gp == 250 and not set.temporary, "the price confirmed")
+    check(ns.Rulesets.FixAwards(guild, rules, 12345, T0 + 8, OFFICER) == 2, "both awards confirmed")
+    check(#ns.Rulesets.TemporaryAwards(guild) == 0, "no award at a temporary price left")
+    check(near(ns.Standings.Balances(guild, main)[P1].gp, 250), "the confirmed price")
+    local loot = ns.Ledger.Amends(guild, main)
+    check(loot[need].confirmed and loot[need].amount == 250, "the amend says so")
+
+    -- Its confirmation undone: temporary again, at the price before.
+    ns.Ledger.Revert(guild, select(2, ns.Ledger.Amends(guild, main))[need], T0 + 9, OFFICER)
+    awards = ns.Rulesets.TemporaryAwards(guild)
+    check(#awards == 1 and awards[1].id == need and awards[1].amount == 200, "undone: temporary again, at 200")
+
+    -- Set again at the same price, but confirmed: one entry, the flag alone changed.
+    check(ns.Rulesets.SetItemPrice(guild, rules, 12345, 120, T0 + 10, OFFICER, true), "temporary again")
+    local before = #ns.Ledger.Entries(guild, nil)
+    ns.Rulesets.SetItemPrice(guild, rules, 12345, 120, T0 + 11, OFFICER)
+    _, set = ns.Prices.ItemPrice(ns.Rulesets.All(guild)[rules], 12345)
+    check(not set.temporary and #ns.Ledger.Entries(guild, nil) == before + 1, "confirmed at the same price")
+    ns.Rulesets.SetItemPrice(guild, rules, 12345, nil, T0 + 12, OFFICER, true)
+    check(ns.Prices.ItemPrice(ns.Rulesets.All(guild)[rules], 12345) == nil, "back to the formula, never temporary")
+end
+
 -- Standby EP chosen at the start ------------------------------------------------------------------
 
 do

@@ -4,6 +4,14 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- Temporary prices, for items the formula can't price (no item level, a token nobody priced before the raid): in the loot window, *Temporary price* (ticked by default) keeps the GP typed as the item's price, marked temporary; `/prorata item <link> <GP> temp` sets one too. Its awards are temporary as well, and follow the price until it is confirmed with *Confirm price* in the Prices tab, which marks the temporary prices. The Audit tab lists the temporary prices and their awards. Everyone needs this version.
+
+### Changed
+
+- In the loot window, *Keep the GP typed as its price* becomes *Temporary price*: the GP typed is always kept as the item's price, temporary while ticked.
+
 ## [0.1.0] - 2026-12-15
 
 The first stable version of Prorata, an EPGP system for World of Warcraft: Forever, with a GP formula and several rosters per guild. Your data from the betas is kept. Everyone in the guild who uses Prorata should have this version.

@@ -315,13 +315,15 @@ function Sessions.Loot(guild, id)
     local list, session = {}, guild.sessions[id]
     if not session then return list end
     local reverted = ns.Ledger.RevertedSet(guild, session.roster)
+    -- An award at a temporary price: its GP as its last amend sets it.
+    local amends = ns.Ledger.Amends(guild, session.roster, reverted)
     for _, entryId in ipairs(ns.Ledger.Entries(guild, session.roster)) do
         local entry = guild.entries[entryId]
         if entry.session == id and entry.item and (entry.kind == "gp" or entry.kind == "loot") then
             list[#list + 1] = {
                 id = entryId,
                 entry = entry,
-                amount = entry.kind == "gp" and entry.amount or nil,
+                amount = entry.kind == "gp" and (ns.Ledger.Values(entry, amends[entryId])) or nil,
                 undone = reverted[entryId] == true,
             }
         end

@@ -828,11 +828,19 @@ window.NoCandidates = candidatesInset:CreateFontString(nil, "OVERLAY", "GameFont
 window.NoCandidates:SetPoint("CENTER")
 window.NoCandidates:SetWidth(WIDTH - RIGHT_LEFT - 80)
 
--- An item without a price: the GP typed for its award kept as its price, as /prorata item does. Ticked for each item.
-local keepPrice, keepPriceItem = true, nil
-window.KeepPrice = Dialogs.CreateCheckbox(window, L["Keep the GP typed as its price"], window, "TOPLEFT", RIGHT_LEFT,
-    LIST_TOP)
-window.KeepPrice:SetScript("OnClick", function(self) keepPrice = self:GetChecked() == true end)
+-- An item without a price: the GP typed for its award kept as its price, as /prorata item does; temporary while
+-- ticked (ticked again for each item), confirmed later in the Prices tab.
+local temporaryPrice, temporaryPriceItem = true, nil
+window.KeepPrice = Dialogs.CreateCheckbox(window, L["Temporary price"], window, "TOPLEFT", RIGHT_LEFT, LIST_TOP)
+window.KeepPrice:SetScript("OnClick", function(self) temporaryPrice = self:GetChecked() == true end)
+window.KeepPrice:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    GameTooltip:SetText(L["Temporary price"], 1, 1, 1)
+    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Prices tab, and the awards made at it get the confirmed price."],
+        nil, nil, nil, true)
+    GameTooltip:Show()
+end)
+window.KeepPrice:SetScript("OnLeave", GameTooltip_Hide)
 
 -- The chosen item's answers: sending it, the time left, closing them now.
 window.SendButton = Dialogs.CreateButton(window, L["Send to the group"])
@@ -1160,14 +1168,15 @@ end
 ---@param outcome Prorata.Outcome
 ---@param amount number? nil for disenchant and bank
 ---@param use Prorata.Use?
-local function awardItem(guid, outcome, amount, use)
+---@param temporary boolean? at a temporary price: its GP follows the item's price until it is confirmed
+local function awardItem(guid, outcome, amount, use, temporary)
     local guild = Current.Guild()
     local item = selected
     if not item or not roster then return end
     local candidate = candidateOf(item, guid)
     local id = ns.Ledger.Award(guild, roster, guid, item.link, outcome, amount, Current.Now(), Current.Player(),
         { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll,
-            unique = "drop:" .. item.drop })
+            unique = "drop:" .. item.drop, temporary = amount and temporary or nil })
     if not id then return end
     item.entry = id
     withdraw(item)
@@ -1203,14 +1212,17 @@ window.AwardButton:SetScript("OnClick", function()
     -- Without a price: the price this GP is the share of, to keep.
     local settings = Prices.Settings(rulesetOf(guild))
     local share = Prices.Share(settings, outcome)
-    local keep = keepPrice and window.KeepPrice:IsShown() and Current.Can("config") and share > 0
+    local keep = window.KeepPrice:IsShown() and Current.Can("config") and share > 0
         and Prices.Round(settings, gp / share) or nil
-    awardItem(candidate.guid, outcome, gp, use)
+    local temporary = keep and temporaryPrice or nil
+    -- At a temporary price: the one kept as temporary, the one set as temporary already, or none at all.
+    awardItem(candidate.guid, outcome, gp, use,
+        temporary or (not keep and Current.IsTemporary(rulesetOf(guild), item.link)))
     local id = Current.ItemID(item.link)
     if keep and id and awardOf(guild, item)
-        and ns.Rulesets.SetItemPrice(guild, select(2, ns.Rulesets.OfRoster(guild, roster)), id, keep, Current.Now(),
-            Current.Player()) then
-        ns.Print(L["%s: price set to %s GP, whatever its use."]:format(item.link, keep))
+        and Current.SetItemPrice(guild, select(2, ns.Rulesets.OfRoster(guild, roster)), id, keep, temporary) then
+        ns.Print((temporary and L["%s: temporary price set to %s GP, whatever its use."]
+            or L["%s: price set to %s GP, whatever its use."]):format(item.link, Prices.Show(keep)))
         ns.Changed()
     end
 end)
@@ -1337,9 +1349,9 @@ function window:Refresh()
     Lists.SetAllowed(self.AwardButton, "epgp", canAward, nil, role)
     self.GP:SetEnabled(candidate ~= nil and not entry)
     -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
-    if item ~= keepPriceItem then keepPrice, keepPriceItem = true, item end
+    if item ~= temporaryPriceItem then temporaryPrice, temporaryPriceItem = true, item end
     local noPrice = item ~= nil and not entry and roster ~= nil and Current.Price(rulesetOf(guild), item.link) == nil
-    self.KeepPrice:SetChecked(keepPrice)
+    self.KeepPrice:SetChecked(temporaryPrice)
     local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
     Lists.SetAllowed(self.KeepPrice, "config", outcome and Prices.Share(Prices.Settings(rulesetOf(guild)), outcome) > 0 or false,
         noPrice and canHandle)

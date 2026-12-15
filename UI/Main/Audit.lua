@@ -8,7 +8,8 @@ local Current = ns.Current
 local window = Main.Window
 
 -- The Audit tab, shown to officers (a rank that manages the rosters): what needs their eye in the guild's ledger
--- (Registry.Audit), newest first. A conflict leads to its entry in History, to undo it there.
+-- (Registry.Audit), and the temporary prices with their awards, newest first. A conflict or an award leads to its entry
+-- in History, a temporary price to the Prices tab.
 
 local INTRO_TOP, LIST_TOP = -32, -62
 local ROW_HEIGHT = 20
@@ -43,7 +44,7 @@ panel.Intro:SetPoint("TOPRIGHT", -14, INTRO_TOP)
 panel.Intro:SetJustifyH("LEFT")
 panel.Intro:SetJustifyV("TOP")
 panel.Intro:SetWordWrap(true)
-panel.Intro:SetText(L["What needs an officer's eye in the ledger. Click a conflict to see it in History, and undo it there."])
+panel.Intro:SetText(L["What needs an officer's eye in the ledger. Click a conflict to see it in History, and undo it there; a temporary price to confirm it in the Prices tab."])
 
 -- List -------------------------------------------------------------------------------------------
 
@@ -90,6 +91,8 @@ end
 ---@param line Prorata.AuditLine
 ---@return string
 local function issueOf(line)
+    if line.kind == "price" then return L["Temporary price"] end
+    if line.kind == "temporary" then return L["Award at a temporary price"] end
     if line.kind == "conflict" then return line.undone and L["Conflict, undone"] or L["Conflict"] end
     if line.kind == "removed" then return L["Removed: bad signature"] end
     if line.vouched then return L["Not their known key"] end
@@ -103,7 +106,13 @@ end
 ---@param line Prorata.AuditLine
 ---@return string
 local function whatOf(guild, line)
-    if line.kind == "conflict" then return ns.Commands.Describe(guild, line.entry) end
+    if line.kind == "price" then
+        local link = select(2, C_Item.GetItemInfo(line.itemID)) or L["Item %d"]:format(line.itemID)
+        local text = L["%s: %s GP"]:format(link, ns.Prices.Show(line.gp))
+        if #ns.Rulesets.List(guild) > 1 then text = ("%s (%s)"):format(text, Current.RulesetName(guild, line.ruleset)) end
+        return text
+    end
+    if line.kind == "conflict" or line.kind == "temporary" then return ns.Commands.Describe(guild, line.entry) end
     if line.kind == "removed" then
         local kind = line.removed and line.removed.kind
         return kind and (KINDS[kind] or kind) or L["Entry"]
@@ -126,7 +135,13 @@ local function showTooltip(row)
     local function add(text)
         GameTooltip:AddLine(text, 1, 1, 1, true)
     end
-    if line.kind == "conflict" then
+    if line.kind == "price" then
+        add(L["A price not sure yet. Confirm it in the Prices tab once you are sure: its awards then get the confirmed price."])
+        add(L["Click to see it in the Prices tab."])
+    elseif line.kind == "temporary" then
+        add(L["Awarded at a temporary price: its GP follows the item's price until it is confirmed in the Prices tab."])
+        add(L["Click to see it in History."])
+    elseif line.kind == "conflict" then
         add(L["Conflict: signed with a key not registered for %s, while another of their keys is. An officer should check it."]
             :format(name))
         if line.undone then add(L["Undone: it no longer counts."]) end
@@ -170,7 +185,11 @@ local function createRow(row)
 
     row:SetScript("OnClick", function(self)
         local line = self:GetElementData()
-        if line.kind == "conflict" and line.entry.roster then ns.HistoryTab:ShowEntry(line.id) end
+        if line.kind == "price" then
+            ns.PricesTab:ShowItem(line.ruleset, line.itemID)
+        elseif (line.kind == "conflict" or line.kind == "temporary") and line.entry.roster then
+            ns.HistoryTab:ShowEntry(line.id)
+        end
     end)
     row:SetScript("OnEnter", showTooltip)
     row:SetScript("OnLeave", GameTooltip_Hide)
@@ -188,7 +207,8 @@ local function initRow(row, line)
     row.Time:SetText(line.time > 0 and ns.Store.FormatDate(line.time, "noYear", true) or "")
     row.What:SetText(whatOf(guild, line))
     local alert = (line.kind == "conflict" and not line.undone) or line.kind == "removed" or line.vouched
-    row.Issue:SetText((alert and ALERT or line.kind == "key" and WAITING or "") .. issueOf(line))
+    local waiting = line.kind == "key" or line.kind == "price" or line.kind == "temporary"
+    row.Issue:SetText((alert and ALERT or waiting and WAITING or "") .. issueOf(line))
     row.Player:SetText(line.author and Lists.ClassColoredName(ns.Characters.Name(guild, line.author),
         Lists.ClassOf(guild, line.author)) or "?")
     -- An undone conflict no longer counts: greyed, as History greys the undone.
@@ -216,7 +236,28 @@ panel.Counts:SetJustifyH("LEFT")
 function panel:Refresh()
     if not ns.data then return end
     if not self:IsShown() then return end
-    local lines = ns.Registry.Audit(Current.Guild())
+    local guild = Current.Guild()
+    local lines = ns.Registry.Audit(guild)
+    -- The temporary prices, every ruleset's, and the awards at them not confirmed yet.
+    local prices = 0
+    for _, rulesetId in ipairs(ns.Rulesets.List(guild)) do
+        for itemID, set in pairs(ns.Rulesets.All(guild)[rulesetId].itemPrices or {}) do
+            if set.gp and set.temporary then
+                prices = prices + 1
+                lines[#lines + 1] = { kind = "price", time = set.at, author = set.by, ruleset = rulesetId,
+                    itemID = itemID, gp = set.gp }
+            end
+        end
+    end
+    local awards = ns.Rulesets.TemporaryAwards(guild)
+    for _, award in ipairs(awards) do
+        lines[#lines + 1] = { kind = "temporary", time = award.time, author = award.player, id = award.id,
+            entry = guild.entries[award.id] }
+    end
+    table.sort(lines, function(a, b)
+        if a.time ~= b.time then return a.time > b.time end
+        return (a.id or "") < (b.id or "")
+    end)
     listBox:SetDataProvider(CreateDataProvider(lines), ScrollBoxConstants.RetainScrollPosition)
     self.EmptyList:SetShown(lines[1] == nil)
     local conflicts, keys, removed = 0, 0, 0
@@ -225,7 +266,8 @@ function panel:Refresh()
         if line.kind == "key" then keys = keys + 1 end
         if line.kind == "removed" then removed = removed + 1 end
     end
-    self.Counts:SetText(L["Conflicts: %d · Keys not fully endorsed: %d · Removed: %d"]:format(conflicts, keys, removed))
+    self.Counts:SetText(L["Conflicts: %d · Keys not fully endorsed: %d · Removed: %d · Temporary prices: %d, awards: %d"]
+        :format(conflicts, keys, removed, prices, #awards))
 end
 
 ---Shows the tab to officers in a guild, hides it from the others.

@@ -127,12 +127,26 @@ local function guids(players)
 end
 
 ---An EP entry's or an amend's EP: the amount with the start bonus, 0 for a player skipped.
+---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
 ---@return string?
-local function epOf(entry)
+local function epOf(guild, entry)
     if entry.kind ~= "ep" and entry.kind ~= "amend" then return nil end
+    local target = entry.kind == "amend" and guild.entries[entry.target]
+    if target and target.kind == "gp" then return nil end
     if entry.skip then return "0" end
     return ns.Prices.Show((entry.amount or 0) + (entry.bonus or 0))
+end
+
+---An award's or a GP correction's GP; an amend's of an award at a temporary price.
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry
+---@return string?
+local function gpOf(guild, entry)
+    if entry.kind == "gp" then return ns.Prices.Show(entry.amount) end
+    local target = entry.kind == "amend" and guild.entries[entry.target]
+    if target and target.kind == "gp" then return ns.Prices.Show(entry.amount) end
+    return nil
 end
 
 ---The rosters' ledgers, in the order given, each in replay order (the oldest first).
@@ -153,7 +167,7 @@ function Export.Ledger(guild, rosters, options)
             rows[#rows + 1] = {
                 name, roster, options.date(entry.time), id, ns.Characters.Name(guild, entry.author), entry.author,
                 entry.kind, type(entry.change) == "string" and entry.change or nil, entry.reason, names(guild, players),
-                guids(players), epOf(entry), entry.kind == "gp" and ns.Prices.Show(entry.amount) or nil,
+                guids(players), epOf(guild, entry), gpOf(guild, entry),
                 entry.percent and ns.Prices.Show(entry.percent), entry.only,
                 item and item:match("item:(%d+)"), item and (item:match("%[(.-)%]") or item),
                 entry.outcome, entry.use, entry.skip, entry.target, entry.note,

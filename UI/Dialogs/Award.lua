@@ -406,7 +406,8 @@ dialog.AwardButton:SetScript("OnClick", function()
     local award = pending(guild)
     if not award or not state.roster then return end
     local id = ns.Ledger.Award(guild, state.roster, award.players[1], award.item, award.outcome, award.amount,
-        Current.Now(), Current.Player(), { use = award.use, session = Current.SessionOf(guild, state.roster) })
+        Current.Now(), Current.Player(), { use = award.use, session = Current.SessionOf(guild, state.roster),
+            temporary = award.amount and Current.IsTemporary(rulesetOf(guild), award.item) or nil })
     if not id then return end
     local text = Dialogs.AwardedText(guild, guild.entries[id])
     ns.Print(text)

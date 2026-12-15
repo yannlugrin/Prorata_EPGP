@@ -37,6 +37,8 @@ ns.Ledger = Ledger
 ---@field bonus number? a player's session entry: the start bonus, EP too, besides the amount
 ---@field skip Prorata.SkipReason? a player's session entry of 0: why they got nothing
 ---@field standby boolean? a player's session entry, or its amend: their part as a standby player, outside the group
+---@field temporary boolean? an award at a temporary price, or a ruleset's item price set as temporary
+---@field confirmed boolean? an amend of an award at a temporary price: its price confirmed
 ---@field standbyEP number? a session's start: the EP a standby player gets, the roster's share of the session EP
 ---@field standbyConfirm boolean? a session's start: a standby player gets 0 until they confirm they are there
 ---@field percent number? a decay's percentage
@@ -514,23 +516,27 @@ function Ledger.SessionEP(guild, roster, session, player, amount, bonus, skip, n
         amount = amount, bonus = bonus, skip = skip, standby = standby or nil, unique = "session:" .. session }, now, author)
 end
 
----Whether an entry can be amended: a player's part in a session.
+---Whether an entry can be amended: a player's part in a session, or an award at a temporary price (its GP follows the
+---item's price until it is confirmed).
 ---@param entry Prorata.Entry
 ---@return boolean
 function Ledger.CanAmend(entry)
-    return entry.kind == "ep" and entry.reason == "session" and type(entry.players) == "table" and #entry.players == 1
+    if type(entry.players) ~= "table" or #entry.players ~= 1 then return false end
+    if entry.kind == "gp" then return entry.reason == "loot" and entry.temporary == true end
+    return entry.kind == "ep" and entry.reason == "session"
 end
 
----An entry's EP, start bonus, reason for nothing and standby, as its last amend sets them.
+---An entry's EP (or an award's GP), start bonus, reason for nothing and standby, as its last amend sets them.
 ---@param entry Prorata.Entry
 ---@param amend Prorata.Entry? its last amend, from Ledger.Amends
 ---@return number? amount
 ---@return number? bonus
 ---@return Prorata.SkipReason? skip
 ---@return boolean? standby the player's part as a standby player
+---@return boolean? confirmed an award at a temporary price, its price confirmed
 function Ledger.Values(entry, amend)
     local from = amend or entry
-    return from.amount, from.bonus, from.skip, from.standby == true or nil
+    return from.amount, from.bonus, from.skip, from.standby == true or nil, from.confirmed == true or nil
 end
 
 ---The last amend of each of the roster's entries, not reverted, by the amended entry's ID.
@@ -553,11 +559,12 @@ function Ledger.Amends(guild, roster, reverted)
     return amends, ids
 end
 
----Amends a player's part in a session: its new EP, start bonus and reason for nothing. The replay uses them in its
----place, as if they had been right from the start; the last amend not reverted counts.
+---Amends a player's part in a session: its new EP, start bonus and reason for nothing; or an award at a temporary
+---price: its new GP, and whether its price is confirmed. The replay uses them in its place, as if they had been right
+---from the start; the last amend not reverted counts.
 ---@param guild Prorata.Guild
 ---@param id string the entry amended
----@param values { amount: number, bonus: number?, skip: Prorata.SkipReason?, standby: boolean? }
+---@param values { amount: number, bonus: number?, skip: Prorata.SkipReason?, standby: boolean?, confirmed: boolean? }
 ---@param now number
 ---@param author string
 ---@return string? id the amend's ID
@@ -572,14 +579,20 @@ function Ledger.Amend(guild, id, values, now, author)
     local reverted = Ledger.RevertedSet(guild, target.roster)
     if reverted[id] then return nil, "reverted" end
     local amount, bonus, skip, standby = values.amount, values.bonus, values.skip, values.standby or nil
+    local confirmed = values.confirmed or nil
+    -- An award: its GP, and whether its price is confirmed, alone.
+    if target.kind == "gp" then bonus, skip, standby = nil, nil, nil else confirmed = nil end
     if bonus == 0 then bonus = nil end
     if not isNumber(amount) or amount < 0 or (bonus ~= nil and (not isNumber(bonus) or bonus < 0)) then
         return nil, "amount"
     end
-    local was, wasBonus, wasSkip, wasStandby = Ledger.Values(target, Ledger.Amends(guild, target.roster, reverted)[id])
-    if amount == was and bonus == wasBonus and skip == wasSkip and standby == wasStandby then return nil, "unchanged" end
+    local was, wasBonus, wasSkip, wasStandby, wasConfirmed =
+        Ledger.Values(target, Ledger.Amends(guild, target.roster, reverted)[id])
+    if amount == was and bonus == wasBonus and skip == wasSkip and standby == wasStandby and confirmed == wasConfirmed then
+        return nil, "unchanged"
+    end
     return add(guild, { roster = target.roster, kind = "amend", target = id, session = target.session, amount = amount,
-        bonus = bonus, skip = skip, standby = standby }, now, author)
+        bonus = bonus, skip = skip, standby = standby, confirmed = confirmed }, now, author)
 end
 
 ---A correction: EP or GP given to the players, or taken away with a negative amount, in one entry with the author's
