@@ -346,15 +346,30 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field use Prorata.Use?
 ---@field amount number?
 
----The award as chat says it: "[item] to Name (need, tank, 273 GP)".
+---The award's outcome, use and GP: "need, tank, 273 GP".
+---@param award Prorata.AwardLine|Prorata.Entry
+---@return string
+local function awardDetail(award)
+    local detail = OUTCOME_TEXTS[award.outcome]
+    if award.use then detail = ("%s, %s"):format(detail, USE_TEXTS[award.use]) end
+    if award.amount then detail = L["%s, %s GP"]:format(detail, ns.Prices.Show(award.amount)) end
+    return detail
+end
+
+---The award, short: "[item] to Name (need, tank, 273 GP)".
 ---@param guild Prorata.Guild
 ---@param award Prorata.AwardLine|Prorata.Entry
 ---@return string
 function Dialogs.AwardText(guild, award)
-    local detail = OUTCOME_TEXTS[award.outcome]
-    if award.use then detail = ("%s, %s"):format(detail, USE_TEXTS[award.use]) end
-    if award.amount then detail = L["%s, %s GP"]:format(detail, ns.Prices.Show(award.amount)) end
-    return L["%s to %s (%s)"]:format(award.item, ns.Characters.Name(guild, award.players[1]), detail)
+    return L["%s to %s (%s)"]:format(award.item, ns.Characters.Name(guild, award.players[1]), awardDetail(award))
+end
+
+---The award as chat says it when made: "[item] awarded to Name (need, tank, 273 GP)".
+---@param guild Prorata.Guild
+---@param award Prorata.AwardLine|Prorata.Entry
+---@return string
+function Dialogs.AwardedText(guild, award)
+    return L["%s awarded to %s (%s)"]:format(award.item, ns.Characters.Name(guild, award.players[1]), awardDetail(award))
 end
 
 ---Undoes your last award in the roster, and says so in chat and to the group.

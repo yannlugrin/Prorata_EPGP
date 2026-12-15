@@ -408,7 +408,7 @@ dialog.AwardButton:SetScript("OnClick", function()
     local id = ns.Ledger.Award(guild, state.roster, award.players[1], award.item, award.outcome, award.amount,
         Current.Now(), Current.Player(), { use = award.use, session = Current.SessionOf(guild, state.roster) })
     if not id then return end
-    local text = Dialogs.AwardText(guild, guild.entries[id])
+    local text = Dialogs.AwardedText(guild, guild.entries[id])
     ns.Print(text)
     Dialogs.Announce(text)
     -- Ready for the next item.
@@ -525,7 +525,7 @@ function dialog:Refresh()
     -- The line the group will read.
     local award = pending(guild)
     if award and IsInGroup() then
-        self.Preview:SetText(L["Group chat: %s"]:format("Prorata: " .. Dialogs.AwardText(guild, award)))
+        self.Preview:SetText(L["Group chat: %s"]:format("Prorata: " .. Dialogs.AwardedText(guild, award)))
     elseif award then
         self.Preview:SetText(L["Not in a group: no chat line."])
     else

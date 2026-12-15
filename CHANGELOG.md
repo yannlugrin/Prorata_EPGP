@@ -4,6 +4,11 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- An award says so in chat: "Prorata: [item] awarded to Name (need, 45 GP)", in place of "Prorata: [item] to Name (…)".
+- Answering a loot popup reminds you of your answer in your own chat: "Your answer for [item]: Need."
+
 ## [0.1.0-beta.4] - 2026-12-15
 
 A beta to test the master looter's trades and raids that end by themselves. Your data is kept. Everyone in the test should update: a new player's key, and a raid's start and end, depend on the other players' Prorata too.

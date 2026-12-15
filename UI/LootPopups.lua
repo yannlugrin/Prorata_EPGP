@@ -97,11 +97,18 @@ local function find(from, id)
     end
 end
 
----Sends the player's answer, and closes the popup.
+---Sends the player's answer, says it in their own chat as a reminder, and closes the popup.
 ---@param popup Prorata.LootPopup
 ---@param response Prorata.Response
 local function answer(popup, response)
     Comm.Send(Loot.AnswerMessage(popup.roll.id, response, popup.tank, popup.offHand))
+    local text = RESPONSE_TEXTS[response]
+    -- Off-spec as a tank; the off-hand, for need or off-spec.
+    if response == "offSpec" and popup.tank and popup.Tank:IsShown() then text = ("%s, %s"):format(text, L["tank"]) end
+    if (response == "need" or response == "offSpec") and popup.offHand and popup.OffHand:IsShown() then
+        text = ("%s, %s"):format(text, L["off-hand"])
+    end
+    ns.Print(L["Your answer for %s: %s."]:format(popup.roll.link, text))
     release(popup)
 end
 

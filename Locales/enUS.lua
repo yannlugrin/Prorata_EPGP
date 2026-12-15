@@ -37,6 +37,7 @@ L["%s already got EP from another raid today."] = true
 L["%s already got this session's EP."] = true
 L["%s and %d more"] = true
 L["%s and above"] = true
+L["%s awarded to %s (%s)"] = true
 L["%s by %s"] = true
 L["%s can't receive %s by master loot now (too far away?): open the loot again to give it."] = true
 L["%s confirmed as standby on %s."] = true
@@ -654,6 +655,7 @@ L["You can't take the permission to change the permissions from your own rank."]
 L["You have no open session."] = true
 L["You joined %s: log out and back in so that Prorata syncs with your guild."] = true
 L["You lead the session on %s now."] = true
+L["Your answer for %s: %s."] = true
 L["Your guild rank can't change the guild's GP prices."] = true
 L["Your guild rank can't change the permissions."] = true
 L["Your guild rank can't handle EP and GP."] = true

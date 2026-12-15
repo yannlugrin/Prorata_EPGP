@@ -1176,7 +1176,7 @@ local function awardItem(guid, outcome, amount, use)
         item.toGive = true
         give(item)
     end
-    local text = Dialogs.AwardText(guild, guild.entries[id])
+    local text = Dialogs.AwardedText(guild, guild.entries[id])
     ns.Print(text)
     Dialogs.Announce(text)
     -- Out of the loot already: by trade.
