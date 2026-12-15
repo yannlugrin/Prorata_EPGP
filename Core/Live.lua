@@ -232,9 +232,9 @@ end
 
 -- Live ------------------------------------------------------------------------------------------
 
----Whispers a key ask or an endorsement (Endorsing), a witness ask or a witness's signature (Witnessing): its values,
----packed.
----@param kind "K"|"N"|"W"|"V"
+---Whispers a key ask or an endorsement (Endorsing), a witness ask or a witness's signature (Witnessing), or a group of
+---two gone to its session's leader (Current): its values, packed.
+---@param kind "K"|"N"|"W"|"V"|"D"
 ---@param target string the player's name, as the guild list gives it
 ---@param ... any
 function Live.Whisper(kind, target, ...)
@@ -639,6 +639,8 @@ function Live:OnCommReceived(prefix, text, channel, sender)
         if channel == "WHISPER" and guid then ns.Witnessing.OnAsk(guid, senderKey, unpackPayload(fields)) end
     elseif kind == "V" then
         if channel == "WHISPER" and guid then ns.Witnessing.OnWitness(guid, unpackPayload(fields)) end
+    elseif kind == "D" then
+        if channel == "WHISPER" and guid then ns.Current.OnGroupGone(guid, unpackPayload(fields)) end
     elseif kind == "G" then
         local guildKey, ids = unpackPayload(fields)
         if not forMyGuild(channel, guildKey) or type(ids) ~= "table" then return end
@@ -743,7 +745,7 @@ function Live.Report()
         local heads = headsAt and L["sent %d s ago"]:format(GetTime() - headsAt) or L["not sent"]
         local function counts(by)
             local kinds = {}
-            for _, kind in ipairs({ "H", "E", "S", "B", "G", "K", "N", "W", "V" }) do
+            for _, kind in ipairs({ "H", "E", "S", "B", "G", "K", "N", "W", "V", "D" }) do
                 if by[kind] then kinds[#kinds + 1] = ("%s %d"):format(kind, by[kind]) end
             end
             return kinds[1] and table.concat(kinds, ", ") or L["none"]

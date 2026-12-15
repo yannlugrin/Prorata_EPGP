@@ -39,6 +39,8 @@ ns.Store = Store
 ---on (Ledger.Reject): their author, time, kind and roster; true from earlier builds
 ---@field keys table<string, table<string, Prorata.KeyRecord>> by character GUID, then public key: the keys registered by
 ---key entries; made from the ledger (Registry)
+---@field alone table<string, { session: string, at: number }>? by character GUID: since when (server time) the player
+---has been out of any group while leading that session, which ends after 30 minutes (Current); not shared
 ---@field endorsing table<string, { key: string, held: Prorata.Endorsement[] }>? by character GUID: the endorsements this
 ---account holds for that character's key, checked, until its key entry is written (Endorsing); not shared
 ---@field root string? the root key entry's ID: the first one, an officer's, which needs no endorsement; made from the

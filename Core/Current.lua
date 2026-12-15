@@ -616,14 +616,108 @@ function Current.StartSession(roster, onceADay, choices, amounts, done)
     end)
 end
 
+-- Seconds the session's leader stays out of any group before their session ends: not to close it soon, only so that
+-- raids nobody ended don't stay open. Counted from when they were first seen out of a group, across logins.
+local ALONE_GRACE = 30 * 60
+
+---Out of any group, there's no session: the session this player leads ends once they have been out of any group for
+---ALONE_GRACE seconds (since `alone[player]`, saved: a logout doesn't restart it), sync quiet, and nobody took it over
+---meanwhile (the group they left goes on with another leader). Nothing is written in it while they are out of any group.
+---@param guild Prorata.Guild
+local function endAlone(guild)
+    local me = Current.Player()
+    local id = ns.Sessions.OpenBy(guild, me)
+    guild.alone = guild.alone or {}
+    local since = guild.alone[me]
+    -- Counted for the session this player leads now only.
+    if not id then
+        guild.alone[me] = nil
+        return
+    end
+    local now = Current.Now()
+    if not since or since.session ~= id then
+        since = { session = id, at = now }
+        guild.alone[me] = since
+    end
+    if now - since.at < ALONE_GRACE or not ns.Live.Greeted() or ns.Live.Syncing() then return end
+    guild.alone[me] = nil
+    if ns.Sessions.End(guild, id, now, me) then ns.Changed() end
+end
+
+-- At the last check, while this player's group had two members: the open session it played and that session's leader.
+-- The game dissolves a group left with one member: when this group goes, the group is gone, and so is its session.
+---@type { session: string, leader: string }?
+local lastPair
+
+---The open session a group of two plays: the one this player leads, else the group's (groupSession).
+---@param guild Prorata.Guild
+---@param members Prorata.Presence[]
+---@return { session: string, leader: string }?
+local function pairOf(guild, members)
+    local me = Current.Player()
+    local id = ns.Sessions.OpenBy(guild, me)
+    if id then return { session = id, leader = me } end
+    id = groupSession(guild, members)
+    if id then return { session = id, leader = guild.sessions[id].leader } end
+end
+
+---This player's group of two is gone: its session is over. Its leader ends it: this player, at once; another, told by
+---whisper (Live "D") if online, their client ending it if they still lead it and are out of any group (OnGroupGone).
+---Otherwise its leader's 30 minutes out of a group end it (endAlone), or an officer.
+---@param guild Prorata.Guild
+---@param pair { session: string, leader: string }
+local function groupGone(guild, pair)
+    -- Ended, undone or taken over since.
+    if ns.Sessions.OpenBy(guild, pair.leader) ~= pair.session then return end
+    local me = Current.Player()
+    if pair.leader == me then
+        if guild.alone then guild.alone[me] = nil end
+        if ns.Sessions.End(guild, pair.session, Current.Now(), me) then ns.Changed() end
+        return
+    end
+    for _, member in ipairs(Current.GuildMembers()) do
+        if member.guid == pair.leader then
+            if member.online then ns.Live.Whisper("D", member.name, Current.GuildKey(), pair.session) end
+            return
+        end
+    end
+end
+
+---A player says their group of two, playing this player's session, is gone (Live "D", whispered: the game guarantees
+---the sender). The session ends if this player still leads it and is out of any group, and the sender played in it, not
+---as a standby player: the group playing it is gone, and nobody took it over.
+---@param sender string the sender's GUID
+---@param guildKey any
+---@param id any the session's ID
+function Current.OnGroupGone(sender, guildKey, id)
+    if not ns.data or type(guildKey) ~= "string" or guildKey ~= Current.GuildKey() or type(id) ~= "string" then return end
+    if IsInGroup() then return end
+    local guild, me = Current.Guild(), Current.Player()
+    if ns.Sessions.OpenBy(guild, me) ~= id then return end
+    local player = ns.Sessions.Players(guild, id)[sender]
+    if not player or player.standby then return end
+    if guild.alone then guild.alone[me] = nil end
+    if ns.Sessions.End(guild, id, Current.Now(), me) then ns.Changed() end
+end
+
 ---Writes the group's changes in the open session this player leads: a player who joins gets an entry, a player now
 ---online and in the zone gets the session EP. Only the group's leader writes, whatever their guild rank; the lead passed
----to them, they take the session over, witnessed. The group's master looter becomes the session's, witnessed. On a
----group change, and every few seconds.
+---to them, they take the session over, witnessed. The group's master looter becomes the session's, witnessed. Out of
+---any group, their session ends (endAlone), at once when their group of two is gone (groupGone). On a group change, and
+---every few seconds.
 function Current.CheckSessions()
     if not ns.data or Current.GuildKey() == "none" then return end
     local guild, me = Current.Guild(), Current.Player()
+    if not IsInGroup() then
+        local pair = lastPair
+        lastPair = nil
+        if pair then groupGone(guild, pair) end
+        endAlone(guild)
+        return
+    end
+    if guild.alone then guild.alone[me] = nil end
     local members = Current.GroupMembers()
+    lastPair = #members == 2 and pairOf(guild, members) or nil
     takeLoot(guild, members)
     if not Current.IsLeader() then return end
     takeOver(guild, members)

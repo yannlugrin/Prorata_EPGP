@@ -10,6 +10,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- Out of a group, there's no session: when the session's leader has been out of any group for 30 minutes (they left it, the group broke up, or they logged back in alone; counted across logins) and nobody took the session over, it ends by itself, so that raids nobody ended don't stay open. When the last two players of its group part, the group is gone, and the session ends at once: its leader's Prorata ends it, told by theirs if the leader is elsewhere and online.
 - Starting a session needs a group with master loot as its loot method. The Raid tab and `/prorata start` say what to do first: form a group, then set master loot, then have two other group members with Prorata to witness it.
 
 ## [0.1.0-beta.3] - 2026-12-15
