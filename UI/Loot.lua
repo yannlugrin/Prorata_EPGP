@@ -61,6 +61,7 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field left boolean? gone from its body's loot without Prorata giving it: to someone, or into your bags
 ---@field bagBase integer? how many of it your bags held when it was looted, to see it come into them
 ---@field traded boolean? traded to its winner
+---@field added number? server time when it was added: kept across logins for KEEP_SECONDS
 
 ---A candidate, as the window knows them.
 ---@class Prorata.LootCandidate: Prorata.Candidate
@@ -238,7 +239,8 @@ local function addItem(link, key, source, slot)
         if item.key == key then return false end
     end
     local item = { link = link, key = key, candidates = {}, source = source, slot = slot,
-        drop = ns.Ids.New(Current.Player(), Current.Now()), bagBase = source and bagCount(link) or nil }
+        drop = ns.Ids.New(Current.Player(), Current.Now()), bagBase = source and bagCount(link) or nil,
+        added = Current.Now() }
     items[#items + 1] = item
     if not selected or awardOf(Current.Guild(), selected) then selected, chosen, award.edited = item, nil, false end
     return true
@@ -1576,7 +1578,32 @@ local function tradeDone()
     if changed and window:IsShown() then window:Refresh() end
 end
 
+-- Kept ------------------------------------------------------------------------------------------
+
+-- Seconds a listed item is kept across a /reload or a logout: the time the game lets raid loot be traded.
+local KEEP_SECONDS = 2 * 60 * 60
+
+---Brings back the list as it was at the last /reload or logout, saved for this character: its items added less than
+---KEEP_SECONDS ago and not handed yet (traded, or given by master loot). Their answers are closed. The list itself is
+---saved from now on.
+local function restoreItems()
+    local char = ns.db.char
+    local saved, now = char.lootItems, Current.Now()
+    if type(saved) == "table" then
+        for _, item in ipairs(saved) do
+            if type(item) == "table" and type(item.link) == "string" and type(item.candidates) == "table"
+                and type(item.added) == "number" and now - item.added < KEEP_SECONDS
+                and not item.traded and not item.given then
+                item.open, item.ends, item.giving = nil, nil, nil
+                items[#items + 1] = item
+            end
+        end
+    end
+    char.lootItems = items
+end
+
 -- Looting as master looter opens it; with it open, any looting adds to it.
+window:RegisterEvent("PLAYER_LOGIN")
 window:RegisterEvent("LOOT_OPENED")
 window:RegisterEvent("LOOT_CLOSED")
 window:RegisterEvent("LOOT_SLOT_CLEARED")
@@ -1589,7 +1616,9 @@ window:RegisterEvent("TRADE_PLAYER_ITEM_CHANGED")
 window:RegisterEvent("TRADE_ACCEPT_UPDATE")
 window:RegisterEvent("UI_INFO_MESSAGE")
 window:SetScript("OnEvent", function(self, event, ...)
-    if event == "TRADE_SHOW" then
+    if event == "PLAYER_LOGIN" then
+        if ns.db then restoreItems() end
+    elseif event == "TRADE_SHOW" then
         trade = { partner = tradePartner(), links = {} }
         if items[1] then C_Timer.After(0.2, fillTrade) end
     elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_ACCEPT_UPDATE" then

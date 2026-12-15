@@ -74,7 +74,7 @@ Prorata_EPGP/
 │   ├── Launcher.lua               The minimap button and the add-on compartment entry (LibDBIcon), registered on PLAYER_LOGIN
 │   ├── FormulaSettings.lua        The GP formula's page in the game's options, a canvas: the guild's price settings, saved field by field, read-only without the config permission; an item's price with them
 │   ├── Tooltip.lua                The GP price on item tooltips (TooltipDataProcessor)
-│   ├── Loot.lua                   The loot window: the items from the game's loot window or shift-clicked, the chosen one's candidates ranked, the award to the first, to the disenchanter, the bank or another player; sending items to the group, the answer time, the answers; giving the awarded items by master loot; the items that left the loot another way, into your bags (counted against the bags when looted) or elsewhere; trades: *Fill trades* (`settings.loot.fillTrades`, on by default) puts the partner's items to trade (`toTrade`: looted into the bags, counted against the bags when looted; or added by hand, with one in the bags) from the bags in the trade window at `TRADE_SHOW` (`PickupContainerItem`, `ClickTradeButton`), and each trade is followed (`TRADE_PLAYER_ITEM_CHANGED`, `TRADE_ACCEPT_UPDATE`, then `UI_INFO_MESSAGE` "Trade complete.") so that the items given to their winner are `traded`, a later copy's bag count lowered by one
+│   ├── Loot.lua                   The loot window: the items from the game's loot window or shift-clicked, the chosen one's candidates ranked, the award to the first, to the disenchanter, the bank or another player; sending items to the group, the answer time, the answers; giving the awarded items by master loot; the items that left the loot another way, into your bags (counted against the bags when looted) or elsewhere; trades: *Fill trades* (`settings.loot.fillTrades`, on by default) puts the partner's items to trade (`toTrade`: looted into the bags, counted against the bags when looted; or added by hand, with one in the bags) from the bags in the trade window at `TRADE_SHOW` (`PickupContainerItem`, `ClickTradeButton`), and each trade is followed (`TRADE_PLAYER_ITEM_CHANGED`, `TRADE_ACCEPT_UPDATE`, then `UI_INFO_MESSAGE` "Trade complete.") so that the items given to their winner are `traded`, a later copy's bag count lowered by one; the list is kept per character (`ProrataDB.char`, `lootItems`) and brought back at `PLAYER_LOGIN` (`restoreItems`): the items added less than 2 hours ago (`added`, `KEEP_SECONDS`, the time raid loot can be traded), not traded nor given, their answers closed
 │   ├── LootPopups.lua             The raiders' popups, one per item sent, stacked: each answer's GP, their priority, tank and off-hand, the time left
 │   ├── PlayerCard.lua             The player card: class and guild rank, keys, standing in every active roster, the items they got; Show in History
 │   ├── Dialogs/
@@ -126,7 +126,7 @@ The model files (`Ids`, `Characters`, `Ledger`, `State`, `Rosters`, `Sessions`, 
 
 ## Saved Data
 
-One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character. AceDB saves only the values that differ from their defaults. Each guild's data is under its key, `club:<guild club ID>` (`none` outside a guild). `version` is the data format, `Store.DATA_VERSION` (7: sessions witnessed, named by an ID chosen at their start): with another one, `Store.Init` drops the guilds' data, the rosters chosen and the keys seen (`seenKeys`, Alerts), and keeps the key.
+One account-wide SavedVariables table, `ProrataDB`, kept by AceDB (`Core/Store.lua`): the data in `global`, the settings in one "Default" profile shared by every character, the loot window's list in `char`, per character. AceDB saves only the values that differ from their defaults. Each guild's data is under its key, `club:<guild club ID>` (`none` outside a guild). `version` is the data format, `Store.DATA_VERSION` (7: sessions witnessed, named by an ID chosen at their start): with another one, `Store.Init` drops the guilds' data, the rosters chosen and the keys seen (`seenKeys`, Alerts), and keeps the key.
 
 ```lua
 ProrataDB = {
@@ -225,6 +225,12 @@ ProrataDB = {
         version = 2,
         key = { seed = "9f2c…", public = "4b1e…" },  -- the account's key pair, 32 bytes each in hex (Keys)
         seenKeys = { ["Player-1-00000003"] = { ["7d2e…"] = true } },  -- other keys seen signing under a character's name, told once (Alerts)
+    },
+    char = {
+        -- The loot window's list, per character, kept across a /reload or a logout for 2 hours (UI/Loot.lua restoreItems).
+        ["Lyra Moonfield - Forever"] = { lootItems = { { link = "|cffa335ee|Hitem:12345::…|h[…]|h|r", key = "…", drop = "…",
+            candidates = { { guid = "Player-1-00000001", response = "need", roll = 62 } }, entry = "7d2f9b4e…",
+            left = true, bagBase = 0, added = 1800000300 } } },
     },
     profileKeys = { ["Lyra Moonfield - Forever"] = "Default" },
     profiles = {
