@@ -4,6 +4,16 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.1.0-beta.3] - 2026-12-15
+
+A beta to test the bench and a raid's history. Your data is kept this time. Everyone in the test should update: a raid's standby players come from its leader's Prorata.
+
+- The bench: officers put players on a roster's standby list for the day, in the new Standby tab. They get a share of each raid's EP without being in the group, from one raid a day. When the roster asks for it, they click *Confirm my presence*, from any of their characters.
+- A raid's history: in the History tab, the new *Session* filter shows everything of one raid.
+- The GP formula's defaults changed: an epic chest of item level 65 costs 500 GP. A ruleset still on the defaults gets the new prices.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Added
 
 - A session's history: the History tab's *Session* filter shows everything of one raid (its start, leader and master looter changes, each player's EP, its awards and loot, and what was amended or undone), with its leader, master looter, players and items given in the footer. The Raid tab's *Show in History* opens it on the session shown.
@@ -87,6 +97,7 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0-beta.2...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.1.0-beta.3...HEAD
+[0.1.0-beta.3]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.3
 [0.1.0-beta.2]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.2
 [0.1.0-beta.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.1
