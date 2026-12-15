@@ -194,7 +194,8 @@ local startColumnsWidth = Lists.LayOut(START_COLUMNS)
 local choices = {}
 ---@type boolean
 local onceADay = true
----@type { sessionEP: number?, startBonusEP: number? } the amounts the leader typed; the roster's settings when nil
+---@type { sessionEP: number?, startBonusEP: number?, standbyEP: number? } the amounts the leader typed; the roster's
+---settings when nil
 local amounts = {}
 ---@type boolean the player may start a session: the group's leader, whatever their guild rank, with two members to
 ---witness it
@@ -207,15 +208,18 @@ end
 local startColumns = {}
 for _, column in ipairs(START_COLUMNS) do startColumns[column.key] = column end
 
----The session EP and start bonus the start gives: typed by the leader, else the roster's, within the limits.
+---The session EP, start bonus and standby EP the start gives: typed by the leader, else the roster's, within the
+---limits; the standby EP follows the session EP by the roster's Standby % until typed.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@return number sessionEP
 ---@return number startBonusEP
+---@return number standbyEP
 local function startAmounts(guild, roster)
     local settings = guild.rosters[roster].settings
-    return math.min(amounts.sessionEP or settings.sessionEP, Sessions.MAX_SESSION_EP),
-        math.min(amounts.startBonusEP or settings.startBonusEP, Sessions.MAX_START_BONUS_EP)
+    local sessionEP = math.min(amounts.sessionEP or settings.sessionEP, Sessions.MAX_SESSION_EP)
+    return sessionEP, math.min(amounts.startBonusEP or settings.startBonusEP, Sessions.MAX_START_BONUS_EP),
+        math.min(amounts.standbyEP or Sessions.StandbyEP(sessionEP, settings.standbyPercent), Sessions.MAX_SESSION_EP)
 end
 
 ---A click on a player's amount: given becomes held back, held back becomes given.
@@ -282,7 +286,7 @@ end)
 ---@class Prorata.AmountInput: EditBox
 ---@field Label FontString at its left
 
----@param key "sessionEP"|"startBonusEP" its field in `amounts`
+---@param key "sessionEP"|"startBonusEP"|"standbyEP" its field in `amounts`
 ---@param label string
 ---@param maxLetters integer
 ---@return Prorata.AmountInput
@@ -309,9 +313,18 @@ local function createAmountInput(key, label, maxLetters)
     return input
 end
 
-panel.StartBonusInput = createAmountInput("startBonusEP", L["Start bonus"], 3)
+panel.StandbyEPInput = createAmountInput("standbyEP", L["Standby EP"], 4)
 -- On the roster's line, at the right: the middle of the roster label.
-panel.StartBonusInput:SetPoint("RIGHT", panel, "TOPRIGHT", -16, ROSTER_LINE_MIDDLE)
+panel.StandbyEPInput:SetPoint("RIGHT", panel, "TOPRIGHT", -16, ROSTER_LINE_MIDDLE)
+panel.StandbyEPInput:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+    GameTooltip:SetText(L["What a standby player gets in this raid: the session EP × the roster's Standby %, unless you type another amount."],
+        1, 1, 1, 1, true)
+    GameTooltip:Show()
+end)
+panel.StandbyEPInput:SetScript("OnLeave", GameTooltip_Hide)
+panel.StartBonusInput = createAmountInput("startBonusEP", L["Start bonus"], 3)
+panel.StartBonusInput:SetPoint("RIGHT", panel.StandbyEPInput.Label, "LEFT", -16, 0)
 panel.SessionEPInput = createAmountInput("sessionEP", L["Session EP"], 4)
 panel.SessionEPInput:SetPoint("RIGHT", panel.StartBonusInput.Label, "LEFT", -16, 0)
 
@@ -456,9 +469,10 @@ panel.StartButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local roster = nextRoster(guild)
     if not roster or not Current.IsLeader() then return end
-    local sessionEP, startBonusEP = startAmounts(guild, roster)
+    local sessionEP, startBonusEP, standbyEP = startAmounts(guild, roster)
     -- Written once two group members witness it.
-    Current.StartSession(roster, onceADay, choices, { sessionEP = sessionEP, startBonusEP = startBonusEP },
+    Current.StartSession(roster, onceADay, choices,
+        { sessionEP = sessionEP, startBonusEP = startBonusEP, standbyEP = standbyEP },
         function(id, skipped, members)
             if not id or type(skipped) ~= "table" then
                 if skipped == "witnesses" then
@@ -529,14 +543,16 @@ local function showStart(guild, roster)
     table.sort(entries, function(a, b) return a.member.name < b.member.name end)
     startBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
 
-    local sessionEP, startBonusEP = startAmounts(guild, roster)
+    local sessionEP, startBonusEP, standbyEP = startAmounts(guild, roster)
     if canStart then
         showAmountInput(panel.SessionEPInput, sessionEP, true)
         showAmountInput(panel.StartBonusInput, startBonusEP, true)
+        showAmountInput(panel.StandbyEPInput, standbyEP, true)
         panel.OnceADay:SetChecked(onceADay)
     else
         -- The leader's settings, as text: what the roster gives unless the leader changes it.
-        panel.Info:SetText(L["Session EP %s, start bonus %s"]:format(whole(sessionEP), whole(startBonusEP)))
+        panel.Info:SetText(L["Session EP %s, start bonus %s, standby EP %s"]:format(whole(sessionEP),
+            whole(startBonusEP), whole(standbyEP)))
     end
     local waiting = ns.Witnessing.Claim()
     local witnessing = waiting ~= nil and waiting.change == "start"
@@ -590,8 +606,11 @@ local function showSession(guild, id)
     sessionBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
 
     local sessionEP, startBonusEP = Sessions.Amounts(guild, id)
-    panel.SessionAmounts:SetText(L["Session EP %s, start bonus %s"]:format(whole(sessionEP), whole(startBonusEP))
-        .. (session.onceADay and "" or (", " .. L["no daily limit"])))
+    local amountsText = session.standbyEP
+        and L["Session EP %s, start bonus %s, standby EP %s"]:format(whole(sessionEP), whole(startBonusEP),
+            whole(session.standbyEP))
+        or L["Session EP %s, start bonus %s"]:format(whole(sessionEP), whole(startBonusEP))
+    panel.SessionAmounts:SetText(amountsText .. (session.onceADay and "" or (", " .. L["no daily limit"])))
     local info = L["Started by %s at %s"]:format(ns.Characters.Name(guild, session.startedBy), date("%H:%M", session.started))
     if session.leader ~= session.startedBy then
         info = L["%s, led by %s"]:format(info, ns.Characters.Name(guild, session.leader))
@@ -639,7 +658,7 @@ function panel:Refresh()
     self.SessionAmounts:SetShown(session ~= nil)
     startInset:SetShown(starting)
     for _, region in ipairs({ self.OnceADay, self.SessionEPInput, self.SessionEPInput.Label,
-        self.StartBonusInput, self.StartBonusInput.Label }) do
+        self.StartBonusInput, self.StartBonusInput.Label, self.StandbyEPInput, self.StandbyEPInput.Label }) do
         region:SetShown(starting and leader)
     end
     sessionInset:SetShown(session ~= nil)

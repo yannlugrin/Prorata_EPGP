@@ -761,6 +761,24 @@ do
         "an empty list isn't cleared")
 end
 
+-- Standby EP chosen at the start ------------------------------------------------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, standbyPercent = 50 })
+    ns.Rosters.SetStandby(guild, main, P3, true, T0 + 1, OFFICER, T0)
+    check(select(2, ns.Sessions.Start(guild, main, here(P1), T0 + 2, P1, T0, true, nil,
+        { sessionEP = 100, startBonusEP = 0, standbyEP = 10000 })) == "amount", "a standby EP over 9999 is refused")
+    local typed = ns.Sessions.Start(guild, main, here(P1), T0 + 2, P1, T0, true, nil,
+        { sessionEP = 200, startBonusEP = 0 })
+    check(typed and guild.sessions[typed].standbyEP == 100, "without one typed, the typed session EP × the Standby %")
+    ns.Sessions.End(guild, typed, T0 + 3, P1)
+    local chosen = ns.Sessions.Start(guild, main, here(P2), T0 + 4, P2, T0, false, nil,
+        { sessionEP = 200, startBonusEP = 0, standbyEP = 30 })
+    check(chosen and guild.sessions[chosen].standbyEP == 30, "the leader's standby EP for this raid")
+    ns.Sessions.Confirm(guild, chosen, P3, T0 + 5, P3, T0)
+    check(ns.Sessions.Players(guild, chosen)[P3].earned == 30, "a standby player gets it")
+end
+
 -- Standby in two raids of one roster on the same day: EP once ---------------------------------------
 
 local DAY = 24 * 60 * 60

@@ -68,10 +68,19 @@ Sessions.WITNESSES = 2
 ---@field earned number the EP the standings count for them
 ---@field standby boolean? their part is a standby player's: they weren't in the group
 
+---What a standby player gets by default: the session EP × the roster's Standby %, rounded.
+---@param sessionEP number
+---@param percent number
+---@return number
+function Sessions.StandbyEP(sessionEP, percent)
+    return math.floor(sessionEP * percent / 100 + 0.5)
+end
+
 ---The amounts a session gives, chosen at its start.
 ---@class Prorata.SessionAmounts
 ---@field sessionEP number
 ---@field startBonusEP number
+---@field standbyEP number? what a standby player gets; the session EP × the roster's Standby % without it
 
 Sessions.MAX_SESSION_EP = 9999
 Sessions.MAX_START_BONUS_EP = 999
@@ -378,7 +387,8 @@ end
 ---`dayStart`, get the session's EP and the start bonus; the others get 0 with the reason, and are returned with it. The
 ---leader's `choices` change that for a player: true gives them the EP anyway, false holds it back, even later. The
 ---session gives the roster's session EP and start bonus, or the `amounts` chosen for it: whole numbers up to
----MAX_SESSION_EP and MAX_START_BONUS_EP. `witnessed` holds what the witnesses signed: the session's ID, its master
+---MAX_SESSION_EP and MAX_START_BONUS_EP, and the standby EP up to MAX_SESSION_EP (the session EP × the roster's
+---Standby % when not chosen). `witnessed` holds what the witnesses signed: the session's ID, its master
 ---looter, their signatures (Witnessing); without it, a new ID and no witnesses, which only a test's ledger takes.
 ---@param guild Prorata.Guild
 ---@param roster string
@@ -403,7 +413,8 @@ function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, c
     local function valid(n, max)
         return type(n) == "number" and n >= 0 and n <= max and n == math.floor(n)
     end
-    if amounts and not (valid(sessionEP, Sessions.MAX_SESSION_EP) and valid(startBonusEP, Sessions.MAX_START_BONUS_EP)) then
+    if amounts and not (valid(sessionEP, Sessions.MAX_SESSION_EP) and valid(startBonusEP, Sessions.MAX_START_BONUS_EP)
+        and (amounts.standbyEP == nil or valid(amounts.standbyEP, Sessions.MAX_SESSION_EP))) then
         return nil, "amount"
     end
     local id = witnessed and witnessed.session or ns.Ids.New(author, now)
@@ -412,7 +423,7 @@ function Sessions.Start(guild, roster, group, now, author, dayStart, onceADay, c
     local settings = data.settings
     ns.Ledger.Record(guild, { roster = roster, kind = "session", change = "start", session = id, sessionEP = sessionEP,
         startBonusEP = startBonusEP, onceADay = onceADay == true, looter = witnessed and witnessed.looter,
-        standbyEP = math.floor(sessionEP * settings.standbyPercent / 100 + 0.5),
+        standbyEP = amounts and amounts.standbyEP or Sessions.StandbyEP(sessionEP, settings.standbyPercent),
         standbyConfirm = settings.standbyConfirm == 1 or nil,
         witnesses = copied(witnessed and witnessed.witnesses) }, now, author)
     local session, skipped = guild.sessions[id], {}
