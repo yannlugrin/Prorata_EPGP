@@ -4,7 +4,6 @@ local _, ns = ...
 local L = ns.L
 local Main = ns.Main
 local Lists = ns.Lists
-local Dialogs = ns.Dialogs
 local Current = ns.Current
 local Sessions = ns.Sessions
 local Rosters = ns.Rosters
@@ -259,178 +258,6 @@ local function linesOf(guild)
     return lines
 end
 
--- Add dialog -------------------------------------------------------------------------------------
-
-local DIALOG_WIDTH, DIALOG_HEIGHT = 440, 200
-local NAME_Y, TO_Y, NOTE_Y = -44, -74, -104
-
-local dialog = Dialogs.Create("ProrataStandbyDialog", L["Add standby"], DIALOG_WIDTH, DIALOG_HEIGHT)
-
----Where the player goes: a roster's standby list, or the session the player leads.
----@class Prorata.StandbyTarget
----@field roster string?
----@field session string?
-
----@type Prorata.StandbyTarget?
-local target
-
----Where the player may add a standby: every active roster's list for an officer, the session they lead.
----@return Prorata.StandbyTarget[]
-local function targets()
-    local guild, list = Current.Guild(), {}
-    local led = Sessions.OpenBy(guild, Current.Player())
-    if led then list[#list + 1] = { session = led } end
-    if Current.Can("epgp") then
-        for _, roster in ipairs(Rosters.List(guild)) do list[#list + 1] = { roster = roster } end
-    end
-    return list
-end
-
----@param candidate Prorata.StandbyTarget
----@return string
-local function targetLabel(candidate)
-    local guild = Current.Guild()
-    if candidate.session then
-        return L["Your raid on %s"]:format(guild.rosters[guild.sessions[candidate.session].roster].name)
-    end
-    return L["Standby list of %s"]:format(guild.rosters[candidate.roster].name)
-end
-
-Dialogs.AddLabel(dialog, L["Name"], NAME_Y)
-dialog.NameInput = Dialogs.CreateInput(dialog, 180, 40)
-Dialogs.PlaceInput(dialog.NameInput, dialog, NAME_Y)
-
-Dialogs.AddLabel(dialog, L["Add to"], TO_Y)
-dialog.Target = Dialogs.CreateDropdown(dialog, 260)
-Dialogs.Place(dialog.Target, dialog, TO_Y)
-dialog.Target:SetupMenu(function(_, root)
-    -- SetupMenu builds the menu at once, before ADDON_LOADED; opening it builds it again.
-    if not ns.data then return end
-    for _, candidate in ipairs(targets()) do
-        root:CreateRadio(targetLabel(candidate), function()
-            return target ~= nil and target.roster == candidate.roster and target.session == candidate.session
-        end, function()
-            target = candidate
-            dialog:Refresh()
-        end)
-    end
-end)
-
-dialog.Note = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-dialog.Note:SetPoint("TOPLEFT", dialog, "TOPLEFT", Dialogs.SIDE, NOTE_Y + 8)
-dialog.Note:SetPoint("RIGHT", dialog, "TOPRIGHT", -Dialogs.SIDE, NOTE_Y)
-dialog.Note:SetJustifyH("LEFT")
-dialog.Note:SetJustifyV("TOP")
-dialog.Note:SetWordWrap(true)
-
-dialog.CancelButton = Dialogs.CreateButton(dialog, CANCEL)
-dialog.CancelButton:SetPoint("BOTTOMRIGHT", -Dialogs.SIDE, Dialogs.BOTTOM)
-dialog.CancelButton:SetScript("OnClick", function() dialog:Hide() end)
-
-dialog.AddButton = Dialogs.CreateButton(dialog, L["Add"])
-dialog.AddButton:SetPoint("RIGHT", dialog.CancelButton, "LEFT", -8, 0)
-
-dialog.Status = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-dialog.Status:SetPoint("LEFT", dialog, "BOTTOMLEFT", Dialogs.SIDE, Dialogs.BOTTOM + 11)
-dialog.Status:SetPoint("RIGHT", dialog.AddButton, "LEFT", -8, 0)
-dialog.Status:SetJustifyH("LEFT")
-
----@param text string
-local function fail(text)
-    dialog.Status:SetText(RED_FONT_COLOR:WrapTextInColorCode(text))
-end
-
----Adds the player named, or the target without a name, where chosen; says in chat who was added.
-local function addStandby()
-    if not target then return end
-    local guild, now, me = Current.Guild(), Current.Now(), Current.Player()
-    local guid = Current.FindPlayer(guild, dialog.NameInput:GetText():match("^%s*(.-)%s*$"))
-    if not guid then
-        fail(L["No player found: give a name, or target the player."])
-        return
-    end
-    local name = ns.Characters.Name(guild, guid)
-    if target.session then
-        local roster = guild.rosters[guild.sessions[target.session].roster].name
-        local ok, err = Sessions.AddStandby(guild, target.session, guid, now, me, Current.DayStart())
-        if not ok then
-            fail(err == "player" and L["%s is already in this raid."]:format(name)
-                or err == "standby" and L["This raid started before standby existed."]
-                or L["The raid is over."])
-            return
-        end
-        ns.Print(L["%s is on standby in your raid on %s."]:format(name, roster))
-    else
-        local roster = guild.rosters[target.roster].name
-        local ok, err = Rosters.SetStandby(guild, target.roster, guid, true, now, me, Current.DayStart())
-        if not ok then
-            fail(err == "unchanged" and L["%s is already on standby in %s."]:format(name, roster)
-                or L["The roster is archived."])
-            return
-        end
-        ns.Print(L["%s is on standby in %s."]:format(name, roster))
-    end
-    dialog.NameInput:SetText("")
-    dialog.Status:SetText("")
-    ns.Changed()
-end
-dialog.AddButton:SetScript("OnClick", addStandby)
-
----The game's name completion: the group's first, then the guild's, then the characters seen before.
----@param text string
----@param max number
----@return Prorata.Completion[]
-local function completions(text, max)
-    local guild, lower, results, seen = Current.Guild(), text:lower(), {}, {}
-    local function add(guid, name, priority)
-        if #results < max and not seen[guid] and Dialogs.NameMatches(name, lower) then
-            results[#results + 1] = { name = name, priority = priority }
-        end
-        seen[guid] = true
-    end
-    for _, member in ipairs(Current.GroupMembers()) do add(member.guid, member.name, Enum.AutoCompletePriority.InGroup) end
-    for _, member in ipairs(Current.GuildMembers()) do add(member.guid, member.name, Enum.AutoCompletePriority.Guild) end
-    for guid, character in pairs(guild.characters) do add(guid, character.name, Enum.AutoCompletePriority.Other) end
-    return results
-end
-
-Dialogs.SetNameCompletion(dialog.NameInput, completions, function(name)
-    dialog.NameInput:SetText(name)
-    dialog.NameInput:ClearFocus()
-end, function()
-    dialog.NameInput:ClearFocus()
-    addStandby()
-end)
-
-function dialog:Refresh()
-    if not ns.data then return end
-    -- The choice made stays while it is still offered.
-    local offered, still = targets(), false
-    for _, candidate in ipairs(offered) do
-        if target and candidate.roster == target.roster and candidate.session == target.session then still = true end
-    end
-    if not still then target = offered[1] end
-    if not target then
-        self:Hide()
-        return
-    end
-    self.Target:GenerateMenu()
-    local guild = Current.Guild()
-    if target.session then
-        self.Note:SetText(L["They get EP from this raid only."])
-    else
-        self.Note:SetText(L["They get EP from every raid of %s today, until the daily reset or an officer takes them off the list."]
-            :format(guild.rosters[target.roster].name))
-    end
-    self.AddButton:SetEnabled(true)
-end
-
-dialog:SetScript("OnShow", function(self)
-    self.Status:SetText("")
-    self.NameInput:SetText("")
-    self:Refresh()
-end)
-
 -- Footer -----------------------------------------------------------------------------------------
 
 local footer = Lists.CreateFooter(panel)
@@ -487,9 +314,7 @@ end)
 
 panel.AddButton = Lists.CreateButton(footer.Content, L["Add standby"])
 panel.AddButton:SetPoint("RIGHT", panel.ClearButton, "LEFT", -4, 0)
-panel.AddButton:SetScript("OnClick", function()
-    if dialog:IsShown() then dialog:Refresh() else dialog:Show() end
-end)
+panel.AddButton:SetScript("OnClick", function() ns.AddMembersDialog.OpenStandby() end)
 
 panel.ConfirmButton = Lists.CreateButton(footer.Content, L["Confirm my presence"])
 panel.ConfirmButton:SetScript("OnClick", function()
@@ -522,7 +347,7 @@ function panel:Refresh()
     listBox:SetDataProvider(CreateDataProvider(lines), ScrollBoxConstants.RetainScrollPosition)
     self.EmptyList:SetShown(lines[1] == nil)
 
-    local canAdd = targets()[1] ~= nil
+    local canAdd = ns.AddMembersDialog.StandbyTargets()[1] ~= nil
     local officer = Current.Can("epgp")
     local listed = false
     for _, line in ipairs(lines) do
@@ -566,7 +391,6 @@ function panel:Refresh()
         for _ in pairs(players) do count = count + 1 end
         self.Summary:SetText(L["%d players on standby"]:format(count))
     end
-    if dialog:IsShown() then dialog:Refresh() end
 end
 
 ---Shows the tab in a guild.
