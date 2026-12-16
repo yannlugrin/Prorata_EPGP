@@ -9,7 +9,7 @@ local Current = ns.Current
 local Rosters = ns.Rosters
 local window = Main.Window
 
--- The Rosters tab: the rosters (new, renamed, archived, deleted), the chosen one's members (added from the group, the
+-- The Rosters tab: the rosters (new; renamed, archived, deleted by right-click), the chosen one's members (added from the group, the
 -- target or a name; removed by right-click) and its settings (saved together). Read-only without the permission to
 -- manage the rosters; an archived roster is read-only too.
 
@@ -114,6 +114,10 @@ addTitle(L["Rosters"], Lists.TOP_BAR_LEFT)
 ---@field Count FontString
 ---@field GetElementData fun(self): Prorata.RosterEntry
 
+---Opens a roster's menu: rename it, archive it or bring it back, delete it once archived.
+---@type fun(row: Frame, id: string)
+local openRosterMenu
+
 ---@param row Prorata.RosterRow
 ---@param entry Prorata.RosterEntry
 local function initRosterRow(row, entry)
@@ -128,10 +132,21 @@ local function initRosterRow(row, entry)
         row.Name:SetPoint("RIGHT", row.Count, "LEFT", -4, 0)
         row.Name:SetJustifyH("LEFT")
         row.Name:SetWordWrap(false)
-        row:SetScript("OnClick", function(self)
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        row:SetScript("OnClick", function(self, button)
             Current.SetRoster(self:GetElementData().id)
             ns.Changed()
+            if button == "RightButton" and Current.Can("rosters") then openRosterMenu(self, self:GetElementData().id) end
         end)
+        row:SetScript("OnEnter", function(self)
+            if not Current.Can("rosters") then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(self:GetElementData().roster.name, 1, 1, 1, 1, true)
+            GameTooltip:AddLine(L["Right-click: rename, archive or delete."], NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g,
+                NORMAL_FONT_COLOR.b, true)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
     end
     row.Selected:SetShown(entry.chosen)
     row.Mine:SetShown(Rosters.IsMember(Current.Guild(), entry.id, Current.Player()))
@@ -148,7 +163,7 @@ panel.NoRosters:SetPoint("CENTER")
 panel.NoRosters:SetWidth(ROSTERS_WIDTH - 20)
 panel.NoRosters:SetText(L["No roster yet"])
 
-panel.ShowArchived = Dialogs.CreateCheckbox(panel, L["Show archived rosters"], panel, "BOTTOMLEFT", ROSTERS_LEFT, LINE_1)
+panel.ShowArchived = Dialogs.CreateCheckbox(panel, L["Show archived rosters"], panel, "BOTTOMLEFT", ROSTERS_LEFT, LINE_2)
 -- Small, to stay in its column.
 panel.ShowArchived.Text:SetFontObject("GameFontHighlightSmall")
 Lists.ClickableLabel(panel.ShowArchived)
@@ -166,7 +181,6 @@ local function chosen()
     return id, Current.Guild().rosters[id]
 end
 
-local HALF = (ROSTERS_WIDTH - 4) / 2
 
 ---Asks for a name and creates the roster, then chooses it and shows it in the Rosters tab, where its settings are.
 function Main.NewRoster()
@@ -183,12 +197,14 @@ function Main.NewRoster()
     end)
 end
 
-panel.NewButton = addButton(L["New"], ROSTERS_LEFT, LINE_2)
+panel.NewButton = addButton(L["New"], ROSTERS_LEFT, LINE_3)
+panel.NewButton:SetWidth(ROSTERS_WIDTH)
 panel.NewButton:SetScript("OnClick", Main.NewRoster)
 
-panel.RenameButton = addButton(L["Rename"], ROSTERS_LEFT + HALF + 4, LINE_2)
-panel.RenameButton:SetScript("OnClick", function()
-    local id, roster = chosen()
+---Asks for the roster's new name.
+---@param id string
+local function rename(id)
+    local roster = Current.Guild().rosters[id]
     if not roster then return end
     Dialogs.AskName(L["The roster %s's new name:"], roster.name, L["Rename"], function(name)
         if not Current.Can("rosters") then return end
@@ -196,26 +212,26 @@ panel.RenameButton:SetScript("OnClick", function()
         if not ok and err and ROSTER_ERRORS[err] then ns.Print(ROSTER_ERRORS[err]) end
         ns.Changed()
     end)
-end)
+end
 
-panel.ArchiveButton = addButton(L["Archive"], ROSTERS_LEFT, LINE_3)
-panel.ArchiveButton:SetScript("OnClick", function()
-    local id, roster = chosen()
+---Archives the roster, or brings it back.
+---@param id string
+local function archive(id)
+    local roster = Current.Guild().rosters[id]
     if not roster or not Current.Can("rosters") then return end
     if not Rosters.SetArchived(Current.Guild(), id, not roster.archived, Current.Now(), Current.Player()) then
         ns.Print(L["A session is open on %s: end it first with /prorata end."]:format(roster.name))
         return
     end
     ns.Changed()
-end)
+end
 
-panel.DeleteButton = addButton(L["Delete"], ROSTERS_LEFT + HALF + 4, LINE_3)
--- Its tooltip says why it can't, greyed.
-panel.DeleteButton:SetMotionScriptsWhileDisabled(true)
-panel.DeleteButton:SetScript("OnClick", function()
-    local id, roster = chosen()
-    if not roster then return end
+---Deletes an archived roster, once confirmed.
+---@param id string
+local function delete(id)
     local guild = Current.Guild()
+    local roster = guild.rosters[id]
+    if not roster or not roster.archived then return end
     local members, entries, sessions = Rosters.Contents(guild, id)
     local text = L["Delete %s? Its %d members, %d ledger entries and %d sessions go with it, and it can't be undone."]
         :format(roster.name, members, entries, sessions)
@@ -224,20 +240,20 @@ panel.DeleteButton:SetScript("OnClick", function()
         Current.SetRoster(nil)
         ns.Changed()
     end)
-end)
-panel.DeleteButton:SetScript("OnEnter", function(self)
-    GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-    GameTooltip:SetText(L["Delete"], 1, 1, 1, 1, true)
-    local _, roster = chosen()
-    local text = roster and roster.archived and L["Deletes this roster, with its members, ledger and sessions."]
-        or L["Archive it first."]
-    GameTooltip:AddLine(text, NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b, true)
-    GameTooltip:Show()
-end)
-panel.DeleteButton:SetScript("OnLeave", GameTooltip_Hide)
+end
 
-for _, button in ipairs({ panel.NewButton, panel.RenameButton, panel.ArchiveButton, panel.DeleteButton }) do
-    button:SetWidth(HALF)
+openRosterMenu = function(row, id)
+    local roster = Current.Guild().rosters[id]
+    if not roster then return end
+    MenuUtil.CreateContextMenu(row, function(_, root)
+        root:CreateTitle(roster.name)
+        if not roster.archived then root:CreateButton(L["Rename"], function() rename(id) end) end
+        root:CreateButton(roster.archived and L["Bring back"] or L["Archive"], function() archive(id) end)
+        -- Only an archived roster: the item says so on the others.
+        local button = root:CreateButton(roster.archived and L["Delete"] or L["Delete (archive it first)"],
+            function() delete(id) end)
+        button:SetEnabled(roster.archived == true)
+    end)
 end
 
 -- Members ----------------------------------------------------------------------------------------
@@ -402,7 +418,7 @@ end, function()
 end)
 
 panel.AddButton = Lists.CreateButton(panel, L["Add"])
-panel.AddButton:SetPoint("LEFT", panel.NameInput, "RIGHT", 4, 0)
+panel.AddButton:SetPoint("RIGHT", panel, "BOTTOMLEFT", MEMBERS_RIGHT, LINE_2)
 panel.AddButton:SetScript("OnClick", addByName)
 
 panel.AddTargetButton = addButton(L["Add the target"], MEMBERS_LEFT, LINE_3)
@@ -416,18 +432,36 @@ panel.AddTargetButton:SetScript("OnClick", function()
 end)
 
 panel.AddGroupButton = addButton(L["Add the group"], MEMBERS_LEFT, LINE_3)
-panel.AddGroupButton:SetPoint("LEFT", panel.AddTargetButton, "RIGHT", 4, 0)
 panel.AddGroupButton:SetScript("OnClick", function()
     addMembers(Current.Record(Current.Guild(), Current.GroupMembers()))
 end)
 
 -- Many at once: the guild's members, ticked by rank or by name.
 panel.AddGuildButton = addButton(L["Add from the guild"], MEMBERS_LEFT, LINE_3)
-panel.AddGuildButton:SetPoint("LEFT", panel.AddGroupButton, "RIGHT", 4, 0)
 panel.AddGuildButton:SetScript("OnClick", function()
     local id = chosen()
     if id and editable() then ns.AddMembersDialog.Open(id) end
 end)
+
+-- The three buttons share the column, its edges theirs, each as wide as its text needs at least; Add over the last,
+-- the name field up to it.
+do
+    local buttons = { panel.AddTargetButton, panel.AddGroupButton, panel.AddGuildButton }
+    local third = (MEMBERS_RIGHT - MEMBERS_LEFT - 8) / 3
+    for _, button in ipairs(buttons) do button:SetWidth(math.max(third, button:GetTextWidth() + 24)) end
+    panel.AddGuildButton:ClearAllPoints()
+    panel.AddGuildButton:SetPoint("RIGHT", panel, "BOTTOMLEFT", MEMBERS_RIGHT, LINE_3)
+    panel.AddGroupButton:ClearAllPoints()
+    panel.AddGroupButton:SetPoint("LEFT", panel, "BOTTOMLEFT",
+        (MEMBERS_LEFT + panel.AddTargetButton:GetWidth() + MEMBERS_RIGHT - panel.AddGuildButton:GetWidth()) / 2
+        - panel.AddGroupButton:GetWidth() / 2, LINE_3)
+    panel.AddButton:SetWidth(panel.AddGuildButton:GetWidth())
+    -- The field's border is drawn 5 pixels left of its text.
+    panel.NameInput:SetWidth(MEMBERS_RIGHT - MEMBERS_LEFT - panel.AddButton:GetWidth() - 4 - 6)
+    ns.Skin.Apply(function()
+        panel.NameInput:SetWidth(MEMBERS_RIGHT - MEMBERS_LEFT - panel.AddButton:GetWidth() - 4)
+    end)
+end
 
 -- Settings ---------------------------------------------------------------------------------------
 
@@ -557,7 +591,10 @@ local function save()
     ns.Changed()
 end
 
-panel.SaveButton = addButton(L["Save"], SETTINGS_LEFT, LINE_2)
+-- Save and Revert on the bottom line, the settings' width between them.
+local SETTINGS_HALF = (SETTINGS_WIDTH - 4) / 2
+panel.SaveButton = addButton(L["Save"], SETTINGS_LEFT, LINE_3)
+panel.SaveButton:SetWidth(SETTINGS_HALF)
 panel.SaveButton:SetScript("OnClick", function()
     local id, roster = chosen()
     if not id or not roster then return end
@@ -582,15 +619,27 @@ panel.SaveButton:SetScript("OnClick", function()
     })
 end)
 
-panel.RevertButton = addButton(L["Revert"], SETTINGS_LEFT, LINE_2)
-panel.RevertButton:SetPoint("LEFT", panel.SaveButton, "RIGHT", 4, 0)
+panel.RevertButton = addButton(L["Revert"], SETTINGS_LEFT, LINE_3)
+panel.RevertButton:SetWidth(SETTINGS_HALF)
+panel.RevertButton:ClearAllPoints()
+panel.RevertButton:SetPoint("RIGHT", panel, "BOTTOMLEFT", SETTINGS_LEFT + SETTINGS_WIDTH, LINE_3)
 panel.RevertButton:SetScript("OnClick", function()
     resetPending(chosen())
     panel:Refresh()
 end)
 
--- The player's own choice, under the settings: the roster chosen at login.
-panel.Favorite = Dialogs.CreateCheckbox(panel, L["My default roster"], panel, "BOTTOMLEFT", SETTINGS_LEFT, LINE_1)
+-- The player's own choice, on the members' title line, at its right: the roster chosen at login.
+panel.Favorite = Dialogs.CreateCheckbox(panel, L["My default roster"], panel, "TOPLEFT", MEMBERS_LEFT, TITLE_MIDDLE)
+
+---Puts the checkbox's label against the members list's right edge, the title stopping before the box.
+local function placeFavorite()
+    local _, _, _, labelX = panel.Favorite.Text:GetPoint(1)
+    local width = panel.Favorite:GetWidth() + (labelX or 0) + panel.Favorite.Text:GetStringWidth()
+    panel.Favorite:ClearAllPoints()
+    panel.Favorite:SetPoint("LEFT", panel, "TOPLEFT", MEMBERS_RIGHT - width, TITLE_MIDDLE)
+    panel.MembersTitle:SetPoint("RIGHT", panel, "TOPLEFT",
+        panel.Favorite:IsShown() and MEMBERS_RIGHT - width - 12 or MEMBERS_RIGHT, TITLE_MIDDLE)
+end
 panel.Favorite:SetScript("OnClick", function(self)
     local id = chosen()
     if not id then return end
@@ -698,6 +747,7 @@ local function refreshSettings(guild, id, roster)
     -- Not on an archived roster: it is never chosen at login.
     panel.Favorite:SetShown(roster ~= nil and not roster.archived)
     panel.Favorite:SetChecked(id ~= nil and Current.FavoriteRoster() == id)
+    placeFavorite()
     Lists.SetAllowed(panel.SaveButton, "rosters", hasPending(), roster ~= nil and not roster.archived)
     Lists.SetAllowed(panel.RevertButton, "rosters", hasPending(), roster ~= nil and not roster.archived)
 end
@@ -712,10 +762,6 @@ function panel:Refresh()
     refreshSettings(guild, id, roster)
 
     Lists.SetAllowed(self.NewButton, "rosters")
-    Lists.SetAllowed(self.RenameButton, "rosters", roster ~= nil and not roster.archived)
-    Lists.SetAllowed(self.ArchiveButton, "rosters", roster ~= nil)
-    self.ArchiveButton:SetText(roster and roster.archived and L["Bring back"] or L["Archive"])
-    Lists.SetAllowed(self.DeleteButton, "rosters", roster ~= nil and roster.archived == true)
 end
 
 panel:SetScript("OnShow", function(self)
