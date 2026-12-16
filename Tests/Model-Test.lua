@@ -2404,6 +2404,23 @@ do
     check(ranked[3].tie == nil and ranked[3].belowMinEP and ranked[3].priority > ranked[1].priority,
         "below min EP: after the others of the same response, even with a better priority")
     check(not ranked[5].member and ranked[5].priority > ranked[4].priority, "a guest's greed comes after off-spec")
+    -- A group's window, from what the master looter sends: the same order, ranks and ties.
+    local sent = {}
+    for i = #ranked, 1, -1 do
+        local c = ranked[i]
+        sent[#sent + 1] = { guid = c.guid, response = c.response, roll = c.roll, priority = c.priority,
+            belowMinEP = c.belowMinEP, guest = not c.member }
+    end
+    local received = {}
+    for _, m in ipairs(ns.Loot.CandidateMessages("d", sent)) do
+        for _, c in ipairs(select(4, ns.Loot.ParseCandidates(m:sub(3)))) do received[#received + 1] = c end
+    end
+    ns.Loot.Order(received)
+    local same = #received == #ranked
+    for i, c in ipairs(received) do
+        if c.guid ~= ranked[i].guid or c.rank ~= ranked[i].rank or c.tie ~= ranked[i].tie then same = false end
+    end
+    check(same, "a window ranks what the master looter sends as the master looter does")
     check(ns.Loot.CanWin("greed") and not ns.Loot.CanWin("pass") and not ns.Loot.CanWin(nil), "who can win")
     check(ns.Loot.UseOf("oneHand", "HUNTER", true, true) == "hunter", "a hunter's one-hander: hunter, whatever asked")
     check(ns.Loot.UseOf("oneHand", "WARRIOR", true, true) == "tank", "tank before off-hand")
@@ -2440,6 +2457,12 @@ do
         "a bad roll is refused")
     local long = Loot.RollMessage("x", 30, gps, ("A very long roster name "):rep(20), link)
     check(#long <= Loot.MAX_MESSAGE and Loot.ParseRoll(long:sub(3)).link == link, "a long roster name is cut")
+    local named = "1234-0ABCDEF1-67a1b2c3-00000001#12"
+    local withDrop = Loot.RollMessage(named, 30, gps, ("A very long roster name "):rep(20), link)
+    local rollWithDrop = Loot.ParseRoll(withDrop:sub(3))
+    check(#withDrop <= Loot.MAX_MESSAGE and rollWithDrop ~= nil and rollWithDrop.id == named
+        and rollWithDrop.id:match("^(.+)#%d+$") == "1234-0ABCDEF1-67a1b2c3-00000001",
+        "an item named by its drop: it fits, and its drop comes back")
 
     local list = {}
     for i = 1, 40 do
@@ -2471,6 +2494,74 @@ do
     local id, response, tank, offHand = Loot.ParseAnswer(Loot.AnswerMessage("1a2b-3", "offSpec", true, false):sub(3))
     check(id == "1a2b-3" and response == "offSpec" and tank == true and offHand == false, "answer round trip")
     check(Loot.ParseAnswer("x;maybe;0;0") == nil and Loot.ParseAnswer("x;need;0") == nil, "a bad answer is refused")
+
+    -- The master looter's list, shown to the group.
+    local drop = "1234-0ABCDEF1-67a1b2c3-00000001"
+    local viewItem = Loot.ParseViewItem(Loot.ViewItemMessage({ drop = drop, roster = "roster-1", state = "o",
+        ends = 1790000023, id = "67a1b2c3-4", link = link }):sub(3))
+    check(viewItem ~= nil and viewItem.drop == drop and viewItem.roster == "roster-1" and viewItem.state == "o"
+        and viewItem.ends == 1790000023 and viewItem.id == "67a1b2c3-4" and viewItem.link == link,
+        "listed item round trip, open until its end, with its name in the answers")
+    local notSent = Loot.ParseViewItem(Loot.ViewItemMessage({ drop = drop, roster = "", state = "n", id = "",
+        link = link }):sub(3))
+    check(notSent ~= nil and notSent.roster == "" and notSent.state == "n" and notSent.ends == nil and notSent.id == "",
+        "listed item without a roster, not sent")
+    check(Loot.ParseViewItem(drop .. ";r;x;;" .. link) == nil and Loot.ParseViewItem(drop .. ";r;n;;no link") == nil,
+        "a bad listed item is refused")
+
+    local candidates = {}
+    for i = 1, 40 do
+        candidates[i] = { guid = ("Player-1234-%08X"):format(i), response = ({ "need", "offSpec", "greed", "pass" })[i % 4 + 1],
+            roll = i * 2, tank = i == 3, offHand = i == 5, addon = i % 2 == 0, byHand = i == 7, priority = i / 7,
+            belowMinEP = i == 11, guest = i == 12 }
+    end
+    candidates[40].response, candidates[40].roll = nil, nil
+    local candidateMessages = Loot.CandidateMessages(drop, candidates)
+    local back2, fits2, partCount = {}, true, nil
+    for i, m in ipairs(candidateMessages) do
+        if #m > Loot.MAX_MESSAGE then fits2 = false end
+        local d, part, parts, partList = Loot.ParseCandidates(m:sub(3))
+        check(d == drop and part == i, "candidates part " .. i)
+        partCount = parts
+        for _, c in ipairs(partList or {}) do back2[#back2 + 1] = c end
+    end
+    check(#candidateMessages > 1 and fits2 and partCount == #candidateMessages,
+        ("40 candidates: %d messages, each short enough"):format(#candidateMessages))
+    check(#back2 == 40 and back2[3].guid == candidates[3].guid and back2[3].tank and not back2[3].offHand
+        and back2[5].offHand and back2[7].byHand and back2[2].addon and not back2[1].addon
+        and back2[2].response == candidates[2].response and back2[2].roll == 4,
+        "every candidate comes back, with its response, roll and flags")
+    check(back2[40].response == nil and back2[40].roll == nil, "a candidate without a response or roll")
+    check(back2[7].priority == 1 and back2[11].belowMinEP and not back2[10].belowMinEP and back2[12].guest
+        and not back2[13].guest, "what the master looter ranks by comes back: priority to 2 decimals, notes")
+    local unranked = select(4, Loot.ParseCandidates(Loot.CandidateMessages(drop, { { guid = "Player-1-2", response = "need" } })[1]:sub(3)))
+    check(unranked ~= nil and unranked[1].priority == nil, "without a roster: no priority")
+    local changedMessages = Loot.CandidateMessages(drop, { candidates[1], candidates[2] }, true)
+    local _, c0, cn, changedList = Loot.ParseCandidates(changedMessages[1]:sub(3))
+    check(#changedMessages == 1 and c0 == 0 and cn == 0 and changedList ~= nil and #changedList == 2,
+        "candidates changed: part 0 of 0, only them")
+    check(#Loot.CandidateMessages(drop, {}, true) == 0, "nothing changed: no message")
+    local part = Loot.CandidatePart(candidates[8])
+    check(Loot.PartWithPriority(part, 2.5) == Loot.CandidatePart({ guid = candidates[8].guid,
+        response = candidates[8].response, roll = candidates[8].roll, tank = candidates[8].tank,
+        offHand = candidates[8].offHand, addon = candidates[8].addon, byHand = candidates[8].byHand, priority = 2.5,
+        belowMinEP = candidates[8].belowMinEP, guest = candidates[8].guest }), "a candidate's part with their new priority")
+    local none = Loot.CandidateMessages(drop, {})
+    local _, p1, pn, empty = Loot.ParseCandidates(none[1]:sub(3))
+    check(#none == 1 and p1 == 1 and pn == 1 and empty ~= nil and #empty == 0, "no candidate: one empty part")
+
+    local wDrop, winner = Loot.ParseWinner(Loot.WinnerMessage(drop,
+        { guid = "Player-1234-0000000A", outcome = "offSpec", use = "tank", gp = 104.5, priority = 1.234 }):sub(3))
+    check(wDrop == drop and winner ~= nil and winner.guid == "Player-1234-0000000A" and winner.outcome == "offSpec"
+        and winner.use == "tank" and winner.gp == 104.5 and winner.priority == 1.23,
+        "winner round trip, with their new priority to 2 decimals")
+    local _, bank = Loot.ParseWinner(Loot.WinnerMessage(drop, { guid = "Player-1234-0000000B", outcome = "bank" }):sub(3))
+    check(bank ~= nil and bank.outcome == "bank" and bank.use == nil and bank.gp == nil and bank.priority == nil,
+        "a bank winner, no GP nor priority")
+    local nDrop, nobody = Loot.ParseWinner(Loot.WinnerMessage(drop):sub(3))
+    check(nDrop == drop and nobody == nil, "no winner: an award undone")
+    check(Loot.ParseWinner(drop .. ";Player-1;maybe;;10;") == nil and Loot.ParseWinner(drop .. ";Player-1;need;wing;10;")
+        == nil and Loot.ParseWinner(drop .. ";Player-1;need;;10;high") == nil, "a bad winner is refused")
 end
 
 -- Export ---------------------------------------------------------------------------------------------

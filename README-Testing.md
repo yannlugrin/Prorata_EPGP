@@ -344,6 +344,20 @@ Alone, the messages come back to you: you get the popups yourself and answer the
 - A response set by hand on a candidate without an answer: "Set by you". Changing a raider's answer by hand (response, *As a tank*, *In the off-hand*): "Changed by you", and the right-click menu gets *Back to their answer: Need*, which puts their answer back as they sent it and removes the note; setting it back by hand to what they answered removes it too. Their next answer replaces yours.
 - Removing a sent item from the list closes its popups.
 
+## The master looter's loot, for the group
+
+Two accounts in a group, master loot set to the first (no session needed; in a sandbox, nothing reaches the ledger).
+
+- On the master looter, loot a body: on the second account, a window "Loot" opens by itself, with "Master looter: <name>" and the roster on its top line, and the items, "Not sent" on each.
+- *Roll all*: on the second account, the items say "Rolling 0:28" counting down, over the candidates "Answers close in …", and the list says "The answers show once they close." Answering a popup shows nothing there yet.
+- Once the answers close (the time up, everyone answered, or *Close answers now*): the item says "Answers closed", and a few seconds later the candidates show, in the master looter's order, with the same ranks and priorities as the master looter's window, their response and roll. A response set or changed by hand on the master looter's side shows "Set by the master looter"; changing one after the close shows within a few seconds.
+- Award an item: its row shows the winner in green, and the line at the bottom "Awarded: [item] to <name> (need, 120 GP), new priority 0.87", the priority the master looter's window now gives them. Another item whose answers are closed, with the winner among its candidates: their priority there drops at the same moment, and the order changes with it, as on the master looter's window. The item awarded keeps its candidates, ranks and priorities as they were just before its award, on both windows, even after a `/reload` of the second account. *Undo last award*: the winner goes again, and the item is ranked with today's priorities again.
+- *Clear* › *Remove every item* on the master looter: the second account's list empties.
+- `/reload` the second account: its window, opened with *Loot window* in the minimap button's menu or `/prorata loot`, shows the list again within a few seconds.
+- The minimap button's menu has one *Loot window*: on the second account (in the group, someone else master looter), it opens the master looter's loot, for any rank, even before an item is listed ("No item listed by the master looter."); on the master looter, or solo, it opens your own loot window, for a rank that handles EP and GP. `/prorata loot` does the same.
+- Untick *Show the master looter's loot* (in the window, or *Options › Loot*): looting a new body no longer opens it; tick it again and it does.
+- The master looter alone sees nothing of it: their own loot window is the one they use.
+
 ## Giving the loot by master loot
 
 A group (a friend without the add-on is enough) with master loot set to you. As master looter, the window takes the items of the group's loot threshold and better (your portrait's menu › *Loot Threshold*, Rare for a dungeon), whatever *Loot window: items from* says: the empty list's text names it ("loot one (Rare and better)"). Changing the threshold changes what the next body adds. Items added by hand are never given: only those taken from a body's loot.

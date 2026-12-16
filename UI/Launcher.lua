@@ -31,12 +31,14 @@ local dataObject = LibStub("LibDataBroker-1.1"):NewDataObject(addonName, {
         -- on the press that picks an option, before the option's click lands.
         MenuUtil.CreateContextMenu(nil, function(_, root)
             root:CreateButton(L["Open Prorata"], function() ns.Main.Toggle() end)
-            -- The loot window and Award: for who awards loot, by guild rank or in a session they lead or are master
-            -- looter of.
-            if ns.data and (ns.Current.Can("epgp") or ns.Sessions.RoleOf(ns.Current.Guild(), ns.Current.Player())) then
-                root:CreateButton(L["Loot window"], function() ns.LootWindow.Toggle() end)
-                root:CreateButton(L["Award"], function() ns.AwardDialog.Open() end)
+            -- The loot window: in a group whose master looter is someone else, theirs, for everyone; else your own, for
+            -- who awards loot, by guild rank or in a session they lead or are master looter of. Award: for them.
+            local awards = ns.data and (ns.Current.Can("epgp") or ns.Sessions.RoleOf(ns.Current.Guild(),
+                ns.Current.Player()))
+            if ns.data and (awards or ns.LootView.Applies()) then
+                root:CreateButton(L["Loot window"], function() ns.LootView.ToggleLootWindow() end)
             end
+            if awards then root:CreateButton(L["Award"], function() ns.AwardDialog.Open() end) end
             root:CreateButton(L["Settings"], function() ns.SettingsPanel.Open() end)
             if ns.data and ns.Current.GuildKey() ~= "none" then Launcher.SandboxMenu(root) end
         end)

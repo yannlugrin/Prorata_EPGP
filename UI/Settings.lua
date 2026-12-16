@@ -83,6 +83,12 @@ Settings.CreateSlider(lootCategory, Settings.RegisterProxySetting(lootCategory, 
     answerOptions,
     L["The seconds the players have to answer for an item sent from the loot window; no answer is a pass. The loot window can change it for one loot."])
 
+Settings.CreateCheckbox(lootCategory, Settings.RegisterProxySetting(lootCategory, "Prorata_ShowMasterLooter",
+    Settings.VarType.Boolean, L["Show the master looter's loot"], ns.Store.DEFAULTS.profile.loot.showMasterLooter,
+    function() return ns.settings.loot.showMasterLooter end,
+    function(value) ns.settings.loot.showMasterLooter = value end),
+    L["Ticked, the master looter's loot window opens by itself when they list an item: the items, who answered what, and the winners."])
+
 -- Permissions: the guild's, shared by its officers ------------------------------------------------
 
 local guildCategory, guildLayout = Settings.RegisterVerticalLayoutSubcategory(category, L["Permissions"])

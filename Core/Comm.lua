@@ -9,17 +9,21 @@ ns.Comm = Comm
 
 local PREFIX = "Prorata"
 
----@type table<string, fun(body: string, sender: Prorata.GroupMember)>
+---@type table<string, fun(body: string, sender: Prorata.GroupMember)[]>
 local handlers = {}
 ---@type string[] the messages waiting for the game's throttle
 local queue = {}
+---@type string[] those sent once the queue is empty: the master looter's list, shown to the group
+local later = {}
 local waiting = false
 
----Handles the messages of a kind, the letter before the first ";". The sender is in the group, the player too.
+---Handles the messages of a kind, the letter before the first ";", after the handlers already added. The sender is in
+---the group, the player too.
 ---@param kind string
 ---@param handler fun(body: string, sender: Prorata.GroupMember)
 function Comm.On(kind, handler)
-    handlers[kind] = handler
+    handlers[kind] = handlers[kind] or {}
+    table.insert(handlers[kind], handler)
 end
 
 ---The group's member with this name, as add-on messages give it: "First Surname" on Forever, "Name-Realm" elsewhere.
@@ -36,8 +40,7 @@ end
 ---@param sender Prorata.GroupMember
 local function receive(text, sender)
     local kind, body = text:match("^(%a);(.*)$")
-    local handler = kind and handlers[kind]
-    if handler then handler(body, sender) end
+    for _, handler in ipairs(kind and handlers[kind] or {}) do handler(body, sender) end
 end
 
 ---@return string?
@@ -48,6 +51,8 @@ end
 
 local function flush()
     local result = Enum.SendAddonMessageResult
+    -- The others once the queue is empty, still behind any message sent meanwhile.
+    if not queue[1] and later[1] then queue[1] = table.remove(later, 1) end
     while queue[1] do
         local chatType = channel()
         if not chatType then
@@ -74,13 +79,15 @@ local function flush()
             end
             table.remove(queue, 1)
         end
+        if not queue[1] and later[1] then queue[1] = table.remove(later, 1) end
     end
 end
 
----Sends a message to the group, in turn with the others.
+---Sends a message to the group, in turn with the others; `later`, once the others are sent.
 ---@param text string at most 255 bytes
-function Comm.Send(text)
-    queue[#queue + 1] = text
+---@param sendLater boolean?
+function Comm.Send(text, sendLater)
+    if sendLater then later[#later + 1] = text else queue[#queue + 1] = text end
     if not waiting then flush() end
 end
 

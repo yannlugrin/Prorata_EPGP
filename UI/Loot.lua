@@ -59,6 +59,8 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field giving integer? the loot slot given, until the game clears it
 ---@field given boolean? given by master loot
 ---@field toSelf boolean? given to you by master loot, its winner unable to receive it: to trade to them
+---@field awardPriority number? its winner's priority right after the award, as the group's windows are told
+---@field frozen Prorata.RankedCandidate[]? its candidates ranked as they were at its award: an awarded item keeps them
 ---@field left boolean? gone from its body's loot without Prorata giving it: to someone, or into your bags
 ---@field bagBase integer? how many of it your bags held when it was looted, to see it come into them
 ---@field traded boolean? traded to its winner
@@ -81,6 +83,8 @@ local selected
 local chosen
 ---@type string? the roster the items go to
 local roster
+-- Tells the group, soon and once, what changed in the list (set under "Showing the list to the group").
+local schedulePublish = function() end
 
 ---The ruleset of the loot window's roster: its prices and uses.
 ---@param guild Prorata.Guild
@@ -102,6 +106,15 @@ local function recipients(guild)
     guild.recipients = guild.recipients or {}
     guild.recipients[session] = guild.recipients[session] or {}
     return guild.recipients[session]
+end
+
+---An item's candidates ranked: as they were at its award once awarded, else now.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+---@return Prorata.RankedCandidate[]
+local function rankingOf(guild, item)
+    if item.frozen and item.entry then return item.frozen end
+    return roster and Loot.Rank(guild, roster, item.candidates) or {}
 end
 
 ---The item's award, when written and not undone.
@@ -267,6 +280,7 @@ local function closeAnswers(item)
         end
     end
     Comm.Send("C;" .. item.id)
+    schedulePublish()
 end
 
 ---Closes an item's answers once everyone who received it has answered; waits first for the "received" still coming.
@@ -292,12 +306,11 @@ local function closeIfAllAnswered(item)
     if window:IsShown() then window:Refresh() end
 end
 
----Tells the group an item sent is gone: its popups close.
+---An item sent is gone (awarded, or taken off the list): its answers close, and with them its popups, if still open.
 ---@param item Prorata.LootItem
 local function withdraw(item)
     if not item.id then return end
     closeAnswers(item)
-    Comm.Send("X;" .. item.id)
 end
 
 ---@param item Prorata.LootItem
@@ -885,7 +898,8 @@ window.LastAward = Dialogs.CreateLastAward(window, function() return roster end,
                 ns.Print(L["%s was already given to %s: get it back by trade."]:format(item.link,
                     ns.Characters.Name(guild, entry.players[1])))
             end
-            item.toGive, item.giving, item.given, item.toSelf = false, nil, false, nil
+            item.toGive, item.giving, item.given, item.toSelf, item.awardPriority = false, nil, false, nil, nil
+            item.frozen = nil
             selected, chosen, award.edited = item, nil, false
             break
         end
@@ -1000,7 +1014,8 @@ local function send(list)
             if item == selected then chosen, award.edited = nil, false end
         end
         sentCount = sentCount + 1
-        item.id = ("%x-%d"):format(time(), sentCount)
+        -- Its drop in its name: the group's windows find it in their list.
+        item.id = ("%s#%d"):format(item.drop, sentCount)
         item.sentAt, item.ends, item.open, item.receivedAll = GetTime(), GetTime() + seconds, true, false
         Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link))
     end
@@ -1043,6 +1058,7 @@ Comm.On("K", function(body, sender)
         end
     end
     if window:IsShown() then window:Refresh() end
+    schedulePublish()
 end)
 
 Comm.On("A", function(body, sender)
@@ -1060,9 +1076,150 @@ Comm.On("A", function(body, sender)
             candidate.roll = candidate.roll or Loot.Roll()
             if item == selected then award.edited = false end
             if window:IsShown() then window:Refresh() end
+            schedulePublish()
             closeIfAllAnswered(item)
             return
         end
+    end
+end)
+
+-- Showing the list to the group -----------------------------------------------------------------
+
+-- What the group was last told of each item, by drop: only what changed is told again.
+---@type table<string, { item: string?, candidates: table<string, string>?, winner: string? }>
+local published = {}
+local publishing = false
+
+---Tells the group what changed in the list, as its master looter: the items listed, their candidates and winner, the
+---items taken off. The players' Prorata shows it to them. Sent after the other messages, the popups' first. An item's
+---answers opening and closing, the group reads from the popups' own messages (R, C); its candidates, with their rolls,
+---come once they close: those who answered, or can win (set by hand). The whole list, said again for a player who
+---asks, gives each item's state.
+local function publishNow()
+    if not ns.data or not isMasterLooter() or not IsInGroup() then return end
+    local guild = Current.Guild()
+    local present = {}
+    -- The items, before what is said of them.
+    for _, item in ipairs(items) do
+        local drop = item.drop
+        present[drop] = true
+        local said = published[drop] or {}
+        published[drop] = said
+        local itemKey = ("%s;%s"):format(roster or "", item.link)
+        if said.item ~= itemKey then
+            said.item = itemKey
+            local state = item.open and "o" or item.id and "c" or "n"
+            -- The end as server time: right however long the message waits.
+            local ends = item.open and GetServerTime() + math.max(0, math.ceil((item.ends or 0) - GetTime())) or nil
+            Comm.Send(Loot.ViewItemMessage({ drop = drop, roster = roster or "", state = state, ends = ends,
+                id = item.id or "", link = item.link }), true)
+        end
+    end
+    -- The winners, with their priority right after the award, kept: a later award doesn't change what this one says.
+    -- The windows set that priority wherever the winner is a candidate: not told again with the candidates.
+    for _, item in ipairs(items) do
+        local said = published[item.drop]
+        local entry = awardOf(guild, item)
+        if entry and item.awardPriority == nil and roster then
+            local balance = ns.Standings.Balances(guild, roster)[entry.players[1]] or { ep = 0, gp = 0 }
+            item.awardPriority = ns.Standings.Priority(balance.ep, balance.gp, guild.rosters[roster].settings.baseGP)
+        elseif not entry then
+            item.awardPriority = nil
+        end
+        local message = Loot.WinnerMessage(item.drop, entry and { guid = entry.players[1], outcome = entry.outcome,
+            use = entry.use, gp = entry.amount, priority = item.awardPriority } or nil)
+        if (said.winner or ("W;" .. item.drop)) ~= message then
+            said.winner = message
+            Comm.Send(message, true)
+            if entry and item.awardPriority then
+                for _, other in ipairs(items) do
+                    local otherSaid = published[other.drop]
+                    local part = otherSaid.candidates and otherSaid.candidates[entry.players[1]]
+                    if part and not awardOf(guild, other) then
+                        otherSaid.candidates[entry.players[1]] = Loot.PartWithPriority(part, item.awardPriority)
+                    end
+                end
+            end
+        end
+    end
+    -- The candidates, once an item's answers close.
+    for _, item in ipairs(items) do
+        local said = published[item.drop]
+        local state = item.open and "o" or item.id and "c" or "n"
+        if state == "o" then
+            -- Sent again: its candidates start over.
+            said.candidates = nil
+        elseif state == "c" and not (said.candidates and awardOf(guild, item)) then
+            -- Awarded once told: its candidates stay as they were at its award.
+            -- With what this window ranks them by, which the windows rank alike: a priority changed is told again,
+            -- but a winner's, which their winner message gave. All of them the first time or when one is gone, else
+            -- those changed.
+            local byGuid = {}
+            for _, c in ipairs(item.candidates) do
+                ---@cast c Prorata.LootCandidate
+                if c.answered or c.byHand or Loot.CanWin(c.response) then byGuid[c.guid] = c end
+            end
+            -- Without a roster: no priority to rank by.
+            local ranking = roster and rankingOf(guild, item) or item.candidates
+            local list, parts, changed, gone = {}, {}, {}, false
+            for _, r in ipairs(ranking) do
+                ---@cast r Prorata.RankedCandidate
+                local c = byGuid[r.guid]
+                if c then
+                    local view = { guid = c.guid, response = c.response, roll = c.roll, tank = c.tank,
+                        offHand = c.offHand, addon = c.addon, byHand = c.byHand and (not c.answered or changedByHand(c)),
+                        priority = roster and r.priority or nil, belowMinEP = roster and r.belowMinEP or nil,
+                        guest = roster and not r.member or nil }
+                    list[#list + 1] = view
+                    parts[c.guid] = Loot.CandidatePart(view)
+                    if said.candidates and said.candidates[c.guid] ~= parts[c.guid] then
+                        changed[#changed + 1] = view
+                    end
+                end
+            end
+            for guid in pairs(said.candidates or {}) do
+                if not parts[guid] then gone = true end
+            end
+            local messages = (not said.candidates or gone) and Loot.CandidateMessages(item.drop, list)
+                or Loot.CandidateMessages(item.drop, changed, true)
+            for _, message in ipairs(messages) do Comm.Send(message, true) end
+            said.candidates = parts
+        end
+    end
+    for drop in pairs(published) do
+        if not present[drop] then
+            published[drop] = nil
+            Comm.Send("D;" .. drop, true)
+        end
+    end
+end
+
+schedulePublish = function()
+    if publishing then return end
+    publishing = true
+    C_Timer.After(1, function()
+        publishing = false
+        publishNow()
+    end)
+end
+
+-- A player who joined, or came back, asks for the whole list: said again for everyone, at most every 15 seconds (a
+-- group zoning in after a wipe asks all at once); those asking meanwhile get the next one.
+local FULL_EVERY = 15
+local lastFull, fullWaiting = -FULL_EVERY, false
+local function publishAll()
+    lastFull, fullWaiting = GetTime(), false
+    published = {}
+    schedulePublish()
+end
+Comm.On("Q", function()
+    if not isMasterLooter() or fullWaiting then return end
+    local wait = lastFull + FULL_EVERY - GetTime()
+    if wait <= 0 then
+        publishAll()
+    else
+        fullWaiting = true
+        C_Timer.After(wait, publishAll)
     end
 end)
 
@@ -1183,10 +1340,15 @@ local function awardItem(guid, outcome, amount, use, temporary)
     local item = selected
     if not item or not roster then return end
     local candidate = candidateOf(item, guid)
+    -- Its ranking as it is before the award: kept, so that the award doesn't change it.
+    item.frozen = Loot.Rank(guild, roster, item.candidates)
     local id = ns.Ledger.Award(guild, roster, guid, item.link, outcome, amount, Current.Now(), Current.Player(),
         { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll,
             unique = "drop:" .. item.drop, temporary = amount and temporary or nil })
-    if not id then return end
+    if not id then
+        item.frozen = nil
+        return
+    end
     item.entry = id
     withdraw(item)
     -- Looted as master looter: given to the winner now, or once its body's loot is open.
@@ -1326,7 +1488,7 @@ function window:Refresh()
     for _, other in ipairs(items) do fillCandidates(guild, other) end
     local item = selected
     local entry = item and awardOf(guild, item)
-    local ranked = (item and roster) and Loot.Rank(guild, roster, item.candidates) or {}
+    local ranked = item and rankingOf(guild, item) or {}
     -- The first who can win, by default.
     if chosen and not (item and candidateOf(item, chosen) and Loot.CanWin(candidateOf(item, chosen).response)) then
         chosen = nil
@@ -1391,6 +1553,7 @@ function window:Refresh()
     else
         self.Status:SetText("")
     end
+    schedulePublish()
 end
 
 ---The time left to answer: on each item's row, and over the chosen item's candidates.
@@ -1469,6 +1632,8 @@ end
 
 ns.OnChange(function()
     if window:IsShown() then window:Refresh() end
+    -- An award written or undone, with the window closed too.
+    schedulePublish()
 end)
 
 -- Trades -----------------------------------------------------------------------------------------

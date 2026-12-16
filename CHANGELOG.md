@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- The master looter's loot, for every player of the group: a window that opens by itself when the master looter lists an item, with the items, who answered what and their rolls, and the winners. *Show the master looter's loot*, in the window and in *Options › Loot*, keeps it closed when unticked.
+
 ### Changed
 
 - The *Prices* tab shows to every player again, with *Check other items' prices*: shift-click, drop or type the ID of any item to see its type, its price and where it comes from (set by hand, temporary, the formula, or none).

@@ -68,13 +68,24 @@ function Loot.Rank(guild, roster, candidates)
             belowMinEP = b.ep < settings.minEP,
         }
     end
+    Loot.Order(list)
+    return list
+end
+
+---Sorts candidates and gives them their rank and ties, from their response, minimum EP, priority (as shown, to two
+---decimals) and roll alone: the master looter's window, and the group's windows from what it sends them, rank alike.
+---@param list { guid: string, response: Prorata.Response?, belowMinEP: boolean?, priority: number?, roll: integer?, rank: integer?, tie: "won"|"lost"|nil }[]
+function Loot.Order(list)
     local function group(c)
         return ORDER[c.response] or 4
     end
+    local function priority(c)
+        return shown(c.priority or 0)
+    end
     table.sort(list, function(a, b)
         if group(a) ~= group(b) then return group(a) < group(b) end
-        if a.belowMinEP ~= b.belowMinEP then return b.belowMinEP end
-        if shown(a.priority) ~= shown(b.priority) then return a.priority > b.priority end
+        if (a.belowMinEP == true) ~= (b.belowMinEP == true) then return b.belowMinEP == true end
+        if priority(a) ~= priority(b) then return priority(a) > priority(b) end
         if (a.roll or 0) ~= (b.roll or 0) then return (a.roll or 0) > (b.roll or 0) end
         return a.guid < b.guid
     end)
@@ -82,12 +93,13 @@ function Loot.Rank(guild, roster, candidates)
     -- Ranks, and the ties: the same response, the same side of the minimum EP, the same priority as shown.
     local rank = 0
     for i, c in ipairs(list) do
+        c.rank, c.tie = nil, nil
         if Loot.CanWin(c.response) then
             rank = rank + 1
             c.rank = rank
             local function same(other)
-                return other ~= nil and other.response == c.response and other.belowMinEP == c.belowMinEP
-                    and shown(other.priority) == shown(c.priority)
+                return other ~= nil and other.response == c.response
+                    and (other.belowMinEP == true) == (c.belowMinEP == true) and priority(other) == priority(c)
             end
             if same(list[i - 1]) then
                 c.tie = "lost"
@@ -96,7 +108,6 @@ function Loot.Rank(guild, roster, candidates)
             end
         end
     end
-    return list
 end
 
 -- The responses and outcomes without a use: at the item's normal price whatever the use, or not wanting it.
@@ -133,7 +144,23 @@ end
 --   K;<id>,<id>,…                                  the items received, not answered yet
 --   A;<id>;<response>;<tank 0|1>;<off-hand 0|1>     an answer, or a changed one
 --   C;<id>                                         answers closed
---   X;<id>                                         the item is gone: awarded or taken off the list
+--   X;<id>                                         the item is gone: no longer sent (closing its answers closes its
+--                                                  popups), still heard from older versions
+-- The master looter's list, shown to the group (an item's <drop> names it from the moment it's listed):
+--   I;<drop>;<roster>;<state>;<id>;<item link>     an item listed: n not sent, o<server time> answers open until
+--                                                  then, c closed; <id> its name in R and A once sent. Its answers
+--                                                  opening and closing come from R and C (an item's name in them is
+--                                                  "<drop>#<count>"); the state here counts with the whole list
+--   U;<drop>;<part>/<parts>;<guid>=<r>=<roll>=<flags>=<priority x 100>,…  its candidates, in parts, with what the
+--                                                  master looter ranks them by (the windows rank them alike, Loot.Order):
+--                                                  r n/o/g/p or none; flags t tank, o off-hand, a the add-on received it,
+--                                                  h set by the master looter, m below the minimum EP, g a guest;
+--                                                  priority empty without a roster. Part 0/0: only those changed, the
+--                                                  others kept
+--   W;<drop>[;<guid>;<outcome>;<use>;<GP>;<priority x 100>]  its winner, or none (an award undone), with their
+--                                                  priority right after the award; use, GP, priority may be empty
+--   D;<drop>                                       taken off the list
+--   Q;                                             a player asks the master looter for the whole list
 
 Loot.MAX_MESSAGE = 255
 
@@ -277,6 +304,162 @@ function Loot.ReceivedMessages(ids)
 end
 
 local RESPONSES = { need = true, offSpec = true, greed = true, pass = true }
+
+-- The master looter's list ----------------------------------------------------------------------------------------
+
+local RESPONSE_CODES = { need = "n", offSpec = "o", greed = "g", pass = "p" }
+local CODE_RESPONSES = { n = "need", o = "offSpec", g = "greed", p = "pass" }
+
+---An item listed by the master looter, as the group sees it.
+---@class Prorata.ViewItem
+---@field drop string
+---@field roster string the roster's ID; "" when none is chosen
+---@field state "n"|"o"|"c" not sent, answers open, answers closed
+---@field ends integer? the server time its answers close, while open
+---@field id string its name in the R and A messages once sent; "" before
+---@field link string
+
+---An item listed.
+---@param item Prorata.ViewItem
+---@return string
+function Loot.ViewItemMessage(item)
+    return ("I;%s;%s;%s;%s;%s"):format(item.drop, item.roster, item.state == "o" and ("o" .. (item.ends or 0))
+        or item.state, item.id, item.link)
+end
+
+---The fields of an I message, after "I;"; nil when it isn't one.
+---@param body string
+---@return Prorata.ViewItem?
+function Loot.ParseViewItem(body)
+    local f = split(body, ";", 5)
+    if #f < 5 or f[1] == "" or not f[5]:find("|Hitem:", 1, true) then return nil end
+    local state, ends = f[3]:match("^([noc])(%d*)$")
+    if not state then return nil end
+    return { drop = f[1], roster = f[2], state = state, ends = tonumber(ends), id = f[4], link = f[5] }
+end
+
+---A candidate, as the group sees it: with what the master looter ranks them by.
+---@class Prorata.ViewCandidate
+---@field guid string
+---@field response Prorata.Response?
+---@field roll integer?
+---@field tank boolean?
+---@field offHand boolean?
+---@field addon boolean? the add-on received the item for them
+---@field byHand boolean? their response set or changed by the master looter
+---@field priority number? the master looter's, to two decimals; none without a roster
+---@field rank integer? given by Loot.Order; none for a pass
+---@field tie "won"|"lost"|nil given by Loot.Order
+---@field belowMinEP boolean?
+---@field guest boolean? not a member of the roster
+
+---A candidate as a U message writes them.
+---@param c Prorata.ViewCandidate
+---@return string
+function Loot.CandidatePart(c)
+    local flags = (c.tank and "t" or "") .. (c.offHand and "o" or "") .. (c.addon and "a" or "")
+        .. (c.byHand and "h" or "") .. (c.belowMinEP and "m" or "") .. (c.guest and "g" or "")
+    return ("%s=%s=%s=%s=%s"):format((c.guid:gsub("^Player%-", "")), RESPONSE_CODES[c.response] or "",
+        c.roll and tostring(c.roll) or "", flags, c.priority and tostring(shown(c.priority)) or "")
+end
+
+---A candidate's part as a U message writes it, with another priority: as a window has it once a winner message gave
+---them their new one.
+---@param part string
+---@param priority number
+---@return string
+function Loot.PartWithPriority(part, priority)
+    local fields = split(part, "=")
+    if #fields ~= 5 then return part end
+    fields[5] = tostring(shown(priority))
+    return table.concat(fields, "=")
+end
+
+---An item's candidates, in as many U messages as they need: all of them (one, empty, without any), or with `changed`
+---only some, the others kept.
+---@param drop string
+---@param list Prorata.ViewCandidate[]
+---@param changed boolean?
+---@return string[]
+function Loot.CandidateMessages(drop, list, changed)
+    local parts, current = {}, nil
+    local room = Loot.MAX_MESSAGE - #("U;%s;99/99;"):format(drop)
+    for _, c in ipairs(list) do
+        local part = Loot.CandidatePart(c)
+        if current and #current + 1 + #part > room then
+            parts[#parts + 1] = current
+            current = nil
+        end
+        current = current and (current .. "," .. part) or part
+    end
+    if current or not changed then parts[#parts + 1] = current or "" end
+    local messages = {}
+    for i, part in ipairs(parts) do
+        messages[i] = changed and ("U;%s;0/0;%s"):format(drop, part) or ("U;%s;%d/%d;%s"):format(drop, i, #parts, part)
+    end
+    return messages
+end
+
+---The fields of a U message, after "U;"; nil when it isn't one. Part 0 of 0: candidates changed, the others kept.
+---@param body string
+---@return string? drop
+---@return integer? part
+---@return integer? parts
+---@return Prorata.ViewCandidate[]? list
+function Loot.ParseCandidates(body)
+    local f = split(body, ";", 3)
+    local part, parts = (f[2] or ""):match("^(%d+)/(%d+)$")
+    if #f < 3 or f[1] == "" or not part then return nil end
+    local list = {}
+    for _, entry in ipairs(f[3] == "" and {} or split(f[3], ",")) do
+        local guid, response, roll, flags, priority = entry:match("^([^=]+)=(%a?)=(%d*)=(%a*)=(%d*)$")
+        if guid then
+            local function has(flag) return flags:find(flag, 1, true) ~= nil end
+            list[#list + 1] = { guid = "Player-" .. guid, response = CODE_RESPONSES[response], roll = tonumber(roll),
+                tank = has("t"), offHand = has("o"), addon = has("a"), byHand = has("h"), belowMinEP = has("m"),
+                guest = has("g"), priority = tonumber(priority) and tonumber(priority) / 100 }
+        end
+    end
+    return f[1], tonumber(part), tonumber(parts), list
+end
+
+local OUTCOMES = { need = true, offSpec = true, greed = true, disenchant = true, bank = true }
+local USES = { hunter = true, tank = true, offHand = true }
+
+---An item's winner, as the group sees it.
+---@class Prorata.ViewWinner
+---@field guid string
+---@field outcome Prorata.Outcome
+---@field use Prorata.Use?
+---@field gp number? none for disenchant and bank
+---@field priority number? the winner's priority right after the award; none without a roster
+
+---An item's winner, or none.
+---@param drop string
+---@param winner Prorata.ViewWinner?
+---@return string
+function Loot.WinnerMessage(drop, winner)
+    if not winner then return "W;" .. drop end
+    return ("W;%s;%s;%s;%s;%s;%s"):format(drop, winner.guid, winner.outcome, winner.use or "",
+        winner.gp and ns.Prices.Show(winner.gp) or "", winner.priority and tostring(shown(winner.priority)) or "")
+end
+
+---The fields of a W message, after "W;": the drop, then the winner or none; nil when it isn't one.
+---@param body string
+---@return string? drop
+---@return Prorata.ViewWinner? winner
+function Loot.ParseWinner(body)
+    local f = split(body, ";")
+    if f[1] == "" then return nil end
+    if #f == 1 then return f[1], nil end
+    if #f ~= 6 or f[2] == "" or not OUTCOMES[f[3]] or (f[4] ~= "" and not USES[f[4]])
+        or (f[5] ~= "" and not tonumber(f[5])) or (f[6] ~= "" and not tonumber(f[6])) then
+        return nil
+    end
+    return f[1], { guid = f[2], outcome = f[3] --[[@as Prorata.Outcome]],
+        use = f[4] ~= "" and f[4] --[[@as Prorata.Use]] or nil, gp = tonumber(f[5]),
+        priority = tonumber(f[6]) and tonumber(f[6]) / 100 }
+end
 
 ---An answer.
 ---@param id string
