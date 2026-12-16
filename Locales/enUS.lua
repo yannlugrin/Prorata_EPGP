@@ -46,6 +46,7 @@ L["%s and %d more"] = true
 L["%s and above"] = true
 L["%s awarded to %s (%s)"] = true
 L["%s by %s"] = true
+L["%s can't receive %s by master loot (too far away, or out of the instance): it goes to your bags."] = true
 L["%s can't receive %s by master loot now (too far away?): open the loot again to give it."] = true
 L["%s confirmed as standby on %s."] = true
 L["%s EP"] = true

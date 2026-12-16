@@ -58,6 +58,7 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field toGive boolean? awarded, to give to its winner by master loot
 ---@field giving integer? the loot slot given, until the game clears it
 ---@field given boolean? given by master loot
+---@field toSelf boolean? given to you by master loot, its winner unable to receive it: to trade to them
 ---@field left boolean? gone from its body's loot without Prorata giving it: to someone, or into your bags
 ---@field bagBase integer? how many of it your bags held when it was looted, to see it come into them
 ---@field traded boolean? traded to its winner
@@ -884,7 +885,7 @@ window.LastAward = Dialogs.CreateLastAward(window, function() return roster end,
                 ns.Print(L["%s was already given to %s: get it back by trade."]:format(item.link,
                     ns.Characters.Name(guild, entry.players[1])))
             end
-            item.toGive, item.giving, item.given = false, nil, false
+            item.toGive, item.giving, item.given, item.toSelf = false, nil, false, nil
             selected, chosen, award.edited = item, nil, false
             break
         end
@@ -1119,12 +1120,20 @@ local function give(item)
     if not slot then return end
     local winner = entry.players[1]
     local index = masterLootIndexOf(slot, winner)
+    local toSelf = false
+    -- The winner can't receive it (out of range, out of the instance): to your bags, to trade to them.
     if not index then
-        ns.Print(L["%s can't receive %s by master loot now (too far away?): open the loot again to give it."]:format(
-            ns.Characters.Name(guild, winner), item.link))
-        return
+        index = masterLootIndexOf(slot, Current.Player())
+        if not index then
+            ns.Print(L["%s can't receive %s by master loot now (too far away?): open the loot again to give it."]
+                :format(ns.Characters.Name(guild, winner), item.link))
+            return
+        end
+        toSelf = true
+        ns.Print(L["%s can't receive %s by master loot (too far away, or out of the instance): it goes to your bags."]
+            :format(ns.Characters.Name(guild, winner), item.link))
     end
-    item.giving = slot
+    item.giving, item.toSelf = slot, toSelf or nil
     GiveMasterLoot(slot, index)
 end
 
@@ -1613,7 +1622,7 @@ local function restoreItems()
             if type(item) == "table" and type(item.link) == "string" and type(item.candidates) == "table"
                 and type(item.added) == "number" and now - item.added < KEEP_SECONDS
                 and not item.traded and not item.given then
-                item.open, item.ends, item.giving = nil, nil, nil
+                item.open, item.ends, item.giving, item.toSelf = nil, nil, nil, nil
                 items[#items + 1] = item
             end
         end
@@ -1663,12 +1672,16 @@ window:SetScript("OnEvent", function(self, event, ...)
         lootOpen = false
         lootSources = {}
         -- A give the game didn't do: to try again.
-        for _, item in ipairs(items) do item.giving = nil end
+        for _, item in ipairs(items) do item.giving, item.toSelf = nil, nil end
         if self:IsShown() then self:Refresh() end
     elseif event == "LOOT_SLOT_CLEARED" then
         local slot = ...
         for _, item in ipairs(items) do
-            if item.giving == slot then
+            if item.giving == slot and item.toSelf then
+                -- In your bags: its winner gets it by trade.
+                item.giving, item.toSelf = nil, nil
+                leaveLoot(item)
+            elseif item.giving == slot then
                 item.giving, item.toGive, item.given = nil, false, true
             elseif item.slot == slot and item.source and lootSources[item.source] then
                 leaveLoot(item)

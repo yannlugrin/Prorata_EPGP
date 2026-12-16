@@ -350,7 +350,8 @@ A group (a friend without the add-on is enough) with master loot set to you. As 
 
 - Loot a body: its items come in the list. *Award to <name>* (or *Other award*) with the body's loot still open: the item leaves the game's loot window and goes to the winner ("<name> receives loot: [item]" in chat); the row shows the winner in green.
 - Award with the body's loot closed: the row shows "<name>, to give" (yellow), the status line "To give by master loot: open its loot."; opening that body's loot again gives it at once.
-- The winner too far away, or not eligible: "<name> can't receive [item] by master loot now (too far away?): open the loot again to give it."; the row stays "to give". Come closer and open the loot again: it's given.
+- The winner too far away, or out of the instance: "<name> can't receive [item] by master loot (too far away, or out of the instance): it goes to your bags."; the item comes into your bags, the group is told "[item]: <name>, trade with <you> to get it.", and the row shows "In your bags". Open a trade with them: *Fill trades* puts it in.
+- You can't receive it either (rare): "<name> can't receive [item] by master loot now (too far away?): open the loot again to give it."; the row stays "to give".
 - Another loot method (group loot, free for all) or not the master looter: no giving, the award is written as before, the row shows the winner in green.
 - *Undo last award* on an item given: "[item] was already given to <name>: get it back by trade."; the award is undone in the ledger, the item is back without a winner. On an item not given yet: it's no longer to give.
 - A new body's loot, and *Clear* › *Remove the awarded items*, keep the items still to give; *Remove every item* or right-click › *Remove from the list* removes them.
