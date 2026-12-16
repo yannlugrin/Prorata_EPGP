@@ -41,6 +41,7 @@ Core\Rulesets.lua
 Core\Permissions.lua
 Core\Registry.lua
 Core\Export.lua
+Core\Import.lua
 Core\Loot.lua
 Core\Current.lua
 Core\Signing.lua
@@ -63,6 +64,7 @@ UI\Dialogs\Correction.lua
 UI\Dialogs\Decay.lua
 UI\Dialogs\Award.lua
 UI\Dialogs\Export.lua
+UI\Dialogs\Import.lua
 UI\Dialogs\AddMembers.lua
 UI\Loot.lua
 UI\LootPopups.lua

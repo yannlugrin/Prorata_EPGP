@@ -4,8 +4,20 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+A clean start before the guild uses Prorata for real. Everyone in the guild who uses Prorata must update: this version doesn't talk with older ones. At the first login with it, your Prorata data is cleared once: the rosters, the history, the GP formula and item prices, the permissions and the keys registered all go. Your account's key stays: it is registered and endorsed again by itself.
+
+An officer then brings the rosters back with *Import* (a standings export made before updating), or creates them, and sets the GP formula, the item prices and the permissions again.
+
+### Added
+
+- *Import* (beside *New roster* while the guild has no roster, or `/prorata import`): paste a standings export, and its rosters are created, their members added, and each player gets the EP and GP exported.
+
 ### Changed
 
+- Each roster has its own ledger, and the guild one for the rulesets, the permissions and the keys. Deleting a roster now removes its ledger for good, on every player's Prorata.
+- The data is cleared once, and this version talks on its own: an older version's entries can't come back.
+- At login, sync brings the guild's settings first, then the rosters you're in, then the others.
+- The ledger export tells a roster's creation with the settings it was made with.
 - An entry signed with a key nobody endorsed, while its author already has an endorsed key, shows as a conflict in History and the Audit tab: someone writing under another player's name can no longer hide it by registering their own key for them. It clears once that key is endorsed (a second computer of the player's). A conflict is told in chat after 10 minutes, not one.
 
 ## [0.2.0] - 2026-12-15

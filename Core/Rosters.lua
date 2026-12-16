@@ -160,8 +160,9 @@ function Rosters.Contents(guild, id)
     return members, entries, sessions
 end
 
----Deletes an archived roster: it is gone from every list, its sessions too; its entries stay in the ledger, which only
----grows. Its ID is kept in deletedRosters, with when and by whom.
+---Deletes an archived roster: it is gone from every list, its sessions too, and its whole chain from every client's
+---ledger (Ledger.Prune); only the deletion stays, in the guild's chain. Its ID is kept in deletedRosters, with when
+---and by whom.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param now number
@@ -409,6 +410,15 @@ end
 function Rosters.Apply(guild, _, entry)
     local id, change = entry.roster, entry.change
     if type(id) ~= "string" or guild.deletedRosters[id] then return end
+    -- In the guild's chain, replayed before the rosters' (Ledger.Scope): the roster isn't made yet, and never will be.
+    if change == "delete" then
+        guild.rosters[id] = nil
+        guild.deletedRosters[id] = { at = entry.time, by = entry.author }
+        for sessionId, session in pairs(guild.sessions) do
+            if session.roster == id then guild.sessions[sessionId] = nil end
+        end
+        return
+    end
     if change == "create" then
         if guild.rosters[id] or type(entry.new) ~= "string" then return end
         local settings = {}
@@ -446,11 +456,5 @@ function Rosters.Apply(guild, _, entry)
         roster.archived = true
     elseif change == "unarchive" then
         roster.archived = nil
-    elseif change == "delete" then
-        guild.rosters[id] = nil
-        guild.deletedRosters[id] = { at = entry.time, by = entry.author }
-        for sessionId, session in pairs(guild.sessions) do
-            if session.roster == id then guild.sessions[sessionId] = nil end
-        end
     end
 end

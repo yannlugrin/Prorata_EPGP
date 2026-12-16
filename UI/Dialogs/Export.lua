@@ -146,7 +146,7 @@ function dialog:Refresh()
     local options = {
         separator = state.format.separator,
         date = function(t) return date("%Y-%m-%d %H:%M:%S", t) end,
-        describe = ns.Commands.Describe,
+        describe = ns.Commands.DescribeFull,
     }
     local list = state.roster and { state.roster } or rosters(guild)
     local text, rows

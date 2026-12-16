@@ -15,8 +15,9 @@ ns.Store = Store
 ---@field key { seed: string, public: string }? the account's key pair, in hexadecimal, made at the first login (Keys)
 ---@field seenKeys table<string, table<string, true>>? by character GUID: the other keys than this account's seen
 ---signing entries under their name, told once (Alerts)
----@field version integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset, with the
+---@field format integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset, with the
 ---keys seen, which named its entries
+---@field version integer? the data format of the development builds, before `format`: dropped
 
 ---One guild's data. The ledger is what its members share; the rosters, rulesets, permissions and sessions are made
 ---from it, and rebuilt from it at every load (State): they are never changed otherwise.
@@ -103,11 +104,10 @@ function Store.FormatDate(t, style, withTime)
     return date(Store.DatePattern(style, withTime), t)
 end
 
--- The data format. Another one is reset: the guilds' data and the rosters chosen go, the account's key stays. 2: the
--- rosters, rulesets and permissions made from the ledger. 3: entries named by their hash, with their parents. 4: entries
--- carrying their author's key, signed. 5: endorsements vouching for the endorsed character's guild rank. 6: no ranks in
--- the ledger: endorsements vouch for the key alone. 7: sessions witnessed, named by an ID chosen at their start.
-Store.DATA_VERSION = 7
+-- The data format, in the saved data's `format` (its earlier `version` counted the development builds'). Another one
+-- is reset: the guilds' data and the rosters chosen go, the account's key stays. 1: a chain per roster and one for the
+-- guild (Ledger.Scope).
+Store.DATA_VERSION = 1
 
 ---The guild's key in the saved data ("club:<ID>"); nil for a guild table that isn't saved.
 ---@param guild Prorata.Guild
@@ -133,11 +133,12 @@ function Store.Init()
     ns.db = db
     ns.data = db.global
     ns.settings = db.profile
-    if ns.data.version ~= Store.DATA_VERSION then
+    if ns.data.format ~= Store.DATA_VERSION then
         ns.data.guilds, ns.data.chosenRosters, ns.data.favoriteRosters = {}, {}, {}
         -- The keys seen signing entries the reset drops: told again if those entries come back.
         ns.data.seenKeys = nil
-        ns.data.version = Store.DATA_VERSION
+        ns.data.version = nil
+        ns.data.format = Store.DATA_VERSION
     end
     for _, guild in pairs(ns.data.guilds) do ns.State.Rebuild(guild) end
 end

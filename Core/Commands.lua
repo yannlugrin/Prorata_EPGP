@@ -167,6 +167,30 @@ end
 Commands.Describe = describe
 Commands.Names = names
 
+-- A roster's settings, in the order the Rosters tab shows them.
+local SETTING_ORDER = { "startingEP", "baseGP", "minEP", "sessionEP", "startBonusEP", "decayPercent", "standbyPercent",
+    "standbyConfirm" }
+
+---An entry as the export tells it: as the History does, a roster's creation with the settings it was made with.
+---@param guild Prorata.Guild
+---@param entry Prorata.Entry
+---@return string
+function Commands.DescribeFull(guild, entry)
+    local text = describe(guild, entry)
+    if entry.kind ~= "roster" or entry.change ~= "create" or type(entry.settings) ~= "table" then return text end
+    local parts = {}
+    for _, key in ipairs(SETTING_ORDER) do
+        local value = entry.settings[key]
+        if type(value) == "boolean" then
+            parts[#parts + 1] = ("%s: %s"):format(SETTING_LABELS[key], value and L["yes"] or L["no"])
+        elseif type(value) == "number" then
+            parts[#parts + 1] = ("%s: %s"):format(SETTING_LABELS[key], ns.Prices.Show(value))
+        end
+    end
+    if not parts[1] then return text end
+    return ("%s (%s)"):format(text, table.concat(parts, ", "))
+end
+
 ---The chosen roster, or a message saying how to choose one.
 ---@return Prorata.Guild guild
 ---@return string? roster
@@ -916,6 +940,7 @@ local function help()
         "/prorata settings — " .. L["open the settings"],
         "/prorata player [name] — " .. L["open a player's card, the target without a name"],
         "/prorata export [ledger] — " .. L["the chosen roster's standings, or its ledger, as text to copy into a spreadsheet"],
+        "/prorata import — " .. L["paste a standings export: its rosters, members, EP and GP"],
         "/prorata sync — " .. L["what sync knows: the guild, the heads sent, the messages received"],
         "/prorata keys — " .. L["the keys registered in the guild, and who endorsed them"],
     }) do
@@ -1018,6 +1043,7 @@ local commands = {
     export = function(rest)
         ns.ExportDialog.Open(rest:lower() == "ledger" and "ledger" or "standings", ns.Current.Roster())
     end,
+    import = function() ns.ImportDialog.Open() end,
     sync = function() ns.Live.Report() end,
     keys = keys,
 }

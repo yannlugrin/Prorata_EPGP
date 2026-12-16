@@ -279,6 +279,11 @@ panel.NoRoster.NewButton = Lists.CreateButton(panel.NoRoster, L["New roster"])
 panel.NoRoster.NewButton:SetPoint("TOP", panel.NoRoster.Text, "BOTTOM", 0, -16)
 panel.NoRoster.NewButton:SetScript("OnClick", function() Main.NewRoster() end)
 
+-- Rosters exported elsewhere, brought in with their players' EP and GP.
+panel.NoRoster.ImportButton = Lists.CreateButton(panel.NoRoster, L["Import"])
+panel.NoRoster.ImportButton:SetPoint("LEFT", panel.NoRoster.NewButton, "RIGHT", 4, 0)
+panel.NoRoster.ImportButton:SetScript("OnClick", function() ns.ImportDialog.Open() end)
+
 -- Sorting ----------------------------------------------------------------------------------------
 
 -- Names from A to Z first, numbers from the highest.
@@ -320,12 +325,17 @@ function panel:Refresh()
     end
     if not roster then
         local canCreate = Lists.SetAllowed(self.NoRoster.NewButton, "rosters", nil, not hasRosters)
+        local canImport = Lists.SetAllowed(self.NoRoster.ImportButton, "epgp", nil, canCreate)
+        -- The two buttons centered together under the text, or the one alone.
+        self.NoRoster.NewButton:SetPoint("TOP", self.NoRoster.Text, "BOTTOM",
+            canImport and -(self.NoRoster.ImportButton:GetWidth() + 4) / 2 or 0, -16)
         if hasRosters then
             self.NoRoster.Heading:SetText(L["No roster chosen"])
             self.NoRoster.Text:SetText(L["Choose a roster above to see its standings."])
         else
             self.NoRoster.Heading:SetText(L["No roster yet"])
-            self.NoRoster.Text:SetText(canCreate and L["Create one with the button below."]
+            self.NoRoster.Text:SetText(canImport and L["Create one, or import a standings export, with the buttons below."]
+                or canCreate and L["Create one with the button below."]
                 or L["An officer creates the rosters in the Rosters tab."])
         end
         return

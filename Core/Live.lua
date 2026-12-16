@@ -18,7 +18,7 @@ local LibSerialize, LibDeflate = LibStub("LibSerialize"), LibStub("LibDeflate")
 LibStub("AceComm-3.0"):Embed(Live)
 
 -- Apart from the loot's messages (Comm): AceComm cuts long messages in parts on its own prefix.
-local PREFIX = "ProrataL"
+local PREFIX = "ProrataS"
 
 -- Message text: "<type>;<protocol>;<version>;<public key>;<fields>". The public key is the sender's, in hexadecimal. A
 -- payload is values serialized, compressed and encoded for the channel (packPayload). Whatever its protocol, a message
@@ -372,8 +372,8 @@ local function paused()
     return false
 end
 
----@type table<string, { key: string, ids: table<string, true> }> by channel: the guild and the entries to send there once
----the answer's delay is over
+---@type table<string, { key: string, ids: table<string, true>, askers: table<string, true> }> by channel: the guild, the
+---entries to send there once the answer's delay is over, and the players who asked (their rosters go first)
 local toSend = {}
 ---@type table<string, true> by channel
 local sendScheduled = {}
@@ -419,8 +419,9 @@ local function syncChannel()
     return groupChannel()
 end
 
----Sends the entries waiting to go on a channel, in replay order, a batch a message, but those someone else just sent
----and those not signed yet (they go out live once signed).
+---Sends the entries waiting to go on a channel, a batch a message, the guild's chain first, then the rosters of the
+---players who asked (Sync.SendOrder); but not those someone else just sent, nor those not signed yet (they go out live
+---once signed).
 ---@param channel string
 local function flush(channel)
     if paused() then
@@ -439,7 +440,7 @@ local function flush(channel)
         ids, entries = {}, {}
         changedSoon()
     end
-    for _, id in ipairs(ns.Ledger.Order(guild)) do
+    for _, id in ipairs(ns.Sync.SendOrder(guild, wanted.askers)) do
         local entry = guild.entries[id]
         if wanted.ids[id] and ns.Ledger.Shareable(entry) and not (seenAt[id] and now - seenAt[id] < SEEN_FOR) then
             seenAt[id] = now
@@ -456,14 +457,16 @@ end
 ---@param key string the guild's
 ---@param ids string[]
 ---@param channel string
-local function answer(key, ids, channel)
+---@param asker string? the GUID of the player who asked
+local function answer(key, ids, channel, asker)
     if not ids[1] then return end
     local wanted = toSend[channel]
     if not wanted or wanted.key ~= key then
-        wanted = { key = key, ids = {} }
+        wanted = { key = key, ids = {}, askers = {} }
         toSend[channel] = wanted
     end
     for _, id in ipairs(ids) do wanted.ids[id] = true end
+    if asker then wanted.askers[asker] = true end
     if sendScheduled[channel] then return end
     sendScheduled[channel] = true
     C_Timer.After(ANSWER_DELAY_MIN + fastrandom(0, 100) / 100 * (ANSWER_DELAY_MAX - ANSWER_DELAY_MIN), function()
@@ -624,7 +627,7 @@ function Live:OnCommReceived(prefix, text, channel, sender)
                 if not guild.entries[id] and not (guild.rejected and guild.rejected[id]) then behind = true end
             end
         end
-        answer(guildKey, ns.Sync.Lacks(guild, list, filter), channel)
+        answer(guildKey, ns.Sync.Lacks(guild, list, filter), channel, guid)
         -- They hold what this player doesn't: this player's heads, so that they send it.
         if behind and (not headsAt or GetTime() - headsAt >= HEADS_INTERVAL) then
             headsAt = GetTime()
@@ -650,7 +653,7 @@ function Live:OnCommReceived(prefix, text, channel, sender)
                 held[#held + 1] = id
             end
         end
-        answer(guildKey, held, channel)
+        answer(guildKey, held, channel, guid)
     end
 end
 

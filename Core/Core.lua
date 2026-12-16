@@ -46,6 +46,8 @@ local addonName, ns = ...
 ---@field DecayDialog Prorata.DecayDialog
 ---@field AwardDialog Prorata.AwardDialog
 ---@field ExportDialog Prorata.ExportDialog
+---@field ImportDialog Prorata.ImportDialog
+---@field Import Prorata.Import
 ---@field PlayerCard Prorata.PlayerCard
 ---@field Loot Prorata.Loot
 ---@field LootWindow Prorata.LootWindow

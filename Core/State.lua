@@ -33,6 +33,7 @@ function State.Rebuild(guild)
     guild.rosters, guild.rulesets, guild.permissions, guild.sessions = {}, {}, {}, {}
     guild.keys, guild.root = {}, nil
     guild.deletedRosters, guild.deletedRulesets = {}, {}
+    ns.Ledger.Prune(guild)
     ns.Rulesets.All(guild)
     local entries = guild.entries
     for _, id in ipairs(ns.Ledger.Order(guild)) do

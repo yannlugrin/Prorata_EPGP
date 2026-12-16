@@ -7,10 +7,12 @@ local _, ns = ...
 ---(Standings), and the rosters, rulesets, permissions and sessions too (State). A change to those changes no standing,
 ---and can't be reverted: another change undoes it.
 ---
----The entries make one chain per guild: each names its parents, the newest entries its author held when writing it,
----and its ID is the hash of its content, parents included (Canonical.Id). Two authors writing apart make a branch; the
----next entry naming both joins them. The replay follows the chain: an entry after its parents, and entries that don't
----descend from each other by time, then ID (Ledger.Order).
+---The entries make one chain per roster, and one for the guild (Ledger.Scope): the rulesets, the permissions, the keys
+---and the rosters' deletions. Each entry names its parents, the newest entries of its chain its author held when
+---writing it, and its ID is the hash of its content, parents included (Canonical.Id). Two authors writing apart make a
+---branch; the next entry naming both joins them. The replay takes the guild's chain, then each roster's: in a chain,
+---an entry after its parents, and entries that don't descend from each other by time, then ID (Ledger.Order). A
+---roster's deletion removes its whole chain, on every client (Ledger.Prune).
 ---@class Prorata.Ledger
 local Ledger = {}
 ns.Ledger = Ledger
@@ -80,7 +82,7 @@ end
 
 -- Each guild's replay order and heads, made when first needed and kept up to date by what this client writes; not
 -- saved.
----@type table<Prorata.Guild, { entries: table, order: string[], heads: table<string, true> }>
+---@type table<Prorata.Guild, { entries: table, order: string[], heads: table<string, table<string, true>> }>
 local orders = setmetatable({}, { __mode = "k" })
 
 ---Whether entry a, with ID a, is replayed before entry b among entries that don't descend from each other: by time,
@@ -92,18 +94,36 @@ local function earlier(entries, a, b)
     return a < b
 end
 
----The guild's replay order and heads: Kahn's topological sort, the earliest ready entry first (a binary heap).
----@param guild Prorata.Guild
----@return { entries: table, order: string[], heads: table<string, true> }
-local function build(guild)
-    local entries = guild.entries
-    local waiting, children, heads = {}, {}, {}
-    for id in pairs(entries) do heads[id] = true end
-    for id, entry in pairs(entries) do
-        local n = 0
+-- The guild's own chain, beside one per roster (Ledger.Scope).
+Ledger.GUILD = ""
+
+---Which chain an entry belongs to: its roster's, by the roster's ID; the guild's ("", Ledger.GUILD) for an entry of no
+---roster (a ruleset, a permission, a key) and for a roster's deletion, which outlives the roster's chain.
+---@param entry Prorata.Entry
+---@return string
+function Ledger.Scope(entry)
+    if entry.kind == "roster" and entry.change == "delete" then return Ledger.GUILD end
+    if type(entry.roster) == "string" and entry.roster ~= Ledger.GUILD then return entry.roster end
+    return Ledger.GUILD
+end
+
+---One chain's replay order, appended to order, and its heads: Kahn's topological sort, the earliest ready entry first
+---(a binary heap). Only parents in the same chain count.
+---@param entries table<string, Prorata.Entry> the guild's
+---@param ids string[] the chain's
+---@param order string[]
+---@return table<string, true> heads
+local function sortChain(entries, ids, order)
+    local member, waiting, children, heads = {}, {}, {}, {}
+    for _, id in ipairs(ids) do
+        member[id] = true
+        heads[id] = true
+    end
+    for _, id in ipairs(ids) do
+        local entry, n = entries[id], 0
         if type(entry.parents) == "table" then
             for _, parent in ipairs(entry.parents) do
-                if entries[parent] and parent ~= id then
+                if member[parent] and parent ~= id then
                     n = n + 1
                     local list = children[parent] or {}
                     list[#list + 1] = id
@@ -143,10 +163,10 @@ local function build(guild)
         return top
     end
 
-    for id, n in pairs(waiting) do
-        if n == 0 then push(id) end
+    for _, id in ipairs(ids) do
+        if waiting[id] == 0 then push(id) end
     end
-    local order, placed = {}, {}
+    local placed = {}
     while heap[1] do
         local id = pop()
         order[#order + 1] = id
@@ -157,13 +177,35 @@ local function build(guild)
         end
     end
     -- A loop can't come from hashes: only from forged IDs. What it holds goes last, by time.
-    do
-        local rest = {}
-        for id in pairs(entries) do
-            if not placed[id] then rest[#rest + 1] = id end
+    local rest = {}
+    for _, id in ipairs(ids) do
+        if not placed[id] then rest[#rest + 1] = id end
+    end
+    table.sort(rest, function(a, b) return earlier(entries, a, b) end)
+    for _, id in ipairs(rest) do order[#order + 1] = id end
+    return heads
+end
+
+---The guild's replay order and heads: the guild's chain first, then each roster's, by roster ID.
+---@param guild Prorata.Guild
+---@return { entries: table, order: string[], heads: table<string, table<string, true>> }
+local function build(guild)
+    local entries = guild.entries
+    local chains, scopes = {}, {}
+    for id, entry in pairs(entries) do
+        local scope = Ledger.Scope(entry)
+        if not chains[scope] then
+            chains[scope] = {}
+            if scope ~= Ledger.GUILD then scopes[#scopes + 1] = scope end
         end
-        table.sort(rest, function(a, b) return earlier(entries, a, b) end)
-        for _, id in ipairs(rest) do order[#order + 1] = id end
+        local ids = chains[scope]
+        ids[#ids + 1] = id
+    end
+    table.sort(scopes)
+    table.insert(scopes, 1, Ledger.GUILD)
+    local order, heads = {}, {}
+    for _, scope in ipairs(scopes) do
+        heads[scope] = sortChain(entries, chains[scope] or {}, order)
     end
     local made = { entries = entries, order = order, heads = heads }
     orders[guild] = made
@@ -171,30 +213,69 @@ local function build(guild)
 end
 
 ---@param guild Prorata.Guild
----@return { entries: table, order: string[], heads: table<string, true> }
+---@return { entries: table, order: string[], heads: table<string, table<string, true>> }
 local function current(guild)
     local made = orders[guild]
     if made and made.entries == guild.entries then return made end
     return build(guild)
 end
 
----The guild's entry IDs in the order they are replayed: an entry after its parents; entries that don't descend from
----each other, written apart, by time, then ID. Every client holding the same entries gets the same order. Don't
----change the list.
+---The guild's entry IDs in the order they are replayed: the guild's chain, then each roster's, by roster ID; in a
+---chain, an entry after its parents, and entries that don't descend from each other, written apart, by time, then ID.
+---Every client holding the same entries gets the same order. Don't change the list.
 ---@param guild Prorata.Guild
 ---@return string[]
 function Ledger.Order(guild)
     return current(guild).order
 end
 
----The guild's heads, sorted: the entries no other names as a parent. A new entry names them as its parents.
+---A chain's heads, sorted: its entries no other of the chain names as a parent; every chain's without a scope (what
+---sync sends). A new entry names its chain's as its parents.
 ---@param guild Prorata.Guild
+---@param scope string? a chain (Ledger.Scope)
 ---@return string[]
-function Ledger.Heads(guild)
-    local heads = {}
-    for id in pairs(current(guild).heads) do heads[#heads + 1] = id end
+function Ledger.Heads(guild, scope)
+    local heads, made = {}, current(guild)
+    for chain, set in pairs(made.heads) do
+        if scope == nil or chain == scope then
+            for id in pairs(set) do heads[#heads + 1] = id end
+        end
+    end
     table.sort(heads)
     return heads
+end
+
+---The rosters deleted, from the guild's chain alone: a deletion is final, so the set doesn't depend on the order.
+---@param guild Prorata.Guild
+---@return table<string, true>
+local function deletedRosters(guild)
+    local deleted = {}
+    for _, entry in pairs(guild.entries) do
+        if entry.kind == "roster" and entry.change == "delete" and type(entry.roster) == "string" then
+            deleted[entry.roster] = true
+        end
+    end
+    return deleted
+end
+
+---Removes the chains of the rosters deleted: their entries go from the guild's, every client alike, and so do the
+---records of their entries rejected for a bad signature; only the deletion stays, in the guild's chain. Called before
+---each replay (State.Rebuild).
+---@param guild Prorata.Guild
+function Ledger.Prune(guild)
+    local deleted, removed = deletedRosters(guild), false
+    if not next(deleted) then return end
+    for id, entry in pairs(guild.entries) do
+        if deleted[Ledger.Scope(entry)] then
+            guild.entries[id] = nil
+            if guild.checked then guild.checked[id] = nil end
+            removed = true
+        end
+    end
+    for id, record in pairs(guild.rejected or {}) do
+        if type(record) == "table" and deleted[record.roster] then guild.rejected[id] = nil end
+    end
+    if removed then Ledger.Forget(guild) end
 end
 
 ---Forgets the guild's replay order: call after changing its entries other than through the Ledger.
@@ -203,16 +284,17 @@ function Ledger.Forget(guild)
     orders[guild] = nil
 end
 
----Writes an entry: its parents are the guild's heads, its ID the hash of its content. It descends from every entry
----held, so it comes last in the replay.
+---Writes an entry: its parents are its chain's heads, its ID the hash of its content. It descends from every entry of
+---its chain held, so it comes last in its chain's replay: a roster's is applied at once; one of the guild's chain,
+---replayed before the rosters', rebuilds the state.
 ---@param guild Prorata.Guild
 ---@param entry table a Prorata.Entry without its time, author, parents and public key
 ---@param now number
 ---@param author string
 ---@return string id
 local function add(guild, entry, now, author)
-    local made = current(guild)
-    local parents = Ledger.Heads(guild)
+    local scope = Ledger.Scope(entry)
+    local parents = Ledger.Heads(guild, scope)
     entry.time = now
     entry.author = author
     if parents[1] then entry.parents = parents end
@@ -221,9 +303,9 @@ local function add(guild, entry, now, author)
     -- The same content with the same parents is the same entry: already written.
     if guild.entries[id] then return id end
     guild.entries[id] = entry
-    made.order[#made.order + 1] = id
-    made.heads = { [id] = true }
-    ns.State.Added(guild, id, entry, true)
+    -- The order is made again when next needed: the entry goes at the end of its chain, not of the whole.
+    Ledger.Forget(guild)
+    ns.State.Added(guild, id, entry, scope ~= Ledger.GUILD)
     -- Signed in the background, outside combat, then sent.
     if ns.Signing then ns.Signing.Add(guild, id, entry) end
     return id
@@ -246,27 +328,30 @@ function Ledger.Check(entry, expected)
     return id
 end
 
----Inserts a checked entry (Ledger.Check). One written on top of every entry held, as an entry sent live usually is,
----goes last and is applied at once; another waits for Ledger.Settle, which replays the state once for a whole batch.
+---Inserts a checked entry (Ledger.Check). One of a roster's chain written on top of every entry of that chain held, as
+---an entry sent live usually is, goes last and is applied at once; another waits for Ledger.Settle, which replays the
+---state once for a whole batch. An entry of a deleted roster's chain isn't taken.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param entry Prorata.Entry
----@return boolean new false when it was held already, or rejected (Ledger.Reject)
+---@return boolean new false when it was held already, rejected (Ledger.Reject), or of a deleted roster
 function Ledger.Insert(guild, id, entry)
     if guild.entries[id] or (guild.rejected and guild.rejected[id]) then return false end
-    if not unsettled[guild] then
+    local scope = Ledger.Scope(entry)
+    if guild.deletedRosters and guild.deletedRosters[scope] then return false end
+    if not unsettled[guild] and scope ~= Ledger.GUILD then
         local made = current(guild)
+        local heads = made.heads[scope] or {}
         local parents = type(entry.parents) == "table" and entry.parents or {}
         local last, count = true, 0
-        for _ in pairs(made.heads) do count = count + 1 end
+        for _ in pairs(heads) do count = count + 1 end
         if #parents ~= count then last = false end
         for _, parent in ipairs(parents) do
-            if not made.heads[parent] then last = false end
+            if not heads[parent] then last = false end
         end
         if last then
             guild.entries[id] = entry
-            made.order[#made.order + 1] = id
-            made.heads = { [id] = true }
+            Ledger.Forget(guild)
             ns.State.Added(guild, id, entry, true)
             return true
         end

@@ -181,7 +181,7 @@ Restart the client first: the tab is a new file. In a guild, with *Manage the ro
 - With a second ruleset (GP formula page, *New*): *Ruleset* shows under the settings, with the roster's; pick the other one, *Save*: a confirmation names the roster, both rulesets, and warns that the items awarded from now on cost the new ruleset's GP. *No* or Escape: nothing is saved, the *Ruleset* dropdown is back on the roster's ruleset, the values typed stay (*Save* still enabled when there are some). *Yes*: everything is saved, `/prorata roster ruleset` shows it active. *Save* with only other settings changed, or the same ruleset picked back: no confirmation. With one ruleset, no *Ruleset* line.
 - *Delete* on an active roster is disabled; its tooltip says "Archive it first." *Archive* (with your session open on it: "A session is open on <roster>: end it first with /prorata end."): the roster is greyed "(archived)", stays listed while chosen, the button turns to *Bring back*, *Rename*, the members' add line and the settings are read-only (fields grey, no *Save*).
 - Choose another roster: the archived one leaves the list; tick *Show archived rosters*: it's back (the box isn't kept after `/reload`).
-- *Delete* on the archived roster: the confirmation gives its members, ledger entries and sessions; *Yes*: it's gone, no roster chosen. *No*: nothing changes.
+- *Delete* on the archived roster: the confirmation gives its members, ledger entries and sessions; *Yes*: it's gone, no roster chosen. *No*: nothing changes. On the other client too, once it arrives; History and `/prorata log` show nothing of it any more, and the History footer counts no missing entry.
 - A change from a command (`/prorata roster add <name>`, `/prorata roster set baseGP 2`) shows in the open tab at once.
 
 ## Main window: Prices
@@ -270,10 +270,18 @@ The list and the dialog work on one client; parts in a session need a witnessed 
 
 - Standings: *Export* at the right of the Standings footer (every rank) opens the window on the chosen roster, *Standings*, *Spreadsheet (tabs)*; the text is selected, the footer says "<n> rows. Press Ctrl+C to copy them.", n the players in the roster's ledger, members or not. Ctrl+C, then paste into a spreadsheet: one column each for roster, roster_id, rank, name, player_id (`Player-…`), class (`MAGE`), member (yes/no), ep, gp, priority (2 decimals), by priority.
 - Ledger: *Export* in the History footer opens it on *Ledger*: one row an entry, the oldest first, with roster_id, author_id and player_ids (the GUIDs, in the order of the names); an award has the item's ID and name, without colour codes; an undone entry says "yes" under undone; a decay for everyone has no players; the description column is the `/prorata log` line.
+- Ledger: a roster's creation line gives its settings after its name: "Roster created: <name> (Starting EP: 0, Base GP: 500, …, Standby players confirm: yes)".
 - *Rosters* › *All rosters*: every active roster's rows, one after another, the roster's name first; an archived roster appears only when it is the one chosen.
 - *CSV file (commas)*: the same text with commas; a name or note holding a comma is between quotes. Pasted into a text editor and saved as .csv, a spreadsheet opens it in columns.
 - Typing in the text puts it back; *Select all* selects it again after a click in it; Escape leaves the text, then closes the window.
 - `/prorata export` opens it on the standings, `/prorata export ledger` on the ledger, both on the chosen roster.
+
+## Import
+
+- With no roster in the guild, the Standings tab shows *New roster* and *Import* (a rank with *Manage the rosters* and *Handle EP and GP*). *Import* opens the window; `/prorata import` too.
+- Paste a standings export (Ctrl+V), tabs or commas, one roster or all: the footer says "<roster>: <n> players" for each roster. Text that isn't one: "This isn't a standings export: …", *Import* greyed.
+- *Import*: chat says "Imported: <n> players."; each roster is there with its members (those exported as members), and each player's EP and GP are the ones exported. History shows the members added in one line, and one "Imported" correction per player for EP and one for GP.
+- *Import* again with the same text: "Imported: 0 players.", nothing more in History.
 
 ## Award dialog
 

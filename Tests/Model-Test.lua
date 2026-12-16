@@ -10,7 +10,7 @@ local ns = {}
 for _, file in ipairs({
     "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Sync.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
-    "Core/Permissions.lua", "Core/Registry.lua", "Core/Export.lua",
+    "Core/Permissions.lua", "Core/Registry.lua", "Core/Export.lua", "Core/Import.lua",
 }) do
     assert(loadfile(root .. "/" .. file))("Prorata", ns)
 end
@@ -151,13 +151,165 @@ do
     for _, entry in pairs(guild.entries) do
         if entry.roster == main then left = left + 1 end
     end
-    -- The six above, the session's end, the archiving and the deletion: the ledger only grows.
-    check(left == 9 and near(ns.Standings.Balances(guild, alt)[P1].ep, 30), "its entries stay in the ledger, the other rosters' too")
+    -- Only the deletion, in the guild's chain: the roster's chain is gone.
+    check(left == 1 and near(ns.Standings.Balances(guild, alt)[P1].ep, 30), "its chain is removed, the other rosters' stays")
     check(guild.deletedRosters[main].at == T0 + 3 and guild.deletedRosters[main].by == OFFICER, "the deletion is recorded")
     check(ns.Rosters.Create(guild, "Main", T0 + 4, OFFICER) ~= nil, "a deleted roster's name is free again")
     check(select(2, ns.Rosters.Delete(guild, main, T0 + 5, OFFICER)) == "roster", "deleting it twice is refused")
     ns.State.Rebuild(guild)
     check(guild.rosters[main] == nil and guild.deletedRosters[main] ~= nil, "rebuilt, the roster stays deleted")
+end
+
+-- A deleted roster's chain, on other clients ----------------------------------------------------
+
+do
+    local guild, main = fresh()
+    local alt = ns.Rosters.Create(guild, "Alts", T0, OFFICER)
+    ns.Rosters.AddMember(guild, alt, P1, T0 + 1, OFFICER)
+    ns.Ledger.AwardEP(guild, alt, { P1 }, 30, "correction", T0 + 2, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0 + 2, OFFICER)
+    local before = {}
+    for _, id in ipairs(ns.Ledger.Order(guild)) do before[#before + 1] = guild.entries[id] end
+    ns.Rosters.SetArchived(guild, alt, true, T0 + 3, OFFICER)
+    ns.Rosters.Delete(guild, alt, T0 + 4, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P1 }, 5, "correction", T0 + 5, OFFICER)
+    local after = {}
+    for _, id in ipairs(ns.Ledger.Order(guild)) do after[#after + 1] = guild.entries[id] end
+
+    -- B held the roster's entries before the deletion came; C gets the deletion first, then the old entries.
+    local b, c = ns.Store.NewGuild(), ns.Store.NewGuild()
+    for _, entry in ipairs(before) do receive(b, entry) end
+    for i = #after, 1, -1 do receive(b, after[i]) end
+    for i = #after, 1, -1 do receive(c, after[i]) end
+    local refused = 0
+    for _, entry in ipairs(before) do
+        if entry.roster == alt and select(2, ns.Ledger.Receive(c, entry)) == false then refused = refused + 1 end
+    end
+    local function same(x, y)
+        local ox, oy = ns.Ledger.Order(x), ns.Ledger.Order(y)
+        if #ox ~= #oy then return false end
+        for i, id in ipairs(ox) do
+            if oy[i] ~= id then return false end
+        end
+        return true
+    end
+    check(same(guild, b) and same(guild, c), "every client ends with the same entries, in the same order")
+    local altLeft = 0
+    for _, client in ipairs({ guild, b, c }) do
+        for _, entry in pairs(client.entries) do
+            if entry.roster == alt and entry.change ~= "delete" then altLeft = altLeft + 1 end
+        end
+    end
+    check(altLeft == 0 and refused == 3, "the deleted roster's entries are gone everywhere, and refused when sent again")
+    check(b.deletedRosters[alt] and c.deletedRosters[alt] and b.rosters[alt] == nil and c.rosters[alt] == nil,
+        "the roster is deleted everywhere")
+    check(near(ns.Standings.Balances(b, main)[P1].ep, 15) and near(ns.Standings.Balances(c, main)[P1].ep, 15),
+        "the other roster is untouched")
+    check(#ns.Ledger.Missing(b) == 0 and #ns.Ledger.Missing(c) == 0, "and nothing is missing")
+end
+
+-- Every kind of entry in its chain, and what a deletion leaves ------------------------------------
+
+do
+    local guild, main = fresh()
+    local alt = ns.Rosters.Create(guild, "Alts", T0, OFFICER)
+    ns.Rosters.AddMember(guild, alt, P1, T0 + 1, OFFICER)
+    ns.Rosters.SetSetting(guild, alt, "sessionEP", 500, T0 + 1, OFFICER)
+    ns.Rosters.SetStandby(guild, alt, P1, true, T0 + 1, OFFICER, T0)
+    local ep = ns.Ledger.AwardEP(guild, alt, { P1 }, 30, "correction", T0 + 2, OFFICER)
+    ns.Ledger.ChargeGP(guild, alt, P1, 10, "correction", T0 + 2, OFFICER)
+    local award = ns.Ledger.Award(guild, alt, P1, "[Sword]", "need", 40, T0 + 3, OFFICER, { temporary = true })
+    ns.Ledger.Decay(guild, alt, 10, T0 + 4, OFFICER)
+    ns.Ledger.Amend(guild, award, { amount = 50 }, T0 + 5, OFFICER)
+    ns.Ledger.Revert(guild, ep, T0 + 5, OFFICER)
+    local ruleset = ns.Rulesets.Create(guild, "Rules", "Default", T0 + 6, OFFICER)
+    ns.Rulesets.SetItemPrice(guild, ruleset, 1234, 80, T0 + 6, OFFICER)
+    ns.Permissions.Set(guild, "epgp", 4, T0 + 6, OFFICER, 0)
+    ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0 + 6, OFFICER)
+    local wrong = {}
+    for _, entry in pairs(guild.entries) do
+        local scope = ns.Ledger.Scope(entry)
+        local expected = (entry.kind == "ruleset" or entry.kind == "permission") and ns.Ledger.GUILD
+            or entry.roster
+        if scope ~= expected or (entry.roster ~= nil and scope ~= entry.roster) then wrong[#wrong + 1] = entry.kind end
+    end
+    check(ruleset ~= nil and #wrong == 0, "each entry is in its roster's chain, a ruleset's or a permission's in the guild's")
+    local altCount = 0
+    for _, entry in pairs(guild.entries) do
+        if entry.roster == alt then altCount = altCount + 1 end
+    end
+    check(altCount == 10, "the roster's chain holds its 10 entries")
+    guild.rejected = { bad = { author = OFFICER, time = T0, kind = "ep", roster = alt },
+        kept = { author = OFFICER, time = T0, kind = "ep", roster = main } }
+    ns.Rosters.SetArchived(guild, alt, true, T0 + 7, OFFICER)
+    ns.Rosters.Delete(guild, alt, T0 + 8, OFFICER)
+    local left, kinds = 0, {}
+    for _, entry in pairs(guild.entries) do
+        if entry.roster == alt then left = left + 1 end
+        kinds[entry.kind] = (kinds[entry.kind] or 0) + 1
+    end
+    check(left == 1 and kinds.ruleset == 2 and kinds.permission == 1 and kinds.ep == 1,
+        "deleting it leaves only the deletion; the guild's chain and the other roster stay")
+    check(guild.rejected.bad == nil and guild.rejected.kept ~= nil,
+        "a rejected entry's record goes with its roster")
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 10), "the other roster's standings are untouched")
+end
+
+-- Sync sends the guild's chain, then the asker's rosters ------------------------------------------
+
+do
+    local guild, main = fresh()
+    local other = ns.Rosters.Create(guild, "Other", T0, OFFICER)
+    ns.Rosters.AddMember(guild, main, P1, T0 + 1, OFFICER)
+    ns.Rosters.AddMember(guild, other, P2, T0 + 1, OFFICER)
+    ns.Permissions.Set(guild, "epgp", 4, T0 + 2, OFFICER, 0)
+    ---Whether each chain comes whole, after the one before it.
+    local function inTurn(askers, chains)
+        local rank = {}
+        for i, scope in ipairs(chains) do rank[scope] = i end
+        local at = 1
+        for _, id in ipairs(ns.Sync.SendOrder(guild, askers)) do
+            local r = rank[ns.Ledger.Scope(guild.entries[id])]
+            if r < at then return false end
+            at = r
+        end
+        return at == #chains
+    end
+    check(inTurn({ [P1] = true }, { ns.Ledger.GUILD, main, other }) and inTurn({ [P2] = true }, { ns.Ledger.GUILD, other, main }),
+        "sync sends the guild's chain first, then the asker's rosters, then the others")
+    check(#ns.Sync.SendOrder(guild) == #ns.Ledger.Order(guild), "and every entry, asked by anyone")
+end
+
+-- Importing standings ---------------------------------------------------------------------------
+
+do
+    local source, main = fresh()
+    ns.Characters.Record(source, P1, "Aa Bb", "WARRIOR")
+    ns.Characters.Record(source, P2, "Cc, Dd", "PRIEST")
+    ns.Rosters.AddMember(source, main, P1, T0, OFFICER)
+    ns.Ledger.AwardEP(source, main, { P1 }, 120.5, "correction", T0 + 1, OFFICER)
+    ns.Ledger.ChargeGP(source, main, P1, 40, "loot", T0 + 2, OFFICER)
+    ns.Ledger.AwardEP(source, main, { P2 }, 15, "correction", T0 + 2, OFFICER)
+    local options = { separator = ",", date = function(t) return tostring(t) end }
+    local text = ns.Export.Standings(source, { main }, options)
+    local rows = ns.Import.Parse(text)
+    check(rows and #rows == 2 and ns.Import.Rosters(rows)[1].name == "Main" and ns.Import.Rosters(rows)[1].players == 2,
+        "a standings export is read back: its roster and players")
+    local tabs = ns.Import.Parse((ns.Export.Standings(source, { main }, { separator = "\t" })))
+    check(tabs and #tabs == 2, "tabs too")
+    check(select(2, ns.Import.Parse("hello\nworld")) == "header" and select(2, ns.Import.Parse("")) == "empty",
+        "what isn't an export is refused")
+
+    local target = ns.Store.NewGuild()
+    local done = ns.Import.Apply(target, rows, T0 + 10, OFFICER)
+    local id = ns.Rosters.FindByName(target, "Main")
+    local balances = id and ns.Standings.Balances(target, id)
+    check(done == 2 and balances and near(balances[P1].ep, 120.5) and near(balances[P1].gp, 40)
+        and near(balances[P2].ep, 15), "imported: the roster made, each player's EP and GP as exported")
+    check(target.rosters[id].members[P1] and target.rosters[id].members[P1].active and not target.rosters[id].members[P2],
+        "the members added, the others not")
+    check(ns.Characters.Name(target, P2) == "Cc, Dd", "the players' names kept, a comma in one too")
+    check(ns.Import.Apply(target, rows, T0 + 11, OFFICER) == 0, "imported twice: nothing more")
 end
 
 -- An archived roster is frozen ------------------------------------------------------------------
@@ -1071,7 +1223,11 @@ do
     ns.Ledger.AwardEP(guild, main, { P1 }, 5, "correction", T0 - 100, OTHER)
     check(near(ns.Standings.Balances(guild, main)[P1].ep, 15), "an entry with an earlier time still comes after its parents")
     local order = ns.Ledger.Order(guild)
-    check(guild.entries[order[#order]].time == T0 - 100, "it comes last")
+    local lastOfMain
+    for _, id in ipairs(order) do
+        if guild.entries[id].roster == main then lastOfMain = id end
+    end
+    check(guild.entries[lastOfMain].time == T0 - 100, "it comes last in its roster's chain")
 
     -- Another client holding the same entries, received in another order: the same order, the same rosters.
     local copy = ns.Store.NewGuild()
@@ -1088,11 +1244,19 @@ do
     local mine = ns.Ledger.AwardEP(guild, main, { P1 }, 1, "correction", T0 + 20, OFFICER)
     local theirs = ns.Ledger.AwardEP(copy, main, { P1 }, 2, "correction", T0 + 10, OTHER)
     receive(guild, copy.entries[theirs])
-    check(#ns.Ledger.Heads(guild) == 2, "two heads: a branch")
-    order = ns.Ledger.Order(guild)
+    check(#ns.Ledger.Heads(guild, main) == 2, "two heads: a branch")
+    order = {}
+    for _, id in ipairs(ns.Ledger.Order(guild)) do
+        if guild.entries[id].roster == main then order[#order + 1] = id end
+    end
     check(order[#order] == mine and order[#order - 1] == theirs, "entries written apart, by time")
     local join = ns.Ledger.AwardEP(guild, main, { P1 }, 3, "correction", T0 + 30, OFFICER)
-    check(#guild.entries[join].parents == 2 and #ns.Ledger.Heads(guild) == 1, "the next entry joins the branch")
+    check(#guild.entries[join].parents == 2 and #ns.Ledger.Heads(guild, main) == 1, "the next entry joins the branch")
+    check(ns.Ledger.Heads(guild, other)[1] ~= nil and #ns.Ledger.Heads(guild) == 2,
+        "each roster has its own chain: one head each here")
+    for _, parent in ipairs(guild.entries[join].parents) do
+        check(guild.entries[parent].roster == main, "an entry's parents are of its own roster's chain")
+    end
 end
 
 -- Signatures ------------------------------------------------------------------------------------

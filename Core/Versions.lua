@@ -6,12 +6,9 @@ local _, ns = ...
 local Versions = {}
 ns.Versions = Versions
 
--- The messages' format. A player whose messages carry a higher one runs a version this one can't read. 2: every message
--- carries its sender's public key. 3: key asks and endorsements, whispered. 4: endorsements vouching for the endorsed
--- character's guild rank. 5: rank asks and endorsements, whispered. 6: an officer can witness; three keys. 7: no rank
--- asks; endorsements vouch for the key alone. 8: sessions witnessed (witness asks and signatures, whispered).
---- 9: a session's start undone undoes the whole session.
-Versions.PROTOCOL = 10
+-- The messages' format. A player whose messages carry a higher one runs a version this one can't read. 1: on the
+-- prefix ProrataS (Live), a chain per roster; the development builds' messages, on ProrataL, aren't heard.
+Versions.PROTOCOL = 1
 
 ---@class Prorata.Version
 ---@field major integer

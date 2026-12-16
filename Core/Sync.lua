@@ -88,6 +88,27 @@ function Sync.Unpack(text, hashes)
     return { bytes = bytes, hashes = math.floor(hashes) }
 end
 
+---The guild's entries in the order sync sends them: the guild's chain first, then the chains of the rosters the players
+---who asked are members of, then the others'; each chain in replay order.
+---@param guild Prorata.Guild
+---@param askers table<string, true>? by player GUID
+---@return string[]
+function Sync.SendOrder(guild, askers)
+    local order, first, rest = ns.Ledger.Order(guild), {}, {}
+    local mine = {}
+    for guid in pairs(askers or {}) do
+        for id in pairs(guild.rosters) do
+            if ns.Rosters.IsMember(guild, id, guid) then mine[id] = true end
+        end
+    end
+    for _, id in ipairs(order) do
+        local scope = ns.Ledger.Scope(guild.entries[id])
+        if scope == ns.Ledger.GUILD or mine[scope] then first[#first + 1] = id else rest[#rest + 1] = id end
+    end
+    for _, id in ipairs(rest) do first[#first + 1] = id end
+    return first
+end
+
 ---What a player whose heads and filter are given lacks of the guild's entries, in replay order: every entry the filter
 ---surely lacks, but their heads. Not their heads' ancestors: an entry received live may have come without its parents.
 ---The few entries the filter wrongly holds come back as missing parents, asked for by ID.
