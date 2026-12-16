@@ -4,9 +4,13 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-16
+
 A clean start before the guild uses Prorata for real. Everyone in the guild who uses Prorata must update: this version doesn't talk with older ones. At the first login with it, your Prorata data is cleared once: the rosters, the history, the GP formula and item prices, the permissions and the keys registered all go. Your account's key stays: it is registered and endorsed again by itself.
 
 An officer then brings the rosters back with *Import* (a standings export made before updating), or creates them, and sets the GP formula, the item prices and the permissions again.
+
+Please report what goes wrong, with what you did and what you saw.
 
 ### Added
 
@@ -186,7 +190,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.2.0...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.3.0...HEAD
+[0.3.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.3.0
 [0.2.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.2.0
 [0.1.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0
 [0.1.0-beta.4]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0-beta.4
