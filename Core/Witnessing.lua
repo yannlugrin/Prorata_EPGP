@@ -249,11 +249,17 @@ function Witnessing.OnAsk(guid, senderKey, guildKey, claim)
     -- Another character of this account shares its key: its signature wouldn't count.
     if guildKey ~= ns.Current.GuildKey() or guildKey == "none" or not public or guid == me or senderKey == public
         or type(claim) ~= "table" or type(claim.session) ~= "string" or type(claim.roster) ~= "string"
-        or type(claim.time) ~= "number" or not isGuidOrNil(claim.leader) or not isGuidOrNil(claim.looter) then
+        or type(claim.time) ~= "number" or not isGuidOrNil(claim.leader) or not isGuidOrNil(claim.looter)
+        or not isGuidOrNil(claim.sandbox) then
         return
     end
     ---@cast guildKey string
-    local guild = ns.Current.Guild()
+    local guild = ns.Current.RealGuild()
+    -- A sandbox's claim is checked against that sandbox, held and going on, whatever this player plays.
+    if claim.sandbox then
+        if not ns.Sandbox.Find(guild, claim.sandbox, ns.Current.Now()) then return end
+        guild = ns.Sandbox.View(guild, claim.sandbox)
+    end
     -- Without its key registered, this character's signature wouldn't count.
     if not ns.Registry.Record(guild, me, public) then return end
     if math.abs(claim.time - ns.Current.Now()) > MAX_SKEW or not holds(guild, guid, claim) then return end
@@ -264,7 +270,7 @@ function Witnessing.OnAsk(guid, senderKey, guildKey, claim)
     if not asker then return end
     local name = asker.name
     claim = { session = claim.session, roster = claim.roster, change = claim.change, leader = claim.leader,
-        looter = claim.looter, time = claim.time }
+        looter = claim.looter, time = claim.time, sandbox = claim.sandbox }
     local id = table.concat({ guid, claim.session, claim.change, claim.time }, " ")
     local done = given[id]
     if done == true then return end

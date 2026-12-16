@@ -443,3 +443,15 @@ Alone, the group is the player; in a group, try it with a friend too.
 - `/prorata roster archive Main raid`: hidden from `/prorata roster` (a line counts the archived ones), shown by `/prorata roster all`; archiving it again brings it back.
 - `/prorata roster delete Main raid` on an active roster: refused, asking to archive it first. Archived: it says what goes, and `/prorata roster delete Main raid confirm` deletes it; the chosen roster is cleared when it was this one, and the name can be used again.
 - `/reload`: everything is still there: the rosters with their names, settings, members and ruleset, the archived and deleted ones as they were, the rulesets with their formula and item prices, the permissions. They are rebuilt from the ledger at each load.
+
+## Sandbox
+
+What you do in a sandbox never reaches the real data, so these steps are safe on the live guild: the sandbox goes away by itself 3 days after its last entry. Two accounts, both in the guild.
+
+- As an officer (*Manage the rosters*): the minimap button's right-click menu has *Sandbox*, then *Start a sandbox*. The chat says "[Sandbox] Sandbox started: …"; the main window shows "Sandbox: what you do here is for testing…" at the top.
+- In the sandbox: give a player 100 EP (*Correction*). The Standings tab shows it. *Sandbox*, *Back to the real data*: the player's EP is back to what it was, History has no line for it; the top line is gone.
+- On the second account: *Sandbox* shows "Join: <officer>'s sandbox, last entry …". Join it: the 100 EP shows there too, synced.
+- In the sandbox, archive then delete a roster: it's gone in the sandbox only; back to the real data, it's there, untouched.
+- `/prorata sandbox` lists the sandboxes going on and says which one you play.
+- *Sandbox*, *End this sandbox*, *Yes*: "Sandbox ended: its entries go away for everyone."; the second account, in it, gets "The sandbox is over: you see the real data again." and its *Sandbox* menu no longer lists it.
+- In a raid with a real session open, being in sandbox mode: within a few seconds, "Sandbox mode is off: you are in a raid." in chat.

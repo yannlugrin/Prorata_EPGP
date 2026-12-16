@@ -18,6 +18,7 @@ ns.Store = Store
 ---@field format integer? the data format, Store.DATA_VERSION; the guilds' data of another one is reset, with the
 ---keys seen, which named its entries
 ---@field version integer? the data format of the development builds, before `format`: dropped
+---@field sandboxModes table<string, string>? by guild key: the sandbox this account plays (Sandbox)
 
 ---One guild's data. The ledger is what its members share; the rosters, rulesets, permissions and sessions are made
 ---from it, and rebuilt from it at every load (State): they are never changed otherwise.
@@ -36,6 +37,10 @@ ns.Store = Store
 ---changed from Permissions.DEFAULT_RANK; made from the ledger
 ---@field checked table<string, true>? by entry ID: the entries whose signature checked (Ledger.Confirm), and this account's
 ---own once signed
+---@field sandboxEntries table<string, Prorata.Entry>? by entry ID: the sandboxes' entries, kept apart from the ledger
+---(Sandbox)
+---@field sandbox string? a sandbox's view (Sandbox.View): the sandbox's ID; not saved
+---@field real Prorata.Guild? a sandbox's view: the real guild; not saved
 ---@field rejected table<string, Prorata.Removed|true>? by entry ID: entries removed for a bad signature, refused from then
 ---on (Ledger.Reject): their author, time, kind and roster; true from earlier builds
 ---@field keys table<string, table<string, Prorata.KeyRecord>> by character GUID, then public key: the keys registered by
@@ -113,6 +118,7 @@ Store.DATA_VERSION = 1
 ---@param guild Prorata.Guild
 ---@return string?
 function Store.KeyOf(guild)
+    guild = guild.real or guild
     for key, data in pairs(ns.data and ns.data.guilds or {}) do
         if data == guild then return key end
     end
@@ -140,5 +146,8 @@ function Store.Init()
         ns.data.version = nil
         ns.data.format = Store.DATA_VERSION
     end
-    for _, guild in pairs(ns.data.guilds) do ns.State.Rebuild(guild) end
+    for _, guild in pairs(ns.data.guilds) do
+        ns.Sandbox.Prune(guild, GetServerTime())
+        ns.State.Rebuild(guild)
+    end
 end

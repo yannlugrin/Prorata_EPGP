@@ -33,6 +33,8 @@ Sessions.WITNESSES = 2
 ---@field leader string? GUID: the leader, a start's and a lead change's (its author)
 ---@field looter string? GUID: the master looter, a start's (none outside master loot) and a looter change's (its author)
 ---@field time number when it was written: the entry's time
+---@field sandbox string? a sandbox's session: the sandbox's ID, signed too, so that a witness's signature can't count
+---for the real data
 
 ---A witness's signature on a claim.
 ---@class Prorata.SessionWitness
@@ -54,6 +56,7 @@ Sessions.WITNESSES = 2
 ---@field start string its start entry's ID: undoing it undoes the whole session (Ledger.RevertedSet)
 ---@field standbyEP number? the EP a standby player gets; none in a session started before standby existed
 ---@field standbyConfirm boolean a standby player gets it once they confirm they are there
+---@field sandbox string? a sandbox's session (Sandbox): its sandbox's ID
 
 ---A player's part in a session, from their entry and its amends.
 ---@class Prorata.SessionPlayer
@@ -114,22 +117,25 @@ function Sessions.Claim(entry)
     if entry.kind ~= "session" or type(entry.session) ~= "string" then return nil end
     if change == "start" then
         return { session = entry.session, roster = entry.roster, change = change, leader = entry.author,
-            looter = entry.looter, time = entry.time }
+            looter = entry.looter, time = entry.time, sandbox = entry.sandbox }
     elseif change == "lead" then
-        return { session = entry.session, roster = entry.roster, change = change, leader = entry.author, time = entry.time }
+        return { session = entry.session, roster = entry.roster, change = change, leader = entry.author, time = entry.time,
+            sandbox = entry.sandbox }
     elseif change == "looter" then
-        return { session = entry.session, roster = entry.roster, change = change, looter = entry.author, time = entry.time }
+        return { session = entry.session, roster = entry.roster, change = change, looter = entry.author, time = entry.time,
+            sandbox = entry.sandbox }
     end
 end
 
----The bytes a witness signs: the guild, the claim, and the witness.
+---The bytes a witness signs: the guild, the claim (its sandbox's ID with it, for a sandbox's), and the witness.
 ---@param guildKey string
 ---@param claim Prorata.SessionClaim
 ---@param by string the witness's GUID
 ---@return string
 function Sessions.Bytes(guildKey, claim, by)
     return ns.Canonical.Encode(Sessions.DOMAIN, { guild = guildKey, session = claim.session, roster = claim.roster,
-        change = claim.change, leader = claim.leader, looter = claim.looter, time = claim.time, by = by })
+        change = claim.change, leader = claim.leader, looter = claim.looter, time = claim.time, sandbox = claim.sandbox,
+        by = by })
 end
 
 ---Witnesses a claim with the account's key: about 120 ms in game, spread over frames inside a coroutine.
@@ -236,6 +242,7 @@ function Sessions.Apply(guild, entryId, entry)
             onceADay = entry.onceADay == true, sessionEP = entry.sessionEP, startBonusEP = entry.startBonusEP,
             start = entryId, standbyEP = isAmount(entry.standbyEP) and entry.standbyEP or nil,
             standbyConfirm = entry.standbyConfirm == true,
+            sandbox = type(entry.sandbox) == "string" and entry.sandbox or nil,
         }
         return
     end

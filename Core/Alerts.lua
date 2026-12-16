@@ -33,7 +33,7 @@ end
 function Alerts.Check()
     local guildKey, public = ns.Current.GuildKey(), ns.Keys.Public()
     if guildKey == "none" or not public or not ns.Live.Greeted() or ns.Live.Syncing() then return end
-    local guild, me, now = ns.Current.Guild(), ns.Current.Player(), GetTime()
+    local guild, me, now = ns.Current.RealGuild(), ns.Current.Player(), GetTime()
 
     local conflicts = ns.Registry.Conflicts(guild)
     for author in pairs(conflictSince) do

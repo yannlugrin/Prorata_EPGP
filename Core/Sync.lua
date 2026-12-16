@@ -33,12 +33,14 @@ local function positions(id, size, hashes)
     return list
 end
 
----A Bloom filter of the IDs of the guild's entries, and of those it rejected (Ledger.Reject): neither is to send.
+---A Bloom filter of the IDs of the guild's entries, its sandboxes' (Sandbox), and those it rejected (Ledger.Reject):
+---none is to send.
 ---@param guild Prorata.Guild
 ---@return Prorata.BloomFilter
 function Sync.Filter(guild)
-    local rejected, count = guild.rejected or {}, 0
+    local rejected, sandboxed, count = guild.rejected or {}, guild.sandboxEntries or {}, 0
     for _ in pairs(guild.entries) do count = count + 1 end
+    for _ in pairs(sandboxed) do count = count + 1 end
     for _ in pairs(rejected) do count = count + 1 end
     local size = math.max(MIN_BYTES, math.ceil(count * BITS_PER_ENTRY / 8))
     local bytes = {}
@@ -50,6 +52,7 @@ function Sync.Filter(guild)
         end
     end
     for id in pairs(guild.entries) do add(id) end
+    for id in pairs(sandboxed) do add(id) end
     -- The rejected ones too: not to send again.
     for id in pairs(rejected) do add(id) end
     return { bytes = bytes, hashes = HASHES }
@@ -89,7 +92,7 @@ function Sync.Unpack(text, hashes)
 end
 
 ---The guild's entries in the order sync sends them: the guild's chain first, then the chains of the rosters the players
----who asked are members of, then the others'; each chain in replay order.
+---who asked are members of, then the others'; each chain in replay order; the sandboxes' entries last (Sandbox).
 ---@param guild Prorata.Guild
 ---@param askers table<string, true>? by player GUID
 ---@return string[]
@@ -106,6 +109,7 @@ function Sync.SendOrder(guild, askers)
         if scope == ns.Ledger.GUILD or mine[scope] then first[#first + 1] = id else rest[#rest + 1] = id end
     end
     for _, id in ipairs(rest) do first[#first + 1] = id end
+    for _, id in ipairs(ns.Sandbox.Order(guild)) do first[#first + 1] = id end
     return first
 end
 
@@ -119,7 +123,7 @@ end
 function Sync.Lacks(guild, heads, filter)
     local theirs, list = {}, {}
     for _, id in ipairs(heads) do theirs[id] = true end
-    for _, id in ipairs(ns.Ledger.Order(guild)) do
+    for _, id in ipairs(Sync.SendOrder(guild)) do
         if not theirs[id] and not Sync.MayHold(filter, id) then list[#list + 1] = id end
     end
     return list

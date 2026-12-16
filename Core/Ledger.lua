@@ -17,7 +17,7 @@ local _, ns = ...
 local Ledger = {}
 ns.Ledger = Ledger
 
----@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"
+---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"|"sandbox"
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"|"standby"|"unstandby"
@@ -69,8 +69,15 @@ ns.Ledger = Ledger
 ---@field guild string? a key entry: the guild's key, "club:<ID>", which its endorsements sign
 ---@field rank integer? a key entry: its author's guild rank index when writing it
 ---@field endorsements Prorata.Endorsement[]? a key entry: other players' endorsements of its key (Registry)
+---@field sandbox string? a sandbox entry: its sandbox's ID; kept apart from the ledger (Sandbox)
 ---@field unique string? what it gives once per player: "starting", "session:<session>", "bonus:<session>" (earlier
 ---test builds), "drop:<drop>". Another entry with the same key counts only for the players it hasn't counted for yet.
+
+---The server time, for a sandbox's lifetime; time() outside the game.
+---@return number
+local function clock()
+    return ns.Current and ns.Current.Now and ns.Current.Now() or time()
+end
 
 ---@param value any
 ---@return boolean
@@ -268,11 +275,13 @@ function Ledger.Prune(guild)
     for id, entry in pairs(guild.entries) do
         if deleted[Ledger.Scope(entry)] then
             guild.entries[id] = nil
-            if guild.checked then guild.checked[id] = nil end
+            -- A view's checks are the real guild's: kept.
+            if guild.checked and not guild.sandbox then guild.checked[id] = nil end
             removed = true
         end
     end
-    for id, record in pairs(guild.rejected or {}) do
+    -- A view's rejected entries are the real guild's: kept.
+    for id, record in pairs(not guild.sandbox and guild.rejected or {}) do
         if type(record) == "table" and deleted[record.roster] then guild.rejected[id] = nil end
     end
     if removed then Ledger.Forget(guild) end
@@ -282,6 +291,8 @@ end
 ---@param guild Prorata.Guild
 function Ledger.Forget(guild)
     orders[guild] = nil
+    -- The real data changed: the sandboxes' views are made again.
+    if not guild.sandbox and ns.Sandbox then ns.Sandbox.Changed(guild) end
 end
 
 ---Writes an entry: its parents are its chain's heads, its ID the hash of its content. It descends from every entry of
@@ -295,6 +306,8 @@ end
 local function add(guild, entry, now, author)
     local scope = Ledger.Scope(entry)
     local parents = Ledger.Heads(guild, scope)
+    -- In a sandbox's view: a sandbox entry, after the real entries and the sandbox's of its chain.
+    if guild.sandbox then entry.sandbox = guild.sandbox end
     entry.time = now
     entry.author = author
     if parents[1] then entry.parents = parents end
@@ -302,6 +315,18 @@ local function add(guild, entry, now, author)
     local id = ns.Canonical.Id(entry)
     -- The same content with the same parents is the same entry: already written.
     if guild.entries[id] then return id end
+    if guild.sandbox then
+        local real = guild.real
+        if not ns.Sandbox.Insert(real, id, entry, now, guild) then return id end
+        -- The view takes it at once (a start or an end isn't replayed).
+        if entry.kind ~= "sandbox" then
+            guild.entries[id] = entry
+            Ledger.Forget(guild)
+            ns.State.Added(guild, id, entry, scope ~= Ledger.GUILD)
+        end
+        if ns.Signing then ns.Signing.Add(real, id, entry) end
+        return id
+    end
     guild.entries[id] = entry
     -- The order is made again when next needed: the entry goes at the end of its chain, not of the whole.
     Ledger.Forget(guild)
@@ -337,6 +362,8 @@ end
 ---@return boolean new false when it was held already, rejected (Ledger.Reject), or of a deleted roster
 function Ledger.Insert(guild, id, entry)
     if guild.entries[id] or (guild.rejected and guild.rejected[id]) then return false end
+    -- A sandbox's: kept apart, never in the ledger.
+    if entry.sandbox ~= nil then return ns.Sandbox.Insert(guild, id, entry, clock()) end
     local scope = Ledger.Scope(entry)
     if guild.deletedRosters and guild.deletedRosters[scope] then return false end
     if not unsettled[guild] and scope ~= Ledger.GUILD then
@@ -424,13 +451,14 @@ function Ledger.MarkChecked(guild, id)
     guild.checked[id] = true
 end
 
----Whether the entry is held and signed, its signature not checked yet: what Ledger.Confirm checks.
+---Whether the entry is held and signed, its signature not checked yet: what Ledger.Confirm checks. A sandbox's entry
+---isn't checked: nothing real depends on it.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@return boolean
 function Ledger.ToCheck(guild, id)
     local entry = guild.entries[id]
-    return entry ~= nil and Ledger.Shareable(entry) and not (guild.checked and guild.checked[id])
+    return entry ~= nil and entry.sandbox == nil and Ledger.Shareable(entry) and not (guild.checked and guild.checked[id])
 end
 
 ---Whether an entry's signature checks with its key, and, for a key entry, the endorsements it carries (Registry); for a
@@ -468,16 +496,20 @@ end
 ---@return string[]
 function Ledger.Missing(guild)
     local entries, rejected, missing, list = guild.entries, guild.rejected or {}, {}, {}
-    for _, entry in pairs(entries) do
-        if type(entry.parents) == "table" then
-            for _, parent in ipairs(entry.parents) do
-                if type(parent) == "string" and not entries[parent] and not rejected[parent] and not missing[parent] then
-                    missing[parent] = true
-                    list[#list + 1] = parent
-                end
+    local sandboxed = guild.sandboxEntries or {}
+    local function check(entry)
+        if type(entry.parents) ~= "table" then return end
+        for _, parent in ipairs(entry.parents) do
+            if type(parent) == "string" and not entries[parent] and not sandboxed[parent] and not rejected[parent]
+                and not missing[parent] then
+                missing[parent] = true
+                list[#list + 1] = parent
             end
         end
     end
+    for _, entry in pairs(entries) do check(entry) end
+    -- A sandbox entry's parents: real ones, and its sandbox's.
+    for _, entry in pairs(sandboxed) do check(entry) end
     table.sort(list)
     return list
 end

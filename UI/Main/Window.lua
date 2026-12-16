@@ -87,13 +87,30 @@ local function place(panel)
     panel:SetPoint("BOTTOMRIGHT")
 end
 
----Shows a line under the title bar, above every tab, with the game's alert icon; nil removes it.
----@param text string?
-function Main.SetNotice(text)
+-- What the notice says: something to do (Main.SetNotice) first, else that a sandbox is played.
+---@type string?
+local noticeText
+
+---Shows the notice line, or hides it.
+local function showNotice()
+    local text = noticeText
+    if not text and ns.data and ns.Sandbox.Mode() then
+        text = ns.L["Sandbox: what you do here is for testing, and goes away 3 days after its last entry."]
+    end
     notice:SetText(text and ("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16:16|t " .. text) or "")
+    if notice:IsShown() == (text ~= nil) then return end
     notice:SetShown(text ~= nil)
     for _, entry in ipairs(tabs) do place(entry.panel) end
 end
+
+---Shows a line under the title bar, above every tab, with the game's alert icon; nil removes it.
+---@param text string?
+function Main.SetNotice(text)
+    noticeText = text
+    showNotice()
+end
+
+ns.OnChange(showNotice)
 
 ---Shows the panel of a tab and hides the others.
 ---@param panel Frame

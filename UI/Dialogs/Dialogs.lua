@@ -452,11 +452,12 @@ function Dialogs.ShowLastAward(last, guild, roster)
         entry ~= nil and ns.Current.CanUndo(guild, entry)))
 end
 
----Says it in raid or party chat, after "Prorata: "; nothing alone.
+---Says it in raid or party chat, after "Prorata: ", and "[Sandbox]" in sandbox mode; nothing alone.
 ---@param text string
 function Dialogs.Announce(text)
     if not IsInGroup() then return end
-    C_ChatInfo.SendChatMessage("Prorata: " .. text, IsInRaid() and "RAID" or "PARTY")
+    local prefix = ns.Sandbox.Mode() and "Prorata: " .. ns.L["[Sandbox]"] .. " " or "Prorata: "
+    C_ChatInfo.SendChatMessage(prefix .. text, IsInRaid() and "RAID" or "PARTY")
 end
 
 -- Players ----------------------------------------------------------------------------------------

@@ -141,7 +141,7 @@ end
 function Endorsing.Check()
     local guildKey, public = ns.Current.GuildKey(), ns.Keys.Public()
     if guildKey == "none" or not public or InCombatLockdown() or not ns.Live.Greeted() or ns.Live.Syncing() then return end
-    local guild, me = ns.Current.Guild(), ns.Current.Player()
+    local guild, me = ns.Current.RealGuild(), ns.Current.Player()
     local held = heldFor(guild, me, public)
     local rank = ns.Current.RankIndex()
     local plan = ns.Registry.Plan(guild, me, public, held, rank)
@@ -159,7 +159,7 @@ end
 ---@return Prorata.Endorsement[]
 function Endorsing.Held()
     local public = ns.Keys.Public()
-    local mine = public and ns.Current.GuildKey() ~= "none" and ns.Current.Guild().endorsing
+    local mine = public and ns.Current.GuildKey() ~= "none" and ns.Current.RealGuild().endorsing
     mine = mine and mine[ns.Current.Player()]
     return mine and mine.key == public and mine.held or {}
 end
@@ -182,7 +182,7 @@ function Endorsing.OnAsk(guid, _, key, guildKey, officer)
     local asker = guildMember(guid)
     if rank == nil or not asker then return end
     local name = asker.name
-    local guild = ns.Current.Guild()
+    local guild = ns.Current.RealGuild()
     if officer ~= nil then
         -- A witness, an officer or not, checks the officer's rank in its own guild list.
         if not ns.Registry.Valid(officer, true) or officer.by == guid
@@ -239,7 +239,7 @@ function Endorsing.OnEndorsement(guid, guildKey, character, key, e)
         good = ns.Registry.Checks(guildKey, me, public, e)
     end, function()
         if not good or ns.Current.GuildKey() ~= guildKey then return end
-        ns.Registry.Hold(heldFor(ns.Current.Guild(), me, public), e)
+        ns.Registry.Hold(heldFor(ns.Current.RealGuild(), me, public), e)
         -- The next player can be asked at once.
         waitingUntil = 0
         Endorsing.Check()

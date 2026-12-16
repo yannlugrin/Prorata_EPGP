@@ -943,6 +943,7 @@ local function help()
         "/prorata import — " .. L["paste a standings export: its rosters, members, EP and GP"],
         "/prorata sync — " .. L["what sync knows: the guild, the heads sent, the messages received"],
         "/prorata keys — " .. L["the keys registered in the guild, and who endorsed them"],
+        "/prorata sandbox [start | join [n] | leave | end confirm] — " .. L["test without touching the real data"],
     }) do
         -- The chat reads "|" as the start of an escape sequence ("|r" ends a colour): "||" shows one.
         ns.Print((line:gsub("|", "||")))
@@ -1011,6 +1012,50 @@ local function standby(rest)
     end
 end
 
+---/prorata sandbox: the sandboxes going on and the one played; start, join (the newest, or by its number), leave, end.
+---@param rest string
+local function sandbox(rest)
+    local Sandbox = ns.Sandbox
+    if Current.GuildKey() == "none" then
+        ns.Print(L["Sandboxes are for a guild."])
+        return
+    end
+    local word, arg = rest:match("^(%S*)%s*(.-)$")
+    word = word:lower()
+    local list, played = Sandbox.List(Current.RealGuild(), Current.Now()), Sandbox.Played()
+    if word == "start" then
+        if played then
+            ns.Print(L["You play a sandbox already: /prorata sandbox leave first."])
+        elseif permitted("rosters") then
+            Sandbox.Begin()
+        end
+    elseif word == "join" then
+        local info = list[tonumber(arg) or 1]
+        if not info then
+            ns.Print(L["No sandbox going on."])
+            return
+        end
+        Sandbox.Join(info.id)
+        ns.Print(L["You play %s."]:format(Sandbox.Label(info)))
+    elseif word == "leave" then
+        if played then Sandbox.Leave(L["You see the real data again."]) end
+    elseif word == "end" then
+        if not played then
+            ns.Print(L["You play no sandbox."])
+        elseif not Sandbox.CanEnd(played) then
+            ns.Print(L["Only who started it, or a rank that manages the rosters, ends a sandbox."])
+        elseif arg:lower() ~= "confirm" then
+            ns.Print(L["Type /prorata sandbox end confirm to end it: its entries go away for everyone."])
+        else
+            Sandbox.Close()
+        end
+    else
+        ns.Print(played and L["You play %s."]:format(Sandbox.Label(played)) or L["You see the real data."])
+        for i, info in ipairs(list) do ns.Print(("%d. %s"):format(i, Sandbox.Label(info))) end
+        if not list[1] then ns.Print(L["No sandbox going on."]) end
+    end
+end
+
 ---@type table<string, fun(rest: string)>
 local commands = {
     roster = function(rest)
@@ -1046,6 +1091,7 @@ local commands = {
     import = function() ns.ImportDialog.Open() end,
     sync = function() ns.Live.Report() end,
     keys = keys,
+    sandbox = sandbox,
 }
 
 ---Runs a /prorata command line.

@@ -38,6 +38,7 @@ local dataObject = LibStub("LibDataBroker-1.1"):NewDataObject(addonName, {
                 root:CreateButton(L["Award"], function() ns.AwardDialog.Open() end)
             end
             root:CreateButton(L["Settings"], function() ns.SettingsPanel.Open() end)
+            if ns.data and ns.Current.GuildKey() ~= "none" then Launcher.SandboxMenu(root) end
         end)
     end,
     OnTooltipShow = function(tooltip)
@@ -48,6 +49,38 @@ local dataObject = LibStub("LibDataBroker-1.1"):NewDataObject(addonName, {
         end
     end,
 })
+
+---The Sandbox submenu: back to the real data, or end the sandbox played; join one going on; start one.
+---@param root table a menu description
+function Launcher.SandboxMenu(root)
+    local Sandbox = ns.Sandbox
+    local played = Sandbox.Played()
+    local list = Sandbox.List(ns.Current.RealGuild(), ns.Current.Now())
+    if not played and not list[1] and not Sandbox.CanStart() then return end
+    local menu = root:CreateButton(played and L["Sandbox (playing)"] or L["Sandbox"])
+    if played then
+        menu:CreateButton(L["Back to the real data"], function()
+            Sandbox.Leave(L["You see the real data again."])
+        end)
+        if Sandbox.CanEnd(played) then
+            menu:CreateButton(L["End this sandbox"], function()
+                StaticPopup_ShowGenericConfirmation(L["End this sandbox? Its entries go away for everyone."],
+                    function() Sandbox.Close() end)
+            end)
+        end
+    end
+    for _, info in ipairs(list) do
+        if not played or info.id ~= played.id then
+            menu:CreateButton(L["Join: %s"]:format(Sandbox.Label(info)), function()
+                Sandbox.Join(info.id)
+                ns.Print(L["You play %s."]:format(Sandbox.Label(info)))
+            end)
+        end
+    end
+    if not played and Sandbox.CanStart() then
+        menu:CreateButton(L["Start a sandbox"], function() Sandbox.Begin() end)
+    end
+end
 
 ---Shows the minimap button and the add-on compartment entry as the settings say. Call once the settings are loaded.
 function Launcher.Register()

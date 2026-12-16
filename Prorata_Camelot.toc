@@ -33,6 +33,7 @@ Core\Sync.lua
 Core\Characters.lua
 Core\Ledger.lua
 Core\State.lua
+Core\Sandbox.lua
 Core\Rosters.lua
 Core\Sessions.lua
 Core\Standings.lua

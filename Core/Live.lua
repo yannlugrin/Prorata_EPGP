@@ -335,7 +335,7 @@ local function enqueue(key, ids, entries, chars)
     local guild = ns.data.guilds[key]
     for i, id in ipairs(ids) do
         local entry = entries[i]
-        local held = guild and (guild.entries[id] or (guild.rejected and guild.rejected[id]))
+        local held = guild and (ns.Sandbox.Held(guild, id) or (guild.rejected and guild.rejected[id]))
         if type(id) == "string" and type(entry) == "table" and not held then
             inbox[#inbox + 1] = { key = key, id = id, entry = entry, chars = chars }
         end
@@ -441,7 +441,7 @@ local function flush(channel)
         changedSoon()
     end
     for _, id in ipairs(ns.Sync.SendOrder(guild, wanted.askers)) do
-        local entry = guild.entries[id]
+        local entry = ns.Sandbox.Held(guild, id)
         if wanted.ids[id] and ns.Ledger.Shareable(entry) and not (seenAt[id] and now - seenAt[id] < SEEN_FOR) then
             seenAt[id] = now
             ids[#ids + 1] = id
@@ -482,10 +482,12 @@ local function sendHeads()
         C_Timer.After(PAUSE_RETRY, sendHeads)
         return
     end
-    local guild = ns.Current.Guild()
+    local guild = ns.Current.RealGuild()
     local filter = ns.Sync.Filter(guild)
     headsAt = GetTime()
-    local payload = packPayload(ns.Current.GuildKey(), ns.Ledger.Heads(guild), ns.Sync.Pack(filter), filter.hashes)
+    local heads = ns.Ledger.Heads(guild)
+    for _, id in ipairs(ns.Sandbox.Heads(guild)) do heads[#heads + 1] = id end
+    local payload = packPayload(ns.Current.GuildKey(), heads, ns.Sync.Pack(filter), filter.hashes)
     send("S", payload, channel, "BULK")
     if channel ~= "GUILD" then groupHeadsSent = true end
     waitForAnswers(HEADS_WAIT)
@@ -619,12 +621,12 @@ function Live:OnCommReceived(prefix, text, channel, sender)
         local guildKey, heads, filterText, hashes = unpackPayload(fields)
         local filter = ns.Sync.Unpack(filterText, hashes)
         if not forMyGuild(channel, guildKey) or type(heads) ~= "table" or not filter then return end
-        local guild = ns.Current.Guild()
+        local guild = ns.Current.RealGuild()
         local list, behind = {}, false
         for _, id in ipairs(heads) do
             if type(id) == "string" then
                 list[#list + 1] = id
-                if not guild.entries[id] and not (guild.rejected and guild.rejected[id]) then behind = true end
+                if not ns.Sandbox.Held(guild, id) and not (guild.rejected and guild.rejected[id]) then behind = true end
             end
         end
         answer(guildKey, ns.Sync.Lacks(guild, list, filter), channel, guid)
@@ -647,9 +649,10 @@ function Live:OnCommReceived(prefix, text, channel, sender)
     elseif kind == "G" then
         local guildKey, ids = unpackPayload(fields)
         if not forMyGuild(channel, guildKey) or type(ids) ~= "table" then return end
-        local guild, held = ns.Current.Guild(), {}
+        local guild, held = ns.Current.RealGuild(), {}
         for _, id in ipairs(ids) do
-            if type(id) == "string" and guild.entries[id] and ns.Ledger.Shareable(guild.entries[id]) then
+            local entry = type(id) == "string" and ns.Sandbox.Held(guild, id)
+            if entry and ns.Ledger.Shareable(entry) then
                 held[#held + 1] = id
             end
         end

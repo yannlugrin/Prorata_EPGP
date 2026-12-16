@@ -109,10 +109,12 @@ function Signing.Run(task, done)
     frame:Show()
 end
 
----Queues what this account wrote and didn't sign, in every guild, in replay order. Call once the key is made.
+---Queues what this account wrote and didn't sign, in every guild, in replay order, its sandboxes' entries after.
+---Call once the key is made.
 function Signing.Start()
     for _, guild in pairs(ns.data.guilds) do
         for _, id in ipairs(ns.Ledger.Order(guild)) do Signing.Add(guild, id, guild.entries[id]) end
+        for _, id in ipairs(ns.Sandbox.Order(guild)) do Signing.Add(guild, id, guild.sandboxEntries[id]) end
     end
 end
 

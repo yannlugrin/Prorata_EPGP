@@ -8,7 +8,7 @@ dofile(root .. "/Tests/Support/Bit.lua")
 
 local ns = {}
 for _, file in ipairs({
-    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Sync.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Rosters.lua",
+    "Crypto/Slicing.lua", "Crypto/SHA512.lua", "Crypto/Ed25519.lua", "Core/Canonical.lua", "Core/Keys.lua", "Core/Store.lua", "Core/Ids.lua", "Core/Versions.lua", "Core/Sync.lua", "Core/Characters.lua", "Core/Ledger.lua", "Core/State.lua", "Core/Sandbox.lua", "Core/Rosters.lua",
     "Core/Sessions.lua", "Core/Standings.lua", "Core/Prices.lua", "Core/Rulesets.lua", "Core/Loot.lua",
     "Core/Permissions.lua", "Core/Registry.lua", "Core/Export.lua", "Core/Import.lua",
 }) do
@@ -278,6 +278,87 @@ do
     check(inTurn({ [P1] = true }, { ns.Ledger.GUILD, main, other }) and inTurn({ [P2] = true }, { ns.Ledger.GUILD, other, main }),
         "sync sends the guild's chain first, then the asker's rosters, then the others")
     check(#ns.Sync.SendOrder(guild) == #ns.Ledger.Order(guild), "and every entry, asked by anyone")
+end
+
+-- Sandboxes --------------------------------------------------------------------------------------
+
+do
+    local Sandbox, Ledger = ns.Sandbox, ns.Ledger
+    local savedCurrent, clock = ns.Current, T0 + 100
+    ns.Current = { Now = function() return clock end }
+    local guild, main = fresh()
+    ns.Rosters.AddMember(guild, main, P1, T0 + 1, OFFICER)
+    ns.Ledger.AwardEP(guild, main, { P1 }, 10, "correction", T0 + 2, OFFICER)
+    local real = count(guild.entries)
+    local id, view = Sandbox.Start(guild, T0 + 3, OFFICER)
+    local ep = Ledger.AwardEP(view, main, { P1 }, 100, "correction", T0 + 4, OFFICER)
+    ns.Rosters.AddMember(view, main, P2, T0 + 4, OFFICER)
+    check(count(guild.entries) == real and count(guild.sandboxEntries) == 3 and guild.sandboxEntries[ep].sandbox == id,
+        "a sandbox's entries stay out of the ledger, marked with their sandbox")
+    check(near(ns.Standings.Balances(guild, main)[P1].ep, 10) and near(ns.Standings.Balances(view, main)[P1].ep, 110),
+        "the real standings don't move; the sandbox shows the real data and its own")
+    check(not ns.Rosters.IsMember(guild, main, P2) and ns.Rosters.IsMember(view, main, P2),
+        "a member added in the sandbox is there only")
+    local realEP = Ledger.AwardEP(guild, main, { P1 }, 5, "correction", T0 + 5, OFFICER)
+    local namesSandbox = false
+    for _, parent in ipairs(guild.entries[realEP].parents or {}) do
+        if guild.sandboxEntries[parent] then namesSandbox = true end
+    end
+    local namesReal = false
+    for _, parent in ipairs(guild.sandboxEntries[ep].parents or {}) do
+        if guild.entries[parent] then namesReal = true end
+    end
+    check(not namesSandbox and namesReal, "a real entry names no sandbox entry; a sandbox entry names the real ones")
+    check(near(ns.Standings.Balances(Sandbox.View(guild, id), main)[P1].ep, 115),
+        "the sandbox follows the real data written after it started")
+
+    -- Another client: the sandbox syncs, nothing missing.
+    local other = ns.Store.NewGuild()
+    for _, entry in pairs(guild.entries) do receive(other, entry) end
+    for _, entry in pairs(guild.sandboxEntries) do receive(other, entry) end
+    check(count(other.sandboxEntries) == 3 and #Ledger.Missing(other) == 0
+        and near(ns.Standings.Balances(Sandbox.View(other, id), main)[P1].ep, 115)
+        and near(ns.Standings.Balances(other, main)[P1].ep, 15),
+        "a sandbox syncs, and shows the same on the other client; its real data stays real")
+    check(Sandbox.Heads(guild)[1] ~= nil and #Sandbox.Order(guild) == 3, "sync knows the sandbox's heads and entries")
+
+    -- Deleting a roster in the sandbox: the real one stays.
+    local sandboxView = Sandbox.View(guild, id)
+    ns.Rosters.SetArchived(sandboxView, main, true, T0 + 6, OFFICER)
+    ns.Rosters.Delete(sandboxView, main, T0 + 6, OFFICER)
+    check(guild.rosters[main] ~= nil and count(guild.entries) == real + 1 and Sandbox.View(guild, id).rosters[main] == nil,
+        "a roster deleted in a sandbox is deleted there only")
+
+    -- A witness's signature on a sandbox's claim doesn't count for the real data.
+    local claim = { session = "S", roster = main, change = "start", leader = OFFICER, time = T0 }
+    local bytes = ns.Sessions.Bytes("club:1", claim, P1)
+    claim.sandbox = id
+    check(ns.Sessions.Bytes("club:1", claim, P1) ~= bytes, "a sandbox's claim signs its sandbox too")
+
+    -- Ending it: its entries go, the end stays, an old entry comes back refused.
+    local old = guild.sandboxEntries[ep]
+    Sandbox.End(guild, id, T0 + 7, OFFICER)
+    check(count(guild.sandboxEntries) == 1 and Sandbox.List(guild, clock)[1] == nil,
+        "ending a sandbox drops its entries, but the end")
+    check(receive(other, select(2, next(guild.sandboxEntries))) and count(other.sandboxEntries) == 1,
+        "the end syncs, and drops them on the other client")
+    local stranger = ns.Store.NewGuild()
+    receive(stranger, select(2, next(guild.sandboxEntries)))
+    check(select(2, Ledger.Receive(stranger, old)) == false, "an entry of an ended sandbox is refused")
+
+    -- 3 days after its last entry, a sandbox goes, the end with it; its entries are refused.
+    local id2, view2 = Sandbox.Start(guild, T0 + 10, OFFICER)
+    local late = Ledger.AwardEP(view2, main, { P1 }, 1, "correction", T0 + 20, OFFICER)
+    clock = T0 + 20 + Sandbox.LIFETIME - 1
+    Sandbox.Prune(guild, clock)
+    check(Sandbox.Find(guild, id2, clock) ~= nil and guild.sandboxEntries[late] ~= nil,
+        "a sandbox lasts 3 days after its last entry")
+    clock = T0 + 20 + Sandbox.LIFETIME
+    check(Sandbox.Prune(guild, clock) and next(guild.sandboxEntries) == nil, "then it goes, its end too")
+    local fresh2 = ns.Store.NewGuild()
+    check(select(2, Ledger.Receive(fresh2, old)) == false and next(fresh2.sandboxEntries or {}) == nil,
+        "and its entries are refused")
+    ns.Current = savedCurrent
 end
 
 -- Importing standings ---------------------------------------------------------------------------

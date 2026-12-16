@@ -208,7 +208,7 @@ local playerRecorded = {}
 ---The data of the guild played, created when missing. The player's own name is recorded in it, so that their entries
 ---show it even before they are in a group, a target or a roster.
 ---@return Prorata.Guild
-function Current.Guild()
+function Current.RealGuild()
     local key = Current.GuildKey()
     local guild = ns.data.guilds[key]
     if not guild then
@@ -223,6 +223,16 @@ function Current.Guild()
             playerRecorded[key] = true
         end
     end
+    return guild
+end
+
+---The guild played as this player sees it: in sandbox mode, the sandbox's view (Sandbox.View), real data and sandbox
+---entries together, where what they write goes into the sandbox; else the real one (Current.RealGuild).
+---@return Prorata.Guild
+function Current.Guild()
+    local guild = Current.RealGuild()
+    local id = ns.Sandbox.Mode()
+    if id then return ns.Sandbox.View(guild, id) end
     return guild
 end
 
@@ -557,6 +567,25 @@ local function mayTry(id, change)
     return true
 end
 
+---Whether a session belongs to the data being checked: a sandbox's in its view, a real one in the real data. A view
+---shows the real sessions too, which only the real data's checks write in.
+---@param guild Prorata.Guild
+---@param id string
+---@return boolean
+local function ours(guild, id)
+    return guild.sessions[id].sandbox == guild.sandbox
+end
+
+---The open session of the data checked that the player leads.
+---@param guild Prorata.Guild
+---@param guid string
+---@return string?
+local function openBy(guild, guid)
+    for _, id in ipairs(ns.Sessions.Open(guild)) do
+        if guild.sessions[id].leader == guid and ours(guild, id) then return id end
+    end
+end
+
 ---The open session this group plays and the player doesn't lead: its leader is in the group, or has left it and at
 ---least half of the group, the player and another included, are its players.
 ---@param guild Prorata.Guild
@@ -568,7 +597,7 @@ local function groupSession(guild, members)
     for _, member in ipairs(members) do inGroup[member.guid] = true end
     for _, id in ipairs(ns.Sessions.Open(guild)) do
         local session = guild.sessions[id]
-        if session.leader ~= me then
+        if session.leader ~= me and ours(guild, id) then
             if inGroup[session.leader] then return id, session.leader end
             local players, n = ns.Sessions.Players(guild, id), 0
             for guid in pairs(inGroup) do
@@ -585,14 +614,15 @@ end
 ---@param members Prorata.GroupMember[]
 local function takeOver(guild, members)
     local me = Current.Player()
-    if not IsInGroup() or ns.Sessions.OpenBy(guild, me) or ns.Witnessing.Busy() then return end
+    if not IsInGroup() or openBy(guild, me) or ns.Witnessing.Busy() then return end
     local id, leader = groupSession(guild, members)
     if not id or not mayTry(id, "lead") then return end
     local session = guild.sessions[id]
-    local claim = { session = id, roster = session.roster, change = "lead", leader = me, time = Current.Now() }
+    local claim = { session = id, roster = session.roster, change = "lead", leader = me, time = Current.Now(),
+        sandbox = guild.sandbox }
     ns.Witnessing.Ask(claim, leader, function(witnesses)
         if not witnesses then return end
-        if ns.Sessions.TakeOver(Current.Guild(), id, claim.time, me, witnesses) then
+        if ns.Sessions.TakeOver(guild, id, claim.time, me, witnesses) then
             ns.Print(ns.L["You lead the session on %s now."]:format(guild.rosters[session.roster].name))
             ns.Changed()
         end
@@ -606,14 +636,15 @@ end
 local function takeLoot(guild, members)
     local me = Current.Player()
     if Current.MasterLooter() ~= me or ns.Witnessing.Busy() then return end
-    local id = ns.Sessions.OpenBy(guild, me) or groupSession(guild, members)
+    local id = openBy(guild, me) or groupSession(guild, members)
     if not id then return end
     local session = guild.sessions[id]
     if session.looter == me or not mayTry(id, "looter") then return end
-    local claim = { session = id, roster = session.roster, change = "looter", looter = me, time = Current.Now() }
+    local claim = { session = id, roster = session.roster, change = "looter", looter = me, time = Current.Now(),
+        sandbox = guild.sandbox }
     ns.Witnessing.Ask(claim, session.leader ~= me and session.leader or nil, function(witnesses)
         if not witnesses then return end
-        if ns.Sessions.SetLooter(Current.Guild(), id, claim.time, me, witnesses) then
+        if ns.Sessions.SetLooter(guild, id, claim.time, me, witnesses) then
             ns.Print(ns.L["You are the master looter of the session on %s now."]:format(guild.rosters[session.roster].name))
             ns.Changed()
         end
@@ -632,7 +663,7 @@ end
 function Current.StartSession(roster, onceADay, choices, amounts, done)
     local me, now = Current.Player(), Current.Now()
     local claim = { session = ns.Ids.New(me, now), roster = roster, change = "start", leader = me,
-        looter = Current.MasterLooter(), time = now }
+        looter = Current.MasterLooter(), time = now, sandbox = ns.Sandbox.Mode() }
     return ns.Witnessing.Ask(claim, nil, function(witnesses)
         if not witnesses then
             done(nil, "witnesses")
@@ -656,7 +687,7 @@ local ALONE_GRACE = 30 * 60
 ---@param guild Prorata.Guild
 local function endAlone(guild)
     local me = Current.Player()
-    local id = ns.Sessions.OpenBy(guild, me)
+    local id = openBy(guild, me)
     guild.alone = guild.alone or {}
     local since = guild.alone[me]
     -- Counted for the session this player leads now only.
@@ -674,10 +705,11 @@ local function endAlone(guild)
     if ns.Sessions.End(guild, id, now, me) then ns.Changed() end
 end
 
--- At the last check, while this player's group had two members: the open session it played and that session's leader.
--- The game dissolves a group left with one member: when this group goes, the group is gone, and so is its session.
----@type { session: string, leader: string }?
-local lastPair
+-- At the last check, while this player's group had two members: the open session it played and that session's leader,
+-- for the real data and for a sandbox's view. The game dissolves a group left with one member: when this group goes,
+-- the group is gone, and so is its session.
+---@type table<Prorata.Guild, { session: string, leader: string }>
+local lastPairs = setmetatable({}, { __mode = "k" })
 
 ---The open session a group of two plays: the one this player leads, else the group's (groupSession).
 ---@param guild Prorata.Guild
@@ -685,7 +717,7 @@ local lastPair
 ---@return { session: string, leader: string }?
 local function pairOf(guild, members)
     local me = Current.Player()
-    local id = ns.Sessions.OpenBy(guild, me)
+    local id = openBy(guild, me)
     if id then return { session = id, leader = me } end
     id = groupSession(guild, members)
     if id then return { session = id, leader = guild.sessions[id].leader } end
@@ -698,7 +730,7 @@ end
 ---@param pair { session: string, leader: string }
 local function groupGone(guild, pair)
     -- Ended, undone or taken over since.
-    if ns.Sessions.OpenBy(guild, pair.leader) ~= pair.session then return end
+    if openBy(guild, pair.leader) ~= pair.session then return end
     local me = Current.Player()
     if pair.leader == me then
         if guild.alone then guild.alone[me] = nil end
@@ -722,36 +754,52 @@ end
 function Current.OnGroupGone(sender, guildKey, id)
     if not ns.data or type(guildKey) ~= "string" or guildKey ~= Current.GuildKey() or type(id) ~= "string" then return end
     if IsInGroup() then return end
-    local guild, me = Current.Guild(), Current.Player()
-    if ns.Sessions.OpenBy(guild, me) ~= id then return end
+    local guild, me = Current.RealGuild(), Current.Player()
+    -- A sandbox's session: in that sandbox's view.
+    if not guild.sessions[id] then
+        local sandbox = ns.Sandbox.Mode()
+        if not sandbox then return end
+        guild = ns.Sandbox.View(guild, sandbox)
+    end
+    if openBy(guild, me) ~= id then return end
     local player = ns.Sessions.Players(guild, id)[sender]
     if not player or player.standby then return end
     if guild.alone then guild.alone[me] = nil end
     if ns.Sessions.End(guild, id, Current.Now(), me) then ns.Changed() end
 end
 
----Writes the group's changes in the open session this player leads: a player who joins gets an entry, a player now
----online and in the zone gets the session EP. Only the group's leader writes, whatever their guild rank; the lead passed
----to them, they take the session over, witnessed. The group's master looter becomes the session's, witnessed. Out of
----any group, their session ends (endAlone), at once when their group of two is gone (groupGone). On a group change, and
----every few seconds.
-function Current.CheckSessions()
-    if not ns.data or Current.GuildKey() == "none" then return end
-    local guild, me = Current.Guild(), Current.Player()
+---Whether this player plays a real raid: in a group, leading or master looter of a real open session, or in the group
+---of one. Sandbox mode goes off then, so that nothing of the raid goes into the sandbox.
+---@param guild Prorata.Guild the real data
+---@return boolean
+local function inRealRaid(guild)
+    if not IsInGroup() then return false end
+    local me = Current.Player()
+    if openBy(guild, me) or groupSession(guild, Current.GroupMembers()) then return true end
+    for _, id in ipairs(ns.Sessions.Open(guild)) do
+        if guild.sessions[id].looter == me then return true end
+    end
+    return false
+end
+
+---The group's changes in the sessions of the data checked: the real data, or a sandbox's view.
+---@param guild Prorata.Guild
+local function check(guild)
+    local me = Current.Player()
     if not IsInGroup() then
-        local pair = lastPair
-        lastPair = nil
+        local pair = lastPairs[guild]
+        lastPairs[guild] = nil
         if pair then groupGone(guild, pair) end
         endAlone(guild)
         return
     end
     if guild.alone then guild.alone[me] = nil end
     local members = Current.GroupMembers()
-    lastPair = #members == 2 and pairOf(guild, members) or nil
+    lastPairs[guild] = #members == 2 and pairOf(guild, members) or nil
     takeLoot(guild, members)
     if not Current.IsLeader() then return end
     takeOver(guild, members)
-    local id = ns.Sessions.OpenBy(guild, me)
+    local id = openBy(guild, me)
     if not id then return end
     Current.Record(guild, members)
     local roster = guild.rosters[guild.sessions[id].roster]
@@ -760,4 +808,21 @@ function Current.CheckSessions()
         ns.Print(ns.L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), roster.name))
     end
     if written then ns.Changed() end
+end
+
+---Writes the group's changes in the open session this player leads: a player who joins gets an entry, a player now
+---online and in the zone gets the session EP. Only the group's leader writes, whatever their guild rank; the lead passed
+---to them, they take the session over, witnessed. The group's master looter becomes the session's, witnessed. Out of
+---any group, their session ends (endAlone), at once when their group of two is gone (groupGone). On a group change, and
+---every few seconds. The real data always; in sandbox mode, the sandbox's sessions too, unless this player plays a
+---real raid, which turns sandbox mode off.
+function Current.CheckSessions()
+    if not ns.data or Current.GuildKey() == "none" then return end
+    local real = Current.RealGuild()
+    if ns.Sandbox.Mode() and inRealRaid(real) then
+        ns.Sandbox.Leave(ns.L["Sandbox mode is off: you are in a raid."])
+    end
+    check(real)
+    local sandbox = ns.Sandbox.Mode()
+    if sandbox then check(ns.Sandbox.View(real, sandbox)) end
 end

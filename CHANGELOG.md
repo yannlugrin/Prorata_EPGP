@@ -10,6 +10,7 @@ An officer then brings the rosters back with *Import* (a standings export made b
 
 ### Added
 
+- Sandbox: test without touching the real data. From the minimap button's menu or `/prorata sandbox`, an officer starts a sandbox and the others join it: you see the real rosters and standings, and what you do stays in the sandbox. It syncs, and goes away for everyone 3 days after its last entry, or when ended. Being in a raid turns sandbox mode off.
 - *Import* (beside *New roster* while the guild has no roster, or `/prorata import`): paste a standings export, and its rosters are created, their members added, and each player gets the EP and GP exported.
 
 ### Changed

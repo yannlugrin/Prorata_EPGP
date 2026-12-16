@@ -27,6 +27,7 @@ local addonName, ns = ...
 ---@field Ids Prorata.Ids
 ---@field Characters Prorata.Characters
 ---@field Ledger Prorata.Ledger
+---@field Sandbox Prorata.Sandbox
 ---@field State Prorata.State
 ---@field Rosters Prorata.Rosters
 ---@field Sessions Prorata.Sessions
@@ -71,7 +72,9 @@ ns.Version = (not version or version:find("^@")) and "Dev" or version
 ---Prints to the chat frame with the add-on's name in front.
 ---@param msg string
 function ns.Print(msg)
-    print(NORMAL_FONT_COLOR:WrapTextInColorCode(title) .. " " .. msg)
+    -- In sandbox mode, said: what it tells is the sandbox's.
+    local sandbox = ns.data and ns.data.sandboxModes and ns.Current and ns.data.sandboxModes[ns.Current.GuildKey()]
+    print(NORMAL_FONT_COLOR:WrapTextInColorCode(title) .. " " .. (sandbox and ns.L["[Sandbox]"] .. " " or "") .. msg)
 end
 
 -- Changes ----------------------------------------------------------------------------------------
