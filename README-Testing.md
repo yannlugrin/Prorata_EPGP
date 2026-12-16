@@ -187,7 +187,7 @@ Restart the client first: the tab is a new file. In a guild, with *Manage the ro
 ## Main window: Prices
 
 - Set two prices first: `/prorata item <link> 150`, and another item from the loot window with *Temporary price* unticked.
-- The *Prices* tab, after *Rosters*: the ruleset dropdown shows the chosen roster's ruleset; both items are listed by name, with their icon, GP, the formula's price (or "-" while the game hasn't the item), who set it and when. Hovering a row shows the item's tooltip. The footer counts them.
+- The *Prices* tab, after *Rosters*, shown only to a rank that can change the GP prices (another rank doesn't see the tab): the ruleset dropdown shows the chosen roster's ruleset; both items are listed by name, with their icon, GP, the formula's price (or "-" while the game hasn't the item), who set it and when. Hovering a row shows the item's tooltip. The footer counts them.
 - Search: type part of a name, or an item ID: only matching items stay; nothing matches: "No item matches the search."; clear it (×): all come back.
 - Another ruleset in the dropdown: its own items; one without any says how to set a price.
 - As a rank that changes the GP formula: select an item, *Change price*: the popup has its price selected; type 200 and accept: the row shows 200, and `/prorata item <link>` says so. A word in place of a number: "Type the GP.", nothing changes. *Back to the formula*: the item leaves the list, and its tooltip shows the formula's price again.

@@ -18,6 +18,7 @@ An officer then brings the rosters back with *Import* (a standings export made b
 - The data is cleared once, and this version talks on its own: an older version's entries can't come back.
 - At login, sync brings the guild's settings first, then the rosters you're in, then the others.
 - The ledger export tells a roster's creation with the settings it was made with.
+- The *Prices* tab shows only to the ranks that can change the GP prices: it lists only the items priced by hand, which misled the members.
 - An entry signed with a key nobody endorsed, while its author already has an endorsed key, shows as a conflict in History and the Audit tab: someone writing under another player's name can no longer hide it by registering their own key for them. It clears once that key is endorsed (a second computer of the player's). A conflict is told in chat after 10 minutes, not one.
 
 ## [0.2.0] - 2026-12-15

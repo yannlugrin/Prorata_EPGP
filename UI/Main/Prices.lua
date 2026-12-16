@@ -456,10 +456,21 @@ function panel:ShowItem(rulesetId, itemID)
     listBox:ScrollToElementDataByPredicate(function(line) return line.id == itemID end, ScrollBoxConstants.AlignCenter)
 end
 
+---Shows the tab to the ranks that set the prices, in a guild, hides it from the others: it lists only the items priced
+---by hand, which would mislead the members.
+local function updateShown()
+    if not ns.data then return end
+    Main.SetTabShown(panel, Current.GuildKey() ~= "none" and Current.Can("config"))
+end
+
 panel:SetScript("OnShow", panel.Refresh)
 ns.OnChange(function()
+    updateShown()
     if panel:IsVisible() then panel:Refresh() end
 end)
+-- Hidden until the rank is known.
+Main.SetTabShown(panel, false)
+window:HookScript("OnShow", updateShown)
 
 -- The items' names and icons come as the game loads them: one refresh for a burst.
 local refreshing = false
