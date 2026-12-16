@@ -24,7 +24,7 @@ local NAME_LEFT = 4 + CHECK_SIZE + 4 + Lists.CLASS_ICON_SIZE + 6
 -- From right to left.
 local COLUMNS = {
     { key = "status", width = 70, label = L["Status"] },
-    { key = "rank", width = 120, label = L["Guild rank"] },
+    { key = "rank", width = 120, label = L["Guild rank"], gap = 12 },
     { key = "level", width = 40, label = L["Level"], justify = "RIGHT", gap = 12 },
 }
 local columnsWidth = Lists.LayOut(COLUMNS)
