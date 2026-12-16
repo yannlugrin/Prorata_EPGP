@@ -8,7 +8,7 @@ local Current = ns.Current
 
 -- Picking guild members by rank, online or not, searched by name, to add at once: to a roster (those not in it yet, in
 -- one entry: Rosters.AddMembers, with the starting EP), or on standby (those not on it yet: a roster's standby list
--- for the day, or the raid the player leads).
+-- for the day, or the raid the player leads), or to choose among a roster's players (a correction's or a decay's).
 ---@class Prorata.AddMembersDialog
 local AddMembersDialog = {}
 ns.AddMembersDialog = AddMembersDialog
@@ -38,7 +38,8 @@ for _, column in ipairs(COLUMNS) do columnByKey[column.key] = column end
 ---@field session string?
 
 ---@class Prorata.AddMembersState
----@field mode "members"|"standby"
+---@field mode "members"|"standby"|"pick"
+---@field choice Prorata.PlayerChoice? the dialog's choice the players picked go to (pick)
 ---@field roster string? the roster added to (members)
 ---@field target Prorata.StandbyTarget? where they go on standby
 ---@field rosterOnly boolean on standby, only the roster's members
@@ -46,6 +47,7 @@ for _, column in ipairs(COLUMNS) do columnByKey[column.key] = column end
 ---@field online boolean only the members online
 ---@field search string lower case
 ---@field selected table<string, true> the members ticked, by GUID
+---@field pickable table<string, true>? the players that can be picked, by GUID (pick)
 
 ---@type Prorata.AddMembersState
 local state = { mode = "members", hiddenRanks = {}, online = false, search = "", selected = {}, rosterOnly = true }
@@ -336,7 +338,13 @@ dialog.AddButton:SetScript("OnClick", function()
     for _, member in ipairs(candidates) do
         if state.selected[member.guid] then ns.Characters.Record(guild, member.guid, member.name, member.class) end
     end
-    if state.mode == "standby" then
+    if state.mode == "pick" then
+        local choice = state.choice --[[@as Prorata.PlayerChoice]]
+        for _, guid in ipairs(guids) do choice:Add(guid) end
+        dialog:Hide()
+        choice.dialog:Refresh()
+        return
+    elseif state.mode == "standby" then
         addStandby(guild, guids)
     else
         local roster = state.roster and guild.rosters[state.roster]
@@ -362,6 +370,7 @@ end)
 ---@return boolean
 local function addable(guild, guid)
     if state.mode == "members" then return not ns.Rosters.IsMember(guild, state.roster, guid) end
+    if state.mode == "pick" then return state.pickable[guid] == true end
     local target = state.target --[[@as Prorata.StandbyTarget]]
     local roster = rosterOf(target)
     if state.rosterOnly and not ns.Rosters.IsMember(guild, roster, guid) then return false end
@@ -372,10 +381,16 @@ end
 ---Reads the guild's members that can be added again, by rank then name.
 local function readCandidates()
     candidates = {}
-    if not ns.data or (state.mode == "members" and not state.roster) or (state.mode == "standby" and not state.target) then
+    if not ns.data or (state.mode ~= "standby" and not state.roster) or (state.mode == "standby" and not state.target) then
         return
     end
     local guild = Current.Guild()
+    if state.mode == "pick" then
+        -- The roster's players not chosen yet.
+        local choice = state.choice --[[@as Prorata.PlayerChoice]]
+        state.pickable = choice:RosterPlayerSet()
+        for _, guid in ipairs(choice.players) do state.pickable[guid] = nil end
+    end
     for _, member in ipairs(Current.GuildMembers()) do
         if addable(guild, member.guid) then candidates[#candidates + 1] = member end
     end
@@ -412,7 +427,8 @@ function dialog:Refresh()
                 :format(guild.rosters[state.target.roster].name))
     else
         local roster = state.roster and guild.rosters[state.roster]
-        if not roster or roster.archived or not Current.Can("rosters") then
+        local picking = state.mode == "pick" and state.choice and state.choice.dialog:IsShown()
+        if not roster or roster.archived or not (picking or state.mode == "members" and Current.Can("rosters")) then
             self:Hide()
             return
         end
@@ -425,6 +441,7 @@ function dialog:Refresh()
     self.EmptyList:SetShown(list[1] == nil)
     self.EmptyList:SetText(candidates[1] and L["No guild member matches."]
         or standby and L["Nobody left to put on standby."]
+        or state.mode == "pick" and L["No player of this roster in the guild left to choose."]
         or L["Every guild member is in this roster already."])
     local count = #ticked()
     self.AddButton:SetText(count > 1 and L["Add %d players"]:format(count) or count == 1 and L["Add 1 player"] or L["Add"])
@@ -438,7 +455,7 @@ end
 ---members filter.
 local function layOut()
     local standby = state.mode == "standby"
-    dialog:SetTitle(standby and L["Add standby"] or L["Add from the guild"])
+    dialog:SetTitle(standby and L["Add standby"] or state.mode == "pick" and L["Choose players"] or L["Add from the guild"])
     dialog.TopLabel:SetText(standby and L["Add to"] or L["Roster"])
     dialog.Roster:SetShown(not standby)
     dialog.Target:SetShown(standby)
@@ -464,6 +481,20 @@ end
 function AddMembersDialog.Open(roster)
     state.mode, state.roster = "members", roster
     open()
+end
+
+---Opens the dialog to choose players for a correction or a decay: the guild's members who are the roster's players
+---(its members and everyone in its ledger), not chosen yet; those ticked go to the choice, and the dialog closes.
+---@param choice Prorata.PlayerChoice
+function AddMembersDialog.OpenPick(choice)
+    state.mode, state.roster, state.choice = "pick", choice.roster, choice
+    open()
+end
+
+---Closes the dialog when it picks for this choice (its dialog closed).
+---@param choice Prorata.PlayerChoice
+function AddMembersDialog.ClosePick(choice)
+    if state.mode == "pick" and state.choice == choice then dialog:Hide() end
 end
 
 ---Opens the dialog to put guild members on standby: in the raid the player leads, or a roster's list for an officer;

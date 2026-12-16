@@ -475,6 +475,7 @@ local NAME_LETTERS = 40
 ---@field ApplyTo table
 ---@field FromGroup table
 ---@field TargetButton Button
+---@field GuildButton Button
 ---@field NameInput EditBox
 ---@field AddButton Button
 ---@field addLines Region[]
@@ -691,6 +692,12 @@ function Dialogs.CreatePlayerChoice(dialog, applyY, addY, nameY, wholeRosterLabe
     choice.TargetButton:SetPoint("LEFT", choice.FromGroup, "RIGHT", 8, 0)
     choice.TargetButton:SetScript("OnClick", function() choice:AddFound("") end)
 
+    -- The roster's players among the guild's members, ticked in a list.
+    choice.GuildButton = ns.Lists.CreateButton(dialog, L["From the guild"])
+    choice.GuildButton:SetPoint("LEFT", choice.TargetButton, "RIGHT", 8, 0)
+    choice.GuildButton:SetScript("OnClick", function() ns.AddMembersDialog.OpenPick(choice) end)
+    dialog:HookScript("OnHide", function() ns.AddMembersDialog.ClosePick(choice) end)
+
     local nameLabel = Dialogs.AddLabel(dialog, L["Name"], nameY)
     local input = Dialogs.CreateInput(dialog, NAME_INPUT_WIDTH, NAME_LETTERS)
     choice.NameInput = input
@@ -707,6 +714,7 @@ function Dialogs.CreatePlayerChoice(dialog, applyY, addY, nameY, wholeRosterLabe
         function(name) choice:AddFound(name) end,
         function(text) if text ~= "" then choice:AddFound(text) end end)
 
-    choice.addLines = { addLabel, choice.FromGroup, choice.TargetButton, nameLabel, input, choice.AddButton }
+    choice.addLines = { addLabel, choice.FromGroup, choice.TargetButton, choice.GuildButton, nameLabel, input,
+        choice.AddButton }
     return choice
 end

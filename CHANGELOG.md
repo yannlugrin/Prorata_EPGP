@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- *EP/GP correction* and *Decay* get *From the guild*: the roster's players among the guild's members, in a list to tick, as *Add from the guild* shows them.
+
 ## [0.3.0] - 2026-12-16
 
 A clean start before the guild uses Prorata for real. Everyone in the guild who uses Prorata must update: this version doesn't talk with older ones. At the first login with it, your Prorata data is cleared once: the rosters, the history, the GP formula and item prices, the permissions and the keys registered all go. Your account's key stays: it is registered and endorsed again by itself.
