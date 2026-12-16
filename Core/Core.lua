@@ -60,6 +60,7 @@ local addonName, ns = ...
 ---@field HistoryTab Prorata.HistoryTab
 ---@field PricesTab Prorata.PricesTab
 ---@field AddMembersDialog Prorata.AddMembersDialog
+---@field PriceCheckDialog Prorata.PriceCheckDialog
 ---@field RostersTab Frame
 
 ns.L = LibStub("AceLocale-3.0"):GetLocale(addonName)

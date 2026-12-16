@@ -67,6 +67,7 @@ UI\Dialogs\Award.lua
 UI\Dialogs\Export.lua
 UI\Dialogs\Import.lua
 UI\Dialogs\AddMembers.lua
+UI\Dialogs\PriceCheck.lua
 UI\Loot.lua
 UI\LootPopups.lua
 UI\Main\Window.lua

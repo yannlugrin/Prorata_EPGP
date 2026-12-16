@@ -6,6 +6,9 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Changed
 
+- The *Prices* tab shows to every player again, with *Check other items' prices*: shift-click, drop or type the ID of any item to see its type, its price and where it comes from (set by hand, temporary, the formula, or none).
+- The *Prices* tab: *Change price*, *Confirm price* and *Back to the formula* move to an item's right-click menu.
+- The *Prices* tab shows the chosen roster's ruleset, the roster chosen at its top as in the other tabs, in place of a ruleset dropdown.
 - *EP/GP correction* and *Decay* get *From the guild*: the roster's players among the guild's members, in a list to tick, as *Add from the guild* shows them.
 
 ## [0.3.0] - 2026-12-16

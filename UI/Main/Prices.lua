@@ -9,7 +9,8 @@ local Dialogs = ns.Dialogs
 local window = Main.Window
 
 -- The Prices tab: the items whose price is set by hand in a ruleset, in place of the formula's, found by name or ID,
--- the temporary ones marked. A rank that changes the GP formula changes a price, confirms a temporary one, or puts the
+-- the temporary ones marked, shown to every player, with Check other items' prices for any other. A rank that changes
+-- the GP formula changes a price, confirms a temporary one, or puts the
 -- item back to the formula; the awards at a temporary price follow it.
 
 local TOP_Y = -38
@@ -17,7 +18,6 @@ local LIST_TOP = -62
 local ROW_HEIGHT = 22
 local ICON_SIZE = 18
 local NAME_LEFT = 6 + ICON_SIZE + 6
-local RULESET_DROPDOWN_WIDTH = 200
 local SEARCH_WIDTH = 200
 local EMPTY_TEXT_WIDTH = 400
 -- 99999.99
@@ -42,41 +42,38 @@ panel:SetAllPoints()
 Main.AddTab(L["Prices"], panel)
 ns.PricesTab = panel
 
----@type string? the ruleset shown, by ID; the one of your session's roster or the chosen roster until one is picked
+---@type string? the ruleset shown by the Audit tab, by ID, while no active roster uses it, until the roster changes
 local chosenRuleset
+---@type string? the roster chosen when the Audit tab showed that ruleset
+local chosenFor
 ---@type number? the item chosen, by ID
 local selected
 ---@type string the text searched, lower case
 local search = ""
 
----The ruleset shown, by ID: the one picked, while it exists, else the prices' own (Current.Ruleset).
+---The ruleset shown, by ID: the chosen roster's, as the other tabs show the chosen roster; the Audit tab's while no
+---active roster uses it.
 ---@param guild Prorata.Guild
 ---@return string
 local function shownRuleset(guild)
-    if chosenRuleset and ns.Rulesets.All(guild)[chosenRuleset] then return chosenRuleset end
-    return (select(2, Current.Ruleset(guild)))
+    if chosenRuleset and chosenFor == Current.Roster() and ns.Rulesets.All(guild)[chosenRuleset] then
+        return chosenRuleset
+    end
+    chosenRuleset = nil
+    return (select(2, ns.Rulesets.OfRoster(guild, Current.Roster())))
 end
 
 -- Top bar ----------------------------------------------------------------------------------------
 
-local rulesetLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-rulesetLabel:SetPoint("TOPLEFT", Lists.TOP_BAR_LEFT + 6, TOP_Y)
-rulesetLabel:SetText(L["Ruleset"])
-
-panel.RulesetDropdown = CreateFrame("DropdownButton", nil, panel, "WowStyle1DropdownTemplate")
-panel.RulesetDropdown:SetWidth(RULESET_DROPDOWN_WIDTH)
-panel.RulesetDropdown:SetPoint("LEFT", rulesetLabel, "RIGHT", 8, 0)
-panel.RulesetDropdown:SetupMenu(function(_, root)
-    if not ns.data then return end
-    local guild = Current.Guild()
-    for _, id in ipairs(ns.Rulesets.List(guild)) do
-        root:CreateRadio(Current.RulesetName(guild, id), function() return shownRuleset(guild) == id end, function()
-            chosenRuleset, selected = id, nil
-            panel:Refresh()
-        end)
-    end
+-- The roster the other tabs use too, and its ruleset.
+panel.RosterDropdown = Lists.CreateRosterDropdown(panel, Current.Roster, function(id)
+    Current.SetRoster(id)
+    selected = nil
+    ns.Changed()
 end)
-ns.Skin.Apply(function(S) S.Dropdown(panel.RulesetDropdown) end)
+
+panel.RulesetText = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+panel.RulesetText:SetPoint("LEFT", panel.RosterDropdown, "RIGHT", 16, 0)
 
 panel.Search = CreateFrame("EditBox", nil, panel, "SearchBoxTemplate")
 panel.Search:SetSize(SEARCH_WIDTH, 20)
@@ -115,6 +112,9 @@ ns.Skin.Apply(function(S) S.EditBox(panel.Search) end)
 ---@field GetElementData fun(self): Prorata.PriceLine
 
 local listInset, _, listBox
+---Opens an item's menu: change its price, confirm a temporary one, or put it back to the formula.
+---@type fun(row: Frame, line: Prorata.PriceLine)
+local openMenu
 
 ---@param row Prorata.PriceRow
 local function createRow(row)
@@ -134,9 +134,12 @@ local function createRow(row)
         text:SetWordWrap(false)
         row[key] = text
     end
-    row:SetScript("OnClick", function(self)
-        selected = self:GetElementData().id
+    row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    row:SetScript("OnClick", function(self, button)
+        local line = self:GetElementData()
+        selected = line.id
         panel:Refresh()
+        if button == "RightButton" and Current.Can("config") then openMenu(self, line) end
     end)
     row:SetScript("OnEnter", function(self)
         local line = self:GetElementData()
@@ -148,6 +151,11 @@ local function createRow(row)
             if line.awards > 0 then
                 GameTooltip:AddLine(L["%d awards at a temporary price follow it."]:format(line.awards), 1, 0.5, 0.25, true)
             end
+        end
+        if Current.Can("config") then
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L["Right-click: change the price, confirm it, or put the item back to the formula."], 1, 1, 1,
+                true)
         end
         GameTooltip:Show()
     end)
@@ -188,20 +196,15 @@ panel.Counts = footer.Content:CreateFontString(nil, "OVERLAY", "GameFontNormalSm
 panel.Counts:SetPoint("LEFT", 10, 0)
 panel.Counts:SetJustifyH("LEFT")
 
----The chosen item's line, while it is listed.
----@type Prorata.PriceLine?
-local selectedLine
-
-panel.ResetButton = Lists.CreateButton(footer.Content, L["Back to the formula"])
-panel.ResetButton:SetPoint("RIGHT", -6, 0)
-panel.ResetButton:SetScript("OnClick", function()
-    local line = selectedLine
-    if not line or not ns.data then return end
+---Puts an item back to the formula: its price set by hand removed.
+---@param line Prorata.PriceLine
+local function resetPrice(line)
+    if not ns.data then return end
     local guild = Current.Guild()
     Current.SetItemPrice(guild, shownRuleset(guild), line.id, nil)
     selected = nil
     ns.Changed()
-end)
+end
 
 -- Setting a price that brings awards at a temporary price to it: those changes, to confirm.
 local FIX_POPUP = "PRORATA_FIX_TEMPORARY_AWARDS"
@@ -281,19 +284,16 @@ local function askPrice(id, link, gp, temporary, confirming)
     end
 end
 
-panel.ChangeButton = Lists.CreateButton(footer.Content, L["Change price"])
-panel.ChangeButton:SetPoint("RIGHT", panel.ResetButton, "LEFT", -4, 0)
-panel.ChangeButton:SetScript("OnClick", function()
-    local line = selectedLine
-    if line and ns.data then askPrice(line.id, line.link, line.gp, line.temporary) end
-end)
-
-panel.ConfirmButton = Lists.CreateButton(footer.Content, L["Confirm price"])
-panel.ConfirmButton:SetPoint("RIGHT", panel.ChangeButton, "LEFT", -4, 0)
-panel.ConfirmButton:SetScript("OnClick", function()
-    local line = selectedLine
-    if line and line.temporary and ns.data then askPrice(line.id, line.link, line.gp, false, true) end
-end)
+openMenu = function(row, line)
+    MenuUtil.CreateContextMenu(row, function(_, root)
+        root:CreateTitle(line.link or L["Item %d"]:format(line.id))
+        root:CreateButton(L["Change price"], function() askPrice(line.id, line.link, line.gp, line.temporary) end)
+        if line.temporary then
+            root:CreateButton(L["Confirm price"], function() askPrice(line.id, line.link, line.gp, false, true) end)
+        end
+        root:CreateButton(L["Back to the formula"], function() resetPrice(line) end)
+    end)
+end
 
 ---Asks for the price of a new item, its link given: the formula's ready to type over, or the price it has.
 ---@param link string
@@ -353,10 +353,15 @@ StaticPopupDialogs[NEW_ITEM_POPUP] = {
 }
 
 panel.NewButton = Lists.CreateButton(footer.Content, L["New price"])
-panel.NewButton:SetPoint("RIGHT", panel.ConfirmButton, "LEFT", -4, 0)
+panel.NewButton:SetPoint("RIGHT", -6, 0)
 panel.NewButton:SetScript("OnClick", function()
     if ns.data then StaticPopup_Show(NEW_ITEM_POPUP) end
 end)
+
+-- Any item's price in the chosen roster's ruleset, without changing it.
+panel.CheckButton = Lists.CreateButton(footer.Content, L["Check other items' prices"])
+panel.CheckButton:SetPoint("RIGHT", panel.NewButton, "LEFT", -4, 0)
+panel.CheckButton:SetScript("OnClick", function() ns.PriceCheckDialog.Open() end)
 
 local function insertLink(text)
     if type(text) ~= "string" or not text:find("|Hitem:", 1, true) then return end
@@ -417,21 +422,19 @@ function panel:Refresh()
     if not ns.data or not self:IsShown() then return end
     local guild = Current.Guild()
     local id = shownRuleset(guild)
-    self.RulesetDropdown:SetDefaultText(Current.RulesetName(guild, id))
-    self.RulesetDropdown:GenerateMenu()
+    self.RosterDropdown:GenerateMenu()
+    self.RulesetText:SetText(L["Ruleset: %s"]:format(Current.RulesetName(guild, id)))
     local all = linesOf(guild, id)
     local lines = {}
-    selectedLine = nil
     for _, line in ipairs(all) do
-        if matches(line) then
-            lines[#lines + 1] = line
-            if line.id == selected then selectedLine = line end
-        end
+        if matches(line) then lines[#lines + 1] = line end
     end
     listBox:SetDataProvider(CreateDataProvider(lines), ScrollBoxConstants.RetainScrollPosition)
     self.EmptyList:SetShown(lines[1] == nil)
     self.EmptyList:SetText(all[1] and L["No item matches the search."]
-        or L["No item has its price set by hand in this ruleset. Set one with /prorata item, or in the loot window."])
+        or Current.Can("config")
+        and L["No item has its price set by hand in this ruleset. Set one with /prorata item, or in the loot window."]
+        or L["No item has its price set by hand in this ruleset: the formula prices them. Check an item's price with the button below."])
     local temporary = 0
     for _, line in ipairs(all) do
         if line.temporary then temporary = temporary + 1 end
@@ -440,16 +443,27 @@ function panel:Refresh()
         and L["%d items with their price set by hand, %d temporary"]:format(#all, temporary)
         or L["%d items with their price set by hand"]:format(#all))
     Lists.SetAllowed(self.NewButton, "config")
-    Lists.SetAllowed(self.ConfirmButton, "config", selectedLine ~= nil and selectedLine.temporary == true)
-    Lists.SetAllowed(self.ChangeButton, "config", selectedLine ~= nil)
-    Lists.SetAllowed(self.ResetButton, "config", selectedLine ~= nil)
 end
 
 ---Opens the Prices tab on an item of a ruleset (the Audit tab): that ruleset shown, the search cleared, the item chosen.
 ---@param rulesetId string
 ---@param itemID number
 function panel:ShowItem(rulesetId, itemID)
-    chosenRuleset, selected = rulesetId, itemID
+    selected = itemID
+    -- The chosen roster if it uses that ruleset, else an active roster that does, else the ruleset alone.
+    local guild = Current.Guild()
+    chosenRuleset = nil
+    if select(2, ns.Rulesets.OfRoster(guild, Current.Roster())) ~= rulesetId then
+        for _, roster in ipairs(ns.Rosters.List(guild)) do
+            if select(2, ns.Rulesets.OfRoster(guild, roster)) == rulesetId then
+                Current.SetRoster(roster)
+                break
+            end
+        end
+        if select(2, ns.Rulesets.OfRoster(guild, Current.Roster())) ~= rulesetId then
+            chosenRuleset, chosenFor = rulesetId, Current.Roster()
+        end
+    end
     self.Search:SetText("")
     Main.SelectTab(self)
     self:Refresh()
@@ -460,7 +474,7 @@ end
 ---by hand, which would mislead the members.
 local function updateShown()
     if not ns.data then return end
-    Main.SetTabShown(panel, Current.GuildKey() ~= "none" and Current.Can("config"))
+    Main.SetTabShown(panel, Current.GuildKey() ~= "none")
 end
 
 panel:SetScript("OnShow", panel.Refresh)
@@ -468,7 +482,7 @@ ns.OnChange(function()
     updateShown()
     if panel:IsVisible() then panel:Refresh() end
 end)
--- Hidden until the rank is known.
+-- Hidden until the guild is known.
 Main.SetTabShown(panel, false)
 window:HookScript("OnShow", updateShown)
 
