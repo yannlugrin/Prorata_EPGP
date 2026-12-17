@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-17
+
+Every player of the group can now follow the master looter's loot: its items, the answers and rolls once closed, and the winners. To see it, update Prorata; an older version still answers the loot popups as before.
+
 ### Added
 
 - The master looter's loot, for every player of the group: a window that opens by itself when the master looter lists an item, with the items, who answered what and their rolls, and the winners. *Show the master looter's loot*, in the window and in *Options › Loot*, keeps it closed when unticked.
@@ -205,7 +209,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.3.0...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.4.0...HEAD
+[0.4.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.4.0
 [0.3.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.3.0
 [0.2.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.2.0
 [0.1.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.1.0
