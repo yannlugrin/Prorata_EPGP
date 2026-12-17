@@ -32,6 +32,9 @@ local RESPONSE_TEXTS = { need = L["Need"], offSpec = L["Off-spec"], greed = L["G
 ---@field ends number GetTime() when the answers close
 ---@field tank boolean off-spec as a tank
 ---@field offHand boolean
+---@field ineligible Prorata.LootIneligible? the player can't get it: no answer, only closing
+---@field Ineligible FontString
+---@field Close Button
 ---@field Icon Button
 ---@field IconTexture Texture
 ---@field Link FontString
@@ -54,6 +57,13 @@ local priorities = {}
 local shown = {}
 ---@type Prorata.LootPopup[]
 local unused = {}
+---@type table<string, table<string, Prorata.LootIneligible>> by master looter GUID, then item: the player can't get it
+local ineligible = {}
+
+local INELIGIBLE_TEXTS = {
+    loot = L["You can't get this item: you weren't there when it dropped."],
+    class = L["You can't get this item: it isn't for your class."],
+}
 
 -- Where the stack hangs; dragging a popup's title moves it.
 local holder = CreateFrame("Frame", nil, UIParent)
@@ -112,6 +122,23 @@ local function answer(popup, response)
     release(popup)
 end
 
+---Shows the answers, or why the player can't get the item with only closing.
+---@param popup Prorata.LootPopup
+local function showAnswers(popup)
+    local reason = popup.ineligible
+    for _, button in pairs(popup.Buttons) do button:SetShown(not reason) end
+    popup.Close:SetShown(reason ~= nil)
+    popup.Ineligible:SetShown(reason ~= nil)
+    popup.Ineligible:SetText(reason and INELIGIBLE_TEXTS[reason] or "")
+    if reason then
+        popup.Tank:Hide()
+        popup.OffHand:Hide()
+    end
+    popup.Status:SetText(reason and L["It closes by itself when the answers close."]
+        or L["Answer before the time is up; no answer is a pass."])
+    popup:SetHeight((popup.Tank:IsShown() or popup.OffHand:IsShown()) and HEIGHT_WITH_USES or HEIGHT)
+end
+
 ---The time left, on the bar and in words; at the end, the popup closes: no answer is a pass.
 ---@param popup Prorata.LootPopup
 local function tick(popup)
@@ -147,7 +174,9 @@ local function createPopup()
     popup.TitleContainer:SetScript("OnDragStop", function() holder:StopMovingOrSizing() end)
     -- Closing it passes.
     popup.CloseButton = CreateFrame("Button", nil, popup, "UIPanelCloseButtonDefaultAnchors")
-    popup.CloseButton:SetScript("OnClick", function() answer(popup, "pass") end)
+    popup.CloseButton:SetScript("OnClick", function()
+        if popup.ineligible then release(popup) else answer(popup, "pass") end
+    end)
 
     popup.Icon = CreateFrame("Button", nil, popup)
     popup.Icon:SetSize(ICON_SIZE, ICON_SIZE)
@@ -184,6 +213,16 @@ local function createPopup()
         popup.Buttons[response] = button
     end
 
+    -- Not eligible: why, in the buttons' place, and only closing.
+    popup.Close = ns.Lists.CreateButton(popup, CLOSE)
+    popup.Close:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
+    popup.Close:SetPoint("TOPRIGHT", popup.Buttons.pass, "TOPRIGHT")
+    popup.Close:SetScript("OnClick", function() release(popup) end)
+    popup.Ineligible = popup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    popup.Ineligible:SetPoint("LEFT", popup.Buttons.need, "LEFT")
+    popup.Ineligible:SetPoint("RIGHT", popup.Close, "LEFT", -8, 0)
+    popup.Ineligible:SetJustifyH("LEFT")
+
     -- How the player asks for it, when that changes its price; ticked before answering.
     local first = popup.Buttons.need
     popup.Tank = Dialogs.CreateCheckbox(popup, L["Off-spec as a tank"], first, "BOTTOMLEFT", 0, -14)
@@ -212,7 +251,6 @@ local function createPopup()
     popup.Status:SetPoint("RIGHT", popup.Time, "LEFT", -8, 0)
     popup.Status:SetJustifyH("LEFT")
     popup.Status:SetWordWrap(false)
-    popup.Status:SetText(L["Answer before the time is up; no answer is a pass."])
 
     local elapsed = 0
     popup:SetScript("OnUpdate", function(self, delta)
@@ -260,7 +298,8 @@ local function show(roll, from)
     popup.OffHand:SetShown(roll.gps.offHand ~= nil and not hunter)
     -- Off-hand alone takes the tank's place.
     popup.OffHandSpot:SetPoint("LEFT", popup.Buttons.need, "BOTTOMLEFT", popup.Tank:IsShown() and OFF_HAND_X or 0, -14)
-    popup:SetHeight((popup.Tank:IsShown() or popup.OffHand:IsShown()) and HEIGHT_WITH_USES or HEIGHT)
+    popup.ineligible = ineligible[from.guid] and ineligible[from.guid][roll.id]
+    showAnswers(popup)
     popup.Bar:SetMinMaxValues(0, math.max(roll.seconds, 1))
 
     shown[#shown + 1] = popup
@@ -285,6 +324,25 @@ Comm.On("R", function(body, sender)
     received[#received + 1] = roll.id
 end)
 
+-- Those who can't get an item: the player's popup says so, now or when it comes.
+Comm.On("E", function(body, sender)
+    local id, reason, names = Loot.ParseIneligible(body)
+    local me = Current.UnitName("player")
+    if not id or not me then return end
+    for _, name in ipairs(names) do
+        if name == me then
+            ineligible[sender.guid] = ineligible[sender.guid] or {}
+            ineligible[sender.guid][id] = reason
+            local popup = find(sender.guid, id)
+            if popup then
+                popup.ineligible = reason
+                showAnswers(popup)
+            end
+            return
+        end
+    end
+end)
+
 Comm.On("P", function(body, sender)
     local players, list = Loot.ParsePriorities(body)
     local known = priorities[sender.guid]
@@ -301,6 +359,7 @@ end)
 
 -- Answers closed, or the item gone: its popup closes.
 Comm.On("C", function(body, sender)
+    if ineligible[sender.guid] then ineligible[sender.guid][body] = nil end
     local popup = find(sender.guid, body)
     if popup then release(popup) end
 end)

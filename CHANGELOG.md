@@ -7,6 +7,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 ### Added
 
 - The master looter's loot, for every player of the group: a window that opens by itself when the master looter lists an item, with the items, who answered what and their rolls, and the winners. *Show the master looter's loot*, in the window and in *Options › Loot*, keeps it closed when unticked.
+- Players who can't get an item pass, "Not eligible": for a soulbound item, those the game won't give it to (not there when the boss died); for an item of certain classes, the players of other classes. Their popup says why, with only *Close*, and closes with the others; their answer doesn't count unless the master looter sets it by hand.
 
 ### Changed
 

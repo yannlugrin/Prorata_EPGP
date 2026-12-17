@@ -144,6 +144,8 @@ end
 --   K;<id>,<id>,…                                  the items received, not answered yet
 --   A;<id>;<response>;<tank 0|1>;<off-hand 0|1>     an answer, or a changed one
 --   C;<id>                                         answers closed
+--   E;<id>;<reason>;<name>,<name>,…                 those who can't get the item, in parts: their popup says so;
+--                                                  reason l not there when it dropped, c not for their class
 --   X;<id>                                         the item is gone: no longer sent (closing its answers closes its
 --                                                  popups), still heard from older versions
 -- The master looter's list, shown to the group (an item's <drop> names it from the moment it's listed):
@@ -154,7 +156,8 @@ end
 --   U;<drop>;<part>/<parts>;<guid>=<r>=<roll>=<flags>=<priority x 100>,…  its candidates, in parts, with what the
 --                                                  master looter ranks them by (the windows rank them alike, Loot.Order):
 --                                                  r n/o/g/p or none; flags t tank, o off-hand, a the add-on received it,
---                                                  h set by the master looter, m below the minimum EP, g a guest;
+--                                                  h set by the master looter, m below the minimum EP, g a guest,
+--                                                  x not eligible (pass, their answer ignored);
 --                                                  priority empty without a roster. Part 0/0: only those changed, the
 --                                                  others kept
 --   W;<drop>[;<guid>;<outcome>;<use>;<GP>;<priority x 100>]  its winner, or none (an award undone), with their
@@ -287,6 +290,46 @@ function Loot.ParsePriorities(body)
     return tonumber(f[1]), list
 end
 
+-- Why a player can't get an item: not there when it dropped, not for their class.
+---@alias Prorata.LootIneligible "loot"|"class"
+local INELIGIBLE_CODES = { loot = "l", class = "c" }
+local INELIGIBLE_REASONS = { l = "loot", c = "class" }
+
+---Those who can't get an item sent, by name, in as many E messages as they need.
+---@param id string
+---@param reason Prorata.LootIneligible
+---@param names string[]
+---@return string[]
+function Loot.IneligibleMessages(id, reason, names)
+    local messages, current = {}, nil
+    local head = ("E;%s;%s;"):format(id, INELIGIBLE_CODES[reason])
+    for _, name in ipairs(names) do
+        if current and #current + 1 + #name > Loot.MAX_MESSAGE then
+            messages[#messages + 1] = current
+            current = nil
+        end
+        current = current and (current .. "," .. name) or (head .. name)
+    end
+    if current then messages[#messages + 1] = current end
+    return messages
+end
+
+---The fields of an E message, after "E;"; nil when it isn't one.
+---@param body string
+---@return string? id
+---@return Prorata.LootIneligible? reason
+---@return string[] names
+function Loot.ParseIneligible(body)
+    local f = split(body, ";", 3)
+    local reason = INELIGIBLE_REASONS[f[2] or ""]
+    if #f < 3 or f[1] == "" or not reason then return nil, nil, {} end
+    local names = {}
+    for _, name in ipairs(split(f[3], ",")) do
+        if name ~= "" then names[#names + 1] = name end
+    end
+    return f[1], reason, names
+end
+
 ---The items received, in as many K messages as they need.
 ---@param ids string[]
 ---@return string[]
@@ -304,6 +347,37 @@ function Loot.ReceivedMessages(ids)
 end
 
 local RESPONSES = { need = true, offSpec = true, greed = true, pass = true }
+
+-- Who can get an item ---------------------------------------------------------------------------------------------
+
+---The classes an item is for, from its tooltip's lines: the line the game writes from `format` ("Classes: %s"), its
+---class names joined by `delimiter` and found in `names` (a class's name, as the game writes it, to its file name);
+---nil for an item any class can get.
+---@param lines string[]
+---@param format string
+---@param delimiter string
+---@param names table<string, string>
+---@return table<string, true>?
+function Loot.AllowedClasses(lines, format, delimiter, names)
+    local before, after = format:match("^(.-)%%s(.*)$")
+    if not before then return nil end
+    local function escape(s) return (s:gsub("[%^%$%(%)%%%.%[%]%*%+%-%?]", "%%%0")) end
+    local pattern = "^" .. escape(before) .. "(.+)" .. escape(after) .. "$"
+    for _, line in ipairs(lines) do
+        local list = line:match(pattern)
+        if list then
+            local classes, start = {}, 1
+            while start <= #list + 1 do
+                local at = list:find(delimiter, start, true) or (#list + 1)
+                local file = names[list:sub(start, at - 1)]
+                if file then classes[file] = true end
+                start = at + #delimiter
+            end
+            return next(classes) and classes or nil
+        end
+    end
+    return nil
+end
 
 -- The master looter's list ----------------------------------------------------------------------------------------
 
@@ -352,6 +426,7 @@ end
 ---@field tie "won"|"lost"|nil given by Loot.Order
 ---@field belowMinEP boolean?
 ---@field guest boolean? not a member of the roster
+---@field notEligible boolean? can't get the item: a pass, their answer ignored
 
 ---A candidate as a U message writes them.
 ---@param c Prorata.ViewCandidate
@@ -359,6 +434,7 @@ end
 function Loot.CandidatePart(c)
     local flags = (c.tank and "t" or "") .. (c.offHand and "o" or "") .. (c.addon and "a" or "")
         .. (c.byHand and "h" or "") .. (c.belowMinEP and "m" or "") .. (c.guest and "g" or "")
+        .. (c.notEligible and "x" or "")
     return ("%s=%s=%s=%s=%s"):format((c.guid:gsub("^Player%-", "")), RESPONSE_CODES[c.response] or "",
         c.roll and tostring(c.roll) or "", flags, c.priority and tostring(shown(c.priority)) or "")
 end
@@ -417,7 +493,7 @@ function Loot.ParseCandidates(body)
             local function has(flag) return flags:find(flag, 1, true) ~= nil end
             list[#list + 1] = { guid = "Player-" .. guid, response = CODE_RESPONSES[response], roll = tonumber(roll),
                 tank = has("t"), offHand = has("o"), addon = has("a"), byHand = has("h"), belowMinEP = has("m"),
-                guest = has("g"), priority = tonumber(priority) and tonumber(priority) / 100 }
+                guest = has("g"), notEligible = has("x"), priority = tonumber(priority) and tonumber(priority) / 100 }
         end
     end
     return f[1], tonumber(part), tonumber(parts), list

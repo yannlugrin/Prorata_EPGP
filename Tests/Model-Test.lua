@@ -2546,6 +2546,33 @@ do
         response = candidates[8].response, roll = candidates[8].roll, tank = candidates[8].tank,
         offHand = candidates[8].offHand, addon = candidates[8].addon, byHand = candidates[8].byHand, priority = 2.5,
         belowMinEP = candidates[8].belowMinEP, guest = candidates[8].guest }), "a candidate's part with their new priority")
+    local _, _, _, notEligible = Loot.ParseCandidates(Loot.CandidateMessages(drop, { { guid = "Player-1-2",
+        response = "pass", notEligible = true } })[1]:sub(3))
+    check(notEligible ~= nil and notEligible[1].notEligible and notEligible[1].response == "pass",
+        "a candidate not eligible comes back so")
+    local names = { ["Guerrier"] = "WARRIOR", ["Paladin"] = "PALADIN", ["Prêtre"] = "PRIEST" }
+    local allowed = Loot.AllowedClasses({ "Tête", "Classes : Guerrier, Prêtre", "Niveau 60 requis" }, "Classes : %s",
+        ", ", names)
+    check(allowed ~= nil and allowed.WARRIOR and allowed.PRIEST and not allowed.PALADIN,
+        "an item's classes, from its tooltip line, French")
+    check(Loot.AllowedClasses({ "Head", "Plate" }, "Classes: %s", ", ", names) == nil, "no class line: any class")
+    check(Loot.AllowedClasses({ "Classes: Mage (100%)" }, "Classes: %s", ", ", names) == nil,
+        "a class line with no known class: any class")
+    local many = {}
+    for i = 1, 30 do many[i] = ("Firstname%02d Surname"):format(i) end
+    local ineligible = Loot.IneligibleMessages("drop#3", "loot", many)
+    local namesBack, allFit = {}, true
+    for _, text in ipairs(ineligible) do
+        allFit = allFit and #text <= Loot.MAX_MESSAGE
+        local itemId, reason, got = Loot.ParseIneligible(text:sub(3))
+        allFit = allFit and itemId == "drop#3" and reason == "loot"
+        for _, name in ipairs(got) do namesBack[#namesBack + 1] = name end
+    end
+    check(#ineligible > 1 and allFit and #namesBack == 30 and namesBack[30] == many[30],
+        "those not eligible, in parts within the size, come back with the item and reason")
+    local _, classReason = Loot.ParseIneligible(Loot.IneligibleMessages("i", "class", { "A" })[1]:sub(3))
+    check(classReason == "class", "not for their class comes back so")
+    check(Loot.ParseIneligible("i;z;A") == nil, "an unknown reason isn't read")
     local none = Loot.CandidateMessages(drop, {})
     local _, p1, pn, empty = Loot.ParseCandidates(none[1]:sub(3))
     check(#none == 1 and p1 == 1 and pn == 1 and empty ~= nil and #empty == 0, "no candidate: one empty part")

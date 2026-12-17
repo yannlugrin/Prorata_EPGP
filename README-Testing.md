@@ -358,6 +358,15 @@ Two accounts in a group, master loot set to the first (no session needed; in a s
 - Untick *Show the master looter's loot* (in the window, or *Options › Loot*): looting a new body no longer opens it; tick it again and it does.
 - The master looter alone sees nothing of it: their own loot window is the one they use.
 
+## Players who can't get an item
+
+Two accounts in a group, master loot set to the first, in a sandbox (nothing reaches the ledger).
+
+- An item for certain classes (its tooltip says "Classes: …"), not the second account's class: loot it, *Roll all*. The second account's popup says "You can't get this item: it isn't for your class.", with only *Close* and no answer buttons; the X closes it too, without answering. On the master looter, the second account shows Pass, "Not eligible", at once; the answers close when the others have answered, and the popup closes with them. In the group's window, the second account shows Pass, "Not eligible".
+- A soulbound item (Bind on Pickup) the second account can't loot: the second account out of the instance when the boss dies, then back in the group's range. Loot the body and *Roll all* with its loot still open: the popup says "You can't get this item: you weren't there when it dropped.", and on the master looter, Pass, "Not eligible". The same item sent with the body's loot closed isn't checked: everyone can answer.
+- Right-click the "Not eligible" player on the master looter and set Need: the note goes, and they can be awarded the item.
+- An item any class can get, both there at the kill: both get the usual popup.
+
 ## Giving the loot by master loot
 
 A group (a friend without the add-on is enough) with master loot set to you. As master looter, the window takes the items of the group's loot threshold and better (your portrait's menu › *Loot Threshold*, Rare for a dungeon), whatever *Loot window: items from* says: the empty list's text names it ("loot one (Rare and better)"). Changing the threshold changes what the next body adds. Items added by hand are never given: only those taken from a body's loot.

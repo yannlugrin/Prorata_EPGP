@@ -71,7 +71,11 @@
         "StaticPopup_StandardEditBoxOnEscapePressed",
         "StaticPopup_Show",
         "YES",
-        "NO"
+        "NO",
+        "ITEM_CLASSES_ALLOWED",
+        "LIST_DELIMITER",
+        "LOCALIZED_CLASS_NAMES_MALE",
+        "LOCALIZED_CLASS_NAMES_FEMALE"
     ],
     "Lua.type.weakUnionCheck": true
 }

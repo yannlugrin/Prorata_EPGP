@@ -71,6 +71,8 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field addon boolean? the add-on answered for them: received, or their answer
 ---@field byHand boolean? their response set by the master looter
 ---@field answered { response: Prorata.Response, tank: boolean?, offHand: boolean? }? their own answer, by the add-on
+---@field notEligible boolean? can't get the item (not there when it dropped, not for their class): a pass, their answer
+---ignored until the master looter sets their response
 
 ---@type Prorata.LootItem[]
 local items = {}
@@ -638,7 +640,7 @@ end
 local function setResponse(guid, response)
     if not selected then return end
     local candidate = addCandidate(selected, guid)
-    candidate.response, candidate.byHand = response, true
+    candidate.response, candidate.byHand, candidate.notEligible = response, true, nil
     candidate.roll = candidate.roll or Loot.Roll()
     award.edited = false
     window:Refresh()
@@ -822,6 +824,7 @@ local function initCandidateRow(row, entry)
     if entry.belowMinEP then notes[#notes + 1] = L["Below min EP"] end
     if not entry.member then notes[#notes + 1] = L["Guest"] end
     local candidate = selected and candidateOf(selected, entry.guid)
+    if candidate and candidate.notEligible then notes[#notes + 1] = L["Not eligible"] end
     if candidate and candidate.answered then
         if changedByHand(candidate) then notes[#notes + 1] = L["Changed by you"] end
     elseif candidate and candidate.byHand then
@@ -999,8 +1002,12 @@ local function tick()
     end
 end
 
+-- Defined with the giving, which knows the loot's slots: those who can't get an item set to pass, by reason.
+---@type fun(guild: Prorata.Guild, item: Prorata.LootItem): table<Prorata.LootIneligible, string[]>
+local markIneligible
+
 ---Sends items to the group, the group's priorities first; each one's answers open for the answer time. An item sent
----again starts without candidates.
+---again starts without candidates; those who can't get it pass, and their popup says so.
 ---@param list Prorata.LootItem[]
 local function send(list)
     local guild = Current.Guild()
@@ -1018,6 +1025,11 @@ local function send(list)
         item.id = ("%s#%d"):format(item.drop, sentCount)
         item.sentAt, item.ends, item.open, item.receivedAll = GetTime(), GetTime() + seconds, true, false
         Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link))
+        for reason, names in pairs(markIneligible(guild, item)) do
+            if names[1] then
+                for _, message in ipairs(Loot.IneligibleMessages(item.id, reason, names)) do Comm.Send(message) end
+            end
+        end
     end
     if not ticker then ticker = C_Timer.NewTicker(1, tick) end
     window:Refresh()
@@ -1068,6 +1080,12 @@ Comm.On("A", function(body, sender)
         if item.id == id and item.open then
             Current.Record(Current.Guild(), { sender })
             local candidate = addCandidate(item, sender.guid)
+            -- Not eligible: their answer doesn't count.
+            if candidate.notEligible then
+                candidate.addon = true
+                closeIfAllAnswered(item)
+                return
+            end
             candidate.addon, candidate.byHand = true, false
             -- Need as a tank by their group role; off-spec as a tank as they say; the off-hand as they say.
             if response == "need" then tank = sender.tank end
@@ -1157,7 +1175,7 @@ local function publishNow()
             local byGuid = {}
             for _, c in ipairs(item.candidates) do
                 ---@cast c Prorata.LootCandidate
-                if c.answered or c.byHand or Loot.CanWin(c.response) then byGuid[c.guid] = c end
+                if c.answered or c.byHand or c.notEligible or Loot.CanWin(c.response) then byGuid[c.guid] = c end
             end
             -- Without a roster: no priority to rank by.
             local ranking = roster and rankingOf(guild, item) or item.candidates
@@ -1169,7 +1187,7 @@ local function publishNow()
                     local view = { guid = c.guid, response = c.response, roll = c.roll, tank = c.tank,
                         offHand = c.offHand, addon = c.addon, byHand = c.byHand and (not c.answered or changedByHand(c)),
                         priority = roster and r.priority or nil, belowMinEP = roster and r.belowMinEP or nil,
-                        guest = roster and not r.member or nil }
+                        guest = roster and not r.member or nil, notEligible = c.notEligible }
                     list[#list + 1] = view
                     parts[c.guid] = Loot.CandidatePart(view)
                     if said.candidates and said.candidates[c.guid] ~= parts[c.guid] then
@@ -1265,6 +1283,68 @@ local function masterLootIndexOf(slot, guid)
             end
         end
     end
+end
+
+-- The game's class names, as its tooltips write them, to their file names.
+---@type table<string, string>?
+local classNames
+
+---@return table<string, string>
+local function classNamesMap()
+    if classNames then return classNames end
+    classNames = {}
+    for _, names in ipairs({ LOCALIZED_CLASS_NAMES_MALE or {}, LOCALIZED_CLASS_NAMES_FEMALE or {} }) do
+        for file, name in pairs(names) do classNames[name] = file end
+    end
+    if C_CreatureInfo and C_CreatureInfo.GetClassInfo then
+        for classID = 1, 20 do
+            local info = C_CreatureInfo.GetClassInfo(classID)
+            if info then classNames[info.className] = info.classFile end
+        end
+    end
+    return classNames
+end
+
+---The classes an item is for, from its tooltip; nil for any class, or when the game doesn't say.
+---@param link string
+---@return table<string, true>?
+local function allowedClasses(link)
+    if not (C_TooltipInfo and C_TooltipInfo.GetHyperlink and ITEM_CLASSES_ALLOWED) then return nil end
+    local data = C_TooltipInfo.GetHyperlink(link)
+    local lines = {}
+    for _, line in ipairs(data and data.lines or {}) do
+        if line.leftText then lines[#lines + 1] = line.leftText end
+    end
+    return Loot.AllowedClasses(lines, ITEM_CLASSES_ALLOWED, LIST_DELIMITER or ", ", classNamesMap())
+end
+
+local BIND_ON_PICKUP = Enum and Enum.ItemBind and Enum.ItemBind.OnAcquire or 1
+
+-- Those who can't get an item: a soulbound item the game won't give them by master loot (it binds to whoever loots
+-- it, who can trade it only to those who could have looted it), checked while its body's loot is open; an item for
+-- other classes than theirs. They pass, and their answers don't count.
+markIneligible = function(guild, item)
+    local out = { loot = {}, class = {} }
+    local bindType = select(14, C_Item.GetItemInfo(item.link))
+    local slot = bindType == BIND_ON_PICKUP and lootSlotOf(item) or nil
+    local classes = allowedClasses(item.link)
+    for _, candidate in ipairs(item.candidates) do
+        ---@cast candidate Prorata.LootCandidate
+        local member = groupMember(candidate.guid)
+        local reason
+        if member and slot and not masterLootIndexOf(slot, candidate.guid) then
+            reason = "loot"
+        elseif classes then
+            local class = Lists.ClassOf(guild, candidate.guid) or (member and member.class)
+            if class and not classes[class] then reason = "class" end
+        end
+        if reason then
+            candidate.response, candidate.notEligible, candidate.byHand = "pass", true, false
+            candidate.roll = candidate.roll or Loot.Roll()
+            if member then out[reason][#out[reason] + 1] = member.name end
+        end
+    end
+    return out
 end
 
 ---Gives an awarded item to its winner by master loot, when its body's loot is open; else it waits for it.

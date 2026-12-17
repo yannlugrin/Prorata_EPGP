@@ -260,6 +260,7 @@ local function initCandidateRow(row, candidate)
     if candidate.tie == "lost" then notes[#notes + 1] = L["Tie, lost the roll"] end
     if candidate.belowMinEP then notes[#notes + 1] = L["Below min EP"] end
     if candidate.guest then notes[#notes + 1] = L["Guest"] end
+    if candidate.notEligible then notes[#notes + 1] = L["Not eligible"] end
     if candidate.byHand then notes[#notes + 1] = L["Set by the master looter"] end
     row.note:SetText(table.concat(notes, ", "))
     row:SetAlpha((candidate.rank and not candidate.belowMinEP) and 1 or 0.6)
