@@ -13,6 +13,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 - The *Prices* tab shows to every player again, with *Check other items' prices*: shift-click, drop or type the ID of any item to see its type, its price and where it comes from (set by hand, temporary, the formula, or none).
 - The *Prices* tab: *Change price*, *Confirm price* and *Back to the formula* move to an item's right-click menu.
+- The *Prices* tab and the *Check prices* window: shift-click an item to link it in the chat, ctrl-click to try it on.
 - The *Prices* tab shows the chosen roster's ruleset, the roster chosen at its top as in the other tabs, in place of a ruleset dropdown.
 - The *Rosters* tab: *Rename*, *Archive* and *Delete* move to a roster's right-click menu; *My default roster* moves to the members' title line; the buttons line up with their columns.
 - An item awarded to a player who can't receive it by master loot (too far away, out of the instance) goes to the master looter's bags, to trade to them, in place of waiting for the loot to be opened again.

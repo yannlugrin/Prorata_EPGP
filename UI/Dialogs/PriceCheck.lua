@@ -130,7 +130,7 @@ end
 local function initRow(row, link)
     if not row.Icon then
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-        row:RegisterForClicks("RightButtonUp")
+        row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         row.Icon = row:CreateTexture(nil, "ARTWORK")
         row.Icon:SetSize(ICON_SIZE, ICON_SIZE)
         row.Icon:SetPoint("LEFT", 4, 0)
@@ -151,7 +151,11 @@ local function initRow(row, link)
         row.Type:SetPoint("RIGHT", row.Note, "LEFT", -6, 0)
         row.Type:SetJustifyH("LEFT")
         row.Type:SetWordWrap(false)
-        row:SetScript("OnClick", function(self)
+        row:SetScript("OnClick", function(self, button)
+            if button == "LeftButton" then
+                HandleModifiedItemClick(self.link)
+                return
+            end
             MenuUtil.CreateContextMenu(self, function(_, root)
                 root:CreateButton(L["Remove from the list"], function() remove(self.link) end)
             end)

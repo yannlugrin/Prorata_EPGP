@@ -137,6 +137,7 @@ local function createRow(row)
     row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     row:SetScript("OnClick", function(self, button)
         local line = self:GetElementData()
+        if button == "LeftButton" and line.link and HandleModifiedItemClick(line.link) then return end
         selected = line.id
         panel:Refresh()
         if button == "RightButton" and Current.Can("config") then openMenu(self, line) end

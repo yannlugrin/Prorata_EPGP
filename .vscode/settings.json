@@ -54,6 +54,7 @@
         "ChatFrameUtil",
         "ITEM_QUALITY_COLORS",
         "CLOSE",
+        "HandleModifiedItemClick",
         "MinimalSliderWithSteppersMixin",
         "StaticPopup_ShowGenericConfirmation",
         "StaticPopup_ShowCustomGenericInputBox",
