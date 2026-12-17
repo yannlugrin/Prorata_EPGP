@@ -126,7 +126,18 @@ end
 ---@param popup Prorata.LootPopup
 local function showAnswers(popup)
     local reason = popup.ineligible
-    for _, button in pairs(popup.Buttons) do button:SetShown(not reason) end
+    -- The answers the ruleset leaves open, side by side from the left.
+    local closed = popup.roll and popup.roll.closed or {}
+    local x = 0
+    for _, response in ipairs(RESPONSES) do
+        local button = popup.Buttons[response]
+        button:SetShown(not reason and not closed[response])
+        if not closed[response] then
+            button:ClearAllPoints()
+            button:SetPoint("TOPLEFT", popup.Icon, "BOTTOMLEFT", x, -10)
+            x = x + BUTTON_WIDTH + BUTTON_GAP
+        end
+    end
     popup.Close:SetShown(reason ~= nil)
     popup.Ineligible:SetShown(reason ~= nil)
     popup.Ineligible:SetText(reason and INELIGIBLE_TEXTS[reason] or "")
@@ -216,7 +227,7 @@ local function createPopup()
     -- Not eligible: why, in the buttons' place, and only closing.
     popup.Close = ns.Lists.CreateButton(popup, CLOSE)
     popup.Close:SetSize(BUTTON_WIDTH, BUTTON_HEIGHT)
-    popup.Close:SetPoint("TOPRIGHT", popup.Buttons.pass, "TOPRIGHT")
+    popup.Close:SetPoint("TOPLEFT", popup.Icon, "BOTTOMLEFT", (#RESPONSES - 1) * (BUTTON_WIDTH + BUTTON_GAP), -10)
     popup.Close:SetScript("OnClick", function() release(popup) end)
     popup.Ineligible = popup:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     popup.Ineligible:SetPoint("LEFT", popup.Buttons.need, "LEFT")
@@ -294,7 +305,8 @@ local function show(roll, from)
     -- The uses asked here, when the master looter sent their GPs; a hunter's comes from the class.
     local _, class = UnitClass("player")
     local hunter = roll.gps.hunter ~= nil and class == "HUNTER"
-    popup.Tank:SetShown(roll.gps.tank ~= nil and not hunter)
+    -- Off-spec as a tank, only with off-spec open.
+    popup.Tank:SetShown(roll.gps.tank ~= nil and not hunter and not (roll.closed and roll.closed.offSpec))
     popup.OffHand:SetShown(roll.gps.offHand ~= nil and not hunter)
     -- Off-hand alone takes the tank's place.
     popup.OffHandSpot:SetPoint("LEFT", popup.Buttons.need, "BOTTOMLEFT", popup.Tank:IsShown() and OFF_HAND_X or 0, -14)

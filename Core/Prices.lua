@@ -19,6 +19,8 @@ ns.Prices = Prices
 ---@field offsets table<string, number> the quality offsets, by key of Prices.QUALITY_KEYS
 ---@field uses table<string, boolean> whether each use ("hunter", "tank", "offHand") changes a weapon's or a shield's
 ---price
+---@field offSpecRoll boolean whether the players can answer off-spec to an item sent
+---@field greedRoll boolean whether the players can answer greed to an item sent
 ---@field offSpecPercent number the share of the price an off-spec win costs
 ---@field greedPercent number the share of the price a greed win costs
 ---@field mods table<string, number> the slot modifiers, and those by use in their place
@@ -31,6 +33,8 @@ Prices.DEFAULTS = {
     offsets = { uncommon = -2, rare = -1, epic = 0, legendary = 1 },
     -- Each use its own prices, or the slot's.
     uses = { hunter = true, tank = true, offHand = true },
+    offSpecRoll = true,
+    greedRoll = true,
     offSpecPercent = 0,
     greedPercent = 0,
     mods = {

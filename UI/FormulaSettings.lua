@@ -559,11 +559,38 @@ end
 
 local outcomesY = usesY + 5 + GAP
 addSection(L["Off-spec and greed"], outcomesY)
-addNumber("offSpecPercent", L["Off-spec costs"], L["The share of the price an off-spec win costs."],
-    COLUMNS[1].label, COLUMNS[1].field, outcomesY + 1, "%")
--- Greed under off-spec.
-addNumber("greedPercent", L["Greed costs"], L["The share of the price a greed win costs."],
-    COLUMNS[1].label, COLUMNS[1].field, outcomesY + 2, "%")
+-- A column each: its switch, then its share of the price, only with it on.
+local OUTCOME_SWITCHES = {
+    { "offSpecRoll", "offSpecPercent", L["Off-spec rolls"], L["The players can answer off-spec to an item sent."],
+        L["Off-spec costs"], L["The share of the price an off-spec win costs."] },
+    { "greedRoll", "greedPercent", L["Greed rolls"], L["The players can answer greed to an item sent."],
+        L["Greed costs"], L["The share of the price a greed win costs."] },
+}
+for i, outcome in ipairs(OUTCOME_SWITCHES) do
+    local column = COLUMNS[i]
+    local switch = Dialogs.CreateCheckbox(body, outcome[3], body, "TOPLEFT", column.label, y(outcomesY + 1))
+    switch:SetScript("OnClick", function(self)
+        if not ns.Current.Can("config") then
+            self:SetChecked(not self:GetChecked())
+            return
+        end
+        setSetting(outcome[1], self:GetChecked() == true)
+        ns.Changed()
+    end)
+    addTooltip(switch, outcome[3], outcome[4] .. "\n\n"
+        .. L["Unticked, its button is gone, and the master looter can't choose it either."])
+    local input = addNumber(outcome[2], outcome[5], outcome[6], column.label, column.field, outcomesY + 2, "%")
+    fields[#fields + 1] = {
+        Refresh = function(_, enabled)
+            local on = ns.data ~= nil and Prices.Settings(shownRuleset())[outcome[1]]
+            switch:SetChecked(on)
+            switch:SetEnabled(enabled)
+            switch.Text:SetFontObject(enabled and "GameFontHighlight" or "GameFontDisable")
+            input:SetEnabled(enabled and on)
+            input:SetTextColor(((enabled and on) and HIGHLIGHT_FONT_COLOR or GRAY_FONT_COLOR):GetRGB())
+        end,
+    }
+end
 
 -- The body's height, down to its last line; then it scrolls.
 body:SetHeight(-y(outcomesY + 2) + ROW)

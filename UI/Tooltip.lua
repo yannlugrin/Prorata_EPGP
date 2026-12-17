@@ -28,10 +28,18 @@ local function addPrice(tooltip)
         tooltip:AddLine(L["Prorata: %s"]:format(text), NORMAL_FONT_COLOR:GetRGB())
     end
     local settings = Prices.Settings(ruleset)
+    -- The off-spec and greed prices, of the answers open in the ruleset.
     if settings.offSpecPercent > 0 or settings.greedPercent > 0 then
-        tooltip:AddLine(L["Off-spec: %s GP, greed: %s GP"]:format(
-            Prices.ForOutcome(settings, price, "offSpec"),
-            Prices.ForOutcome(settings, price, "greed")), HIGHLIGHT_FONT_COLOR:GetRGB())
+        local offSpec, greed = Prices.ForOutcome(settings, price, "offSpec"), Prices.ForOutcome(settings, price, "greed")
+        local line
+        if settings.offSpecRoll and settings.greedRoll then
+            line = L["Off-spec: %s GP, greed: %s GP"]:format(offSpec, greed)
+        elseif settings.offSpecRoll then
+            line = L["Off-spec: %s GP"]:format(offSpec)
+        elseif settings.greedRoll then
+            line = L["Greed: %s GP"]:format(greed)
+        end
+        if line then tooltip:AddLine(line, HIGHLIGHT_FONT_COLOR:GetRGB()) end
     end
 end
 

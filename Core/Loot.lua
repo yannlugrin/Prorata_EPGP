@@ -139,7 +139,8 @@ end
 
 -- Messages ---------------------------------------------------------------------------------------
 -- Between the master looter and the group, each "<kind>;<fields>", at most 255 bytes:
---   R;<id>;<seconds>;<GPs>;<roster>;<item link>  an item sent: answer within the seconds
+--   R;<id>;<seconds>;<GPs>;<roster>;<item link>  an item sent: answer within the seconds; among the GPs, "!og"
+--                                                  says which answers the ruleset turned off, o off-spec, g greed
 --   P;<players>;<name>=<priority x 100>=<rank>,…  the group's priorities in the roster, in parts
 --   K;<id>,<id>,…                                  the items received, not answered yet
 --   A;<id>;<response>;<tank 0|1>;<off-hand 0|1>     an answer, or a changed one
@@ -203,14 +204,26 @@ local function number(n)
     return tostring(math.floor(n + 0.5))
 end
 
+-- The answers a ruleset can turn off, and their code in an R message.
+local CLOSED_CODES = { offSpec = "o", greed = "g" }
+local CODE_CLOSED = { o = "offSpec", g = "greed" }
+
+---The answers the ruleset's settings turn off: off-spec, greed.
+---@param settings Prorata.PriceSettings
+---@return table<Prorata.Response, true>
+function Loot.Closed(settings)
+    return { offSpec = not settings.offSpecRoll or nil, greed = not settings.greedRoll or nil }
+end
+
 ---An item sent to the group.
 ---@param id string
 ---@param seconds integer
 ---@param gps Prorata.LootGPs
 ---@param rosterName string
 ---@param link string
+---@param closed table<Prorata.Response, true>? the answers turned off, from Loot.Closed
 ---@return string
-function Loot.RollMessage(id, seconds, gps, rosterName, link)
+function Loot.RollMessage(id, seconds, gps, rosterName, link, closed)
     local parts = {}
     for _, code in ipairs(USE_ORDER) do
         local gp = gps[USE_CODES[code]]
@@ -219,6 +232,12 @@ function Loot.RollMessage(id, seconds, gps, rosterName, link)
             parts[#parts + 1] = ("%s=%s/%s/%s"):format(code, show(gp.need), show(gp.offSpec), show(gp.greed))
         end
     end
+    -- After the GPs, where an older version skips it.
+    local off = ""
+    for _, response in ipairs({ "offSpec", "greed" }) do
+        if closed and closed[response] then off = off .. CLOSED_CODES[response] end
+    end
+    if off ~= "" then parts[#parts + 1] = "!" .. off end
     -- The roster's name, without the separator, short enough for the link.
     local room = Loot.MAX_MESSAGE - #("R;%s;%d;%s;;%s"):format(id, seconds, table.concat(parts, ","), link)
     local name = rosterName:gsub(";", ","):sub(1, math.max(room, 0))
@@ -231,6 +250,7 @@ end
 ---@field gps Prorata.LootGPs
 ---@field roster string the roster's name
 ---@field link string
+---@field closed table<Prorata.Response, true> the answers turned off
 
 ---The fields of an R message, after "R;"; nil when it isn't one.
 ---@param body string
@@ -239,14 +259,18 @@ function Loot.ParseRoll(body)
     local f = split(body, ";", 5)
     local seconds = tonumber(f[2])
     if #f < 5 or f[1] == "" or not seconds or not f[5]:find("|Hitem:", 1, true) then return nil end
-    local gps = {}
+    local gps, closed = {}, {}
     for _, part in ipairs(f[3] == "" and {} or split(f[3], ",")) do
         local code, need, offSpec, greed = part:match("^(%a)=([%d.]+)/([%d.]+)/([%d.]+)$")
         if code and USE_CODES[code] then
             gps[USE_CODES[code]] = { need = tonumber(need), offSpec = tonumber(offSpec), greed = tonumber(greed) }
         end
+        local off = part:match("^!(%a+)$")
+        for c in (off or ""):gmatch(".") do
+            if CODE_CLOSED[c] then closed[CODE_CLOSED[c]] = true end
+        end
     end
-    return { id = f[1], seconds = seconds, gps = gps, roster = f[4], link = f[5] }
+    return { id = f[1], seconds = seconds, gps = gps, roster = f[4], link = f[5], closed = closed }
 end
 
 ---A player's priority in the roster, and their rank in the group by it; rank nil for a guest.

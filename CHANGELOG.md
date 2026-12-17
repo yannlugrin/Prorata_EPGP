@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- *Off-spec rolls* and *Greed rolls* in *Options › GP formula*, per ruleset, ticked by default: unticked, that answer's button is gone from the loot popups, the master looter can't choose it, and an older version's answer of it counts as a pass.
+
 ## [0.4.0] - 2026-12-17
 
 Every player of the group can now follow the master looter's loot: its items, the answers and rolls once closed, and the winners. To see it, update Prorata; an older version still answers the loot popups as before.

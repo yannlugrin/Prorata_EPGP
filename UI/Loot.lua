@@ -53,6 +53,7 @@ local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-han
 ---@field open boolean? its answers are open
 ---@field sentAt number? GetTime() when it was sent
 ---@field receivedAll boolean? the "received" have had time to come
+---@field closed table<Prorata.Response, true>? the answers its ruleset turned off when it was sent
 ---@field source string? the body it was looted from, by GUID; nil for an item added by hand
 ---@field slot integer? its slot in that body's loot
 ---@field toGive boolean? awarded, to give to its winner by master loot
@@ -767,11 +768,16 @@ local function initCandidateRow(row, entry)
             local guid = self.entry.guid
             if button == "RightButton" then
                 MenuUtil.CreateContextMenu(self, function(_, root)
+                    -- Without the answers turned off in the ruleset.
+                    local closed = selected and selected.closed
+                        or Loot.Closed(Prices.Settings(rulesetOf(Current.Guild())))
                     for _, response in ipairs(RESPONSES) do
-                        root:CreateRadio(RESPONSE_TEXTS[response], function()
-                            local candidate = selected and candidateOf(selected, guid)
-                            return candidate ~= nil and candidate.response == response
-                        end, function() setResponse(guid, response) end)
+                        if not closed[response] then
+                            root:CreateRadio(RESPONSE_TEXTS[response], function()
+                                local candidate = selected and candidateOf(selected, guid)
+                                return candidate ~= nil and candidate.response == response
+                            end, function() setResponse(guid, response) end)
+                        end
                     end
                     -- Their own answer back, once changed.
                     local answering = selected and candidateOf(selected, guid)
@@ -1024,7 +1030,9 @@ local function send(list)
         -- Its drop in its name: the group's windows find it in their list.
         item.id = ("%s#%d"):format(item.drop, sentCount)
         item.sentAt, item.ends, item.open, item.receivedAll = GetTime(), GetTime() + seconds, true, false
-        Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link))
+        item.closed = Loot.Closed(Prices.Settings(rulesetOf(guild)))
+        Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link,
+            item.closed))
         for reason, names in pairs(markIneligible(guild, item)) do
             if names[1] then
                 for _, message in ipairs(Loot.IneligibleMessages(item.id, reason, names)) do Comm.Send(message) end
@@ -1087,6 +1095,8 @@ Comm.On("A", function(body, sender)
                 return
             end
             candidate.addon, candidate.byHand = true, false
+            -- An answer the ruleset turned off, from an older version: a pass.
+            if item.closed and item.closed[response] then response, tank, offHand = "pass", false, false end
             -- Need as a tank by their group role; off-spec as a tank as they say; the off-hand as they say.
             if response == "need" then tank = sender.tank end
             candidate.response, candidate.tank, candidate.offHand = response, tank, offHand

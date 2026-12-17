@@ -2451,8 +2451,21 @@ do
         and roll.link == link, "roll parsed, the link whole with its ;")
     check(roll ~= nil and roll.gps[""].need == 417 and roll.gps[""].greed == 104.4 and roll.gps.tank.need == 139
         and roll.gps.hunter == nil, "roll GPs parsed, decimals kept")
+    check(roll ~= nil and next(roll.closed) == nil, "a roll with every answer open")
     local noPrice = Loot.ParseRoll(Loot.RollMessage("x", 20, {}, "R", link):sub(3))
     check(noPrice ~= nil and next(noPrice.gps) == nil, "a roll without a price")
+    local closedSettings = ns.Prices.Settings({ priceSettings = { offSpecRoll = { value = false } } })
+    local closed = Loot.Closed(closedSettings)
+    check(closed.offSpec and not closed.greed, "off-spec turned off in the ruleset")
+    local closedMessage = Loot.RollMessage("x", 20, gps, "R", link, closed)
+    check(closedMessage == "R;x;20;d=417/0/104.4,t=139/0/35,!o;R;" .. link, "roll message, off-spec off: " .. closedMessage)
+    local closedRoll = Loot.ParseRoll(closedMessage:sub(3))
+    check(closedRoll ~= nil and closedRoll.closed.offSpec and not closedRoll.closed.greed and closedRoll.gps.tank.need == 139,
+        "the answers turned off come back, the GPs too")
+    local bothOff = Loot.ParseRoll(Loot.RollMessage("x", 20, {}, "R", link, { offSpec = true, greed = true }):sub(3))
+    check(bothOff ~= nil and bothOff.closed.offSpec and bothOff.closed.greed and next(bothOff.gps) == nil,
+        "both turned off, without a price")
+    check(not next(Loot.Closed(ns.Prices.Settings({}))), "by default, every answer is open")
     check(Loot.ParseRoll("x;20;;R;not a link") == nil and Loot.ParseRoll("x;soon;;R;" .. link) == nil,
         "a bad roll is refused")
     local long = Loot.RollMessage("x", 30, gps, ("A very long roster name "):rep(20), link)

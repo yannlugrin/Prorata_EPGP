@@ -410,6 +410,7 @@ Items that leave the loot without Prorata (the friend inside the instance, maste
 - Untick *Hunter*: a hunter pays the slot's price for a bow, and can now be asked the tank or off-hand use. Untick *Off-hand*: *In the off-hand* is no longer asked.
 - All three unticked: no brackets on any tooltip, nobody asked any use.
 - *Off-spec costs* 50: the tooltips add "Off-spec: N GP, greed: 0 GP".
+- *Off-spec rolls* and *Greed rolls*, ticked by default, each above its share. Untick *Greed rolls*: *Greed costs* greys out; the tooltips say "Off-spec: N GP" only. In a sandbox, send an item: the popups show *Need*, *Off-spec*, *Pass*, side by side from the left; the loot window's right-click menu has no *Greed*. Untick *Off-spec rolls* too: *Need* and *Pass* only, no *Off-spec as a tank*, no tooltip line. An item sent before the change keeps its buttons. Tick both back.
 - *Defaults*, confirm: every value back, the switch ticked. `/reload`: changes stay.
 - A rank without *Change the GP prices*: no *Defaults* button, "Read-only: your guild rank can't change the GP prices." in its place, every field and the switch greyed; the item preview still works.
 
