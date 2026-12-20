@@ -25,8 +25,8 @@ local EMPTY_TEXT_WIDTH = 400
 
 -- From right to left.
 local COLUMNS = {
-    { key = "state", width = 110, label = L["State"] },
-    { key = "items", width = 70, label = L["Items"], justify = "RIGHT", gap = 12 },
+    { key = "state", width = 110, label = L["State"], gap = 12 },
+    { key = "items", width = 70, label = L["Items"], justify = "RIGHT" },
     { key = "players", width = 70, label = L["Players"], justify = "RIGHT" },
 }
 local columnsWidth = Lists.LayOut(COLUMNS)
@@ -204,6 +204,13 @@ panel.HistoryButton:SetScript("OnClick", function()
     if opened then ns.HistoryTab:ShowSession(opened) end
 end)
 
+-- A raid left open (its leader gone to bed): an officer, or its leader, ends it.
+panel.EndButton = Lists.CreateButton(footer.Content, L["End session"])
+panel.EndButton:SetPoint("RIGHT", panel.HistoryButton, "LEFT", -4, 0)
+panel.EndButton:SetScript("OnClick", function()
+    if opened then SessionView.ConfirmEnd(opened) end
+end)
+
 -- Refresh ----------------------------------------------------------------------------------------
 
 ---Each raid's players and items given, from one reading of the roster's ledger.
@@ -313,6 +320,7 @@ function panel:Refresh()
         region:SetShown(open)
     end
     sessionView:SetShown(open)
+    self.EndButton:SetShown(open and SessionView.CanEnd(guild, opened))
     self.Summary:ClearAllPoints()
     if open then
         self.Summary:SetPoint("LEFT", self.BackButton, "RIGHT", 10, 0)

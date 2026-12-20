@@ -23,6 +23,8 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - Everyone in the group gets a popup and a chat line when a raid starts (or when they join it) and when it ends, and the new leader one when they take it over.
 - An award no longer goes into a raid another group plays: only into your group's.
 - The group's master looter can send and award the items in the loot window whatever their guild rank, also when no open session names them, and undo their own awards: before, a master looter who wasn't an officer saw the window without its buttons.
+- An officer ends a raid nobody ended straight from the Raids tab: open it, then *End session*. Before, the button only showed in History, once the raid was picked there.
+- The Raids list leaves a space between the *Items* and *State* columns: they touched ("13Open").
 - After a sandbox ends, the History footer no longer counts one entry as missing, unless you are in that sandbox.
 
 ## [0.4.0] - 2026-12-17

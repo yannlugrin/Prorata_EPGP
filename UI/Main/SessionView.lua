@@ -154,6 +154,36 @@ function SessionView.InfoText(guild, id, today)
     return info
 end
 
+---Whether the player may end the session: still open (not ended, not undone), and they are an officer (Handle EP
+---and GP) or its leader. For a raid nobody ended before going to bed.
+---@param guild Prorata.Guild
+---@param id string?
+---@return boolean
+function SessionView.CanEnd(guild, id)
+    local session = id and guild.sessions[id]
+    if not session or session.ended or SessionView.Undone(guild, id) then return false end
+    return session.leader == Current.Player() or Current.Can("epgp")
+end
+
+---Ends the session after a confirmation; its players keep their EP.
+---@param id string
+function SessionView.ConfirmEnd(id)
+    local guild = Current.Guild()
+    if not SessionView.CanEnd(guild, id) then return end
+    local session = guild.sessions[id]
+    local text = L["End the session on %s led by %s, started %s? Its players keep their EP."]:format(
+        guild.rosters[session.roster].name, ns.Characters.Name(guild, session.leader),
+        ns.Store.FormatDate(session.started, "long", true))
+    StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
+        if not SessionView.CanEnd(guild, id) then return end
+        if Sessions.End(guild, id, Current.Now(), Current.Player()) then
+            Current.EndedHere(id)
+            ns.Print(L["Session on %s ended."]:format(guild.rosters[session.roster].name))
+        end
+        ns.Changed()
+    end)
+end
+
 -- Players -----------------------------------------------------------------------------------------
 
 ---A player of the session shown.
