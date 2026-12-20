@@ -3,8 +3,12 @@ local _, ns = ...
 
 ---Live sending and sync: each entry this account signs goes out at once, to the guild, and to the group as well for a
 ---raid's entries (a session's, an award, a loot entry), so that every member online keeps the ledger up to date. At
----login, and on joining a guild, a player's heads and filter bring what was written while they were offline (Sync), and
----missing parents are asked for by ID. Every entry received, live or by sync, counts at once; its signature is checked
+---login, a player says hello and sends their ends, the last entries of what they hold whole (Sync); the others answer
+---the hello with theirs. A player who sees ends they don't hold asks players who sent them, by whisper, for what comes
+---after their own ends: one, or several sending a share each when much is missing; a player asked answers by whisper,
+---or once on the guild's channel for several asking together.
+---Players up to 0.4.0 send heads and a filter instead, and are answered so. Missing parents are asked for by ID once
+---sync is quiet. Every entry received, live or by sync, counts at once; its signature is checked
 ---afterwards (Checking). An entry not signed yet is never sent. Every message carries the sender's add-on version and
 ---public key; a hello asks the others for their version, at login and when the group changes.
 ---@class Prorata.Live
@@ -26,8 +30,17 @@ local PREFIX = "ProrataS"
 --   H;2;0.2.0;<key>;1            a hello; the last field asks for the others' hellos (1) or not (0)
 --   E;2;0.2.0;<key>;<payload>    an entry sent live by its author: the guild's key, its ID, the entry, the characters it
 --                                names
---   S;2;0.2.0;<key>;<payload>    heads: the guild's key, the sender's heads, a Bloom filter of the IDs held and its hashes
---   B;2;0.2.0;<key>;<payload>    a batch answering heads or a GET: the guild's key, IDs, entries, the characters they name
+--   T;2;0.5.0;<key>;<payload>    ends: the guild's key, the sender's ends, their sandboxes' ends (Sync.Ends), the
+--                                entries they hold (Sync.Count); after a hello at login, and in answer to one
+--   Q;2;0.5.0;<key>;<payload>    an ask, whispered to a player whose ends the sender doesn't hold: the guild's key, the
+--                                sender's ends, their sandboxes' ends, entries before the ends (Sync.Landmarks); asked
+--                                again after a lost batch, the IDs still missing (Sync.Gap), else nil; the entries the
+--                                sender holds; for an answer shared between players, the share asked and the shares'
+--                                count (Sync.Share), else nil
+--   S;2;0.2.0;<key>;<payload>    heads, from players up to 0.4.0: the guild's key, the sender's heads, a Bloom filter of
+--                                the IDs held and its hashes
+--   B;2;0.2.0;<key>;<payload>    a batch answering an ask, heads or a GET: the guild's key, IDs, entries, the characters
+--                                they name; an answer to asks ends with an empty batch whose fifth value is true
 --   G;2;0.2.0;<key>;<payload>    a GET: the guild's key, the IDs asked for
 --   K;3;0.2.0;<key>;<payload>    a key ask, whispered: the guild's key, and an officer's endorsement to witness or nil;
 --                                the sender asks for an endorsement of the key in front (Endorsing)
@@ -84,11 +97,32 @@ end
 ---@param channel string
 ---@param priority "NORMAL"|"BULK"? ChatThrottleLib's: live entries and hellos before sync
 ---@param target string? a whisper's: the player's name
-local function send(kind, fields, channel, priority, target)
+---@param done fun(length: integer, parts: Prorata.PartsSent)? called once the whole message went to the game: its length
+---in characters, and how its parts went
+local function send(kind, fields, channel, priority, target, done)
     local text = ("%s;%d;%s;%s;%s"):format(kind, ns.Versions.PROTOCOL, ns.Version, ns.Keys.Public() or "", fields)
     sentKinds[kind] = (sentKinds[kind] or 0) + 1
     if target then whisperedTo = target end
-    Live:SendCommMessage(PREFIX, text, channel, target, priority or "NORMAL", noteSent, channel)
+    local callback = noteSent
+    if done then
+        -- Each part as the game takes it: when, and its result; a part refused (not 0) loses the whole message.
+        ---@class Prorata.PartsSent
+        ---@field count integer
+        ---@field refused integer
+        ---@field refusal any the last refusal's result
+        ---@field after number[] seconds from the message's queuing to each part's going to the game
+        local parts, queuedAt = { count = 0, refused = 0, after = {} }, GetTime()
+        callback = function(arg, sent, total, result)
+            noteSent(arg, sent, total, result)
+            parts.count = parts.count + 1
+            parts.after[parts.count] = GetTime() - queuedAt
+            if result == false or (type(result) == "number" and result ~= 0) then
+                parts.refused, parts.refusal = parts.refused + 1, result
+            end
+            if sent >= total then done(total, parts) end
+        end
+    end
+    Live:SendCommMessage(PREFIX, text, channel, target, priority or "NORMAL", callback, channel)
 end
 
 ---Says the add-on's version on a channel; `ask` asks the others for theirs.
@@ -268,6 +302,9 @@ end
 
 -- Inbox -----------------------------------------------------------------------------------------
 
+---@type fun()
+local syncStep
+
 -- Received entries are checked (their hash, 1 to 2 ms each) a few milliseconds a frame and go into the ledger, the
 -- state replayed once when the inbox is empty; their signature is checked afterwards (Checking). A whole ledger received
 -- at once doesn't freeze the game.
@@ -290,7 +327,8 @@ local function work()
         end
         -- Nothing for an entry held already or rejected, not signed, or not the one its ID names.
         local id = ns.Ledger.Shareable(item.entry) and ns.Ledger.Check(item.entry, item.id)
-        if id and ns.Ledger.Insert(guild, id, item.entry) then
+        if id and ns.Perf.Time("insert", ns.Ledger.Insert, guild, id, item.entry) then
+            ns.Perf.Count("inserted")
             recordCharacters(guild, item.chars)
             touched[guild] = true
             ns.Checking.Add(guild, id)
@@ -306,7 +344,9 @@ inboxFrame:SetScript("OnUpdate", function(self)
     local start = debugprofilestop()
     repeat
         inboxWorker = inboxWorker or coroutine.create(work)
+        local resumed = debugprofilestop()
         local ok, err = coroutine.resume(inboxWorker)
+        ns.Perf.Add("inbox", debugprofilestop() - resumed)
         if not ok then
             inboxWorker = nil
             geterrorhandler()(err)
@@ -316,10 +356,10 @@ inboxFrame:SetScript("OnUpdate", function(self)
         if not inboxWorker and not inbox[1] then
             self:Hide()
             local any = next(touched) ~= nil
-            for guild in pairs(touched) do ns.Ledger.Settle(guild) end
+            for guild in pairs(touched) do ns.Perf.Time("settle", ns.Ledger.Settle, guild) end
             touched = {}
             if any then changedSoon() end
-            requestMissing()
+            ns.Perf.Time("sync", syncStep)
             return
         end
     until debugprofilestop() - start > INBOX_BUDGET_MS
@@ -353,15 +393,41 @@ local GET_SIZE = 40
 local GET_TRIES = 3
 -- Seconds between two rounds of GETs, and before asking again for what didn't come.
 local GET_DELAY, GET_RETRY = 2, 15
--- Seconds an entry seen in someone's batch isn't sent again by this player.
+-- Seconds an entry seen in someone's batch isn't sent again in an answer to heads (players up to 0.4.0).
 local SEEN_FOR = 15
--- Seconds between two heads of this player, at least.
+-- Seconds before the next batch goes anyway, when the game never said the last one went out.
+local BATCH_TIMEOUT = 60
+-- The last version that sends heads and a filter, in place of its ends and asks.
+local LAST_HEADS = "0.4.0"
+-- Seconds an ask waits for its first batch, then between two batches (the game lets an add-on send about a message a
+-- second, and a batch is about 10), before another player is asked; and how often it looks.
+local ASK_WAIT, ASK_STALL, ASK_CHECK = 10, 30, 5
+-- Times a player is asked again for entries still missing after their ask is over (a batch or the ask lost).
+local GAP_TRIES = 2
+-- An answer is shared between players holding the same entries (they sent the same ends), each sending a piece of it:
+-- one player for each SHARE_SIZE entries lacking (about 20 s of sending each), MAX_SHARES at most.
+local SHARE_SIZE, MAX_SHARES = 20, 10
+-- Seconds the ends received are gathered before comparing them; at login, the hello's answers come within
+-- ANSWER_DELAY_MAX.
+local COMPARE_WAIT, HELLO_WAIT = 2, 5
+-- Seconds an answer gathers the asks that come together, and at most from the first: one answer on the guild's channel
+-- serves them all.
+local GATHER_WAIT, GATHER_CAP = 2, 10
+-- Seconds at most a player catching up holds back the ends a hello asked for.
+local HOLD_CAP = 60
+-- An answer starts this many seconds after its gathering ends.
+local ANSWER_START = 0.2
+-- Seconds without a batch before asking for missing entries by ID, and how often it looks meanwhile.
+local QUIET_FOR, QUIET_CHECK = 15, 5
+-- Seconds between two heads of this player, at least (to players up to 0.4.0).
 local HEADS_INTERVAL = 30
 -- Seconds before trying again what a boss fight held back.
 local PAUSE_RETRY = 5
--- Seconds this player waits for answers after sending their heads (the longest answer delay and some), and longer after
--- each batch received: the History footer says "Syncing" meanwhile.
+-- Seconds this player waits for answers after sending heads, and longer after each batch received: the History footer
+-- says "Syncing" meanwhile.
 local HEADS_WAIT, BATCH_WAIT = 8, 3
+-- IDs taken from a list of ends at most.
+local MAX_IDS = 2000
 
 ---Whether sync waits: during a boss fight. Live entries still go out. Retail has the function in C_InstanceEncounter,
 ---and keeps the global only as a deprecated alias.
@@ -372,18 +438,32 @@ local function paused()
     return false
 end
 
----@type table<string, { key: string, ids: table<string, true>, askers: table<string, true> }> by channel: the guild, the
----entries to send there once the answer's delay is over, and the players who asked (their rosters go first)
+---@class Prorata.Outgoing
+---@field key string the guild's
+---@field ids table<string, true> the entries to send
+---@field askers table<string, true> the players who asked, by GUID: their rosters go first
+---@field channel string
+---@field target string? a whisper's: the player's name
+---@field last boolean? an answer to asks: it ends with an empty batch marked last, so that they know it's complete
+
+---@type table<string, Prorata.Outgoing> by destination: a channel, or "W:" and a player's name
 local toSend = {}
----@type table<string, true> by channel
+---@type table<string, true> by destination: an answer is going out, a batch at a time
 local sendScheduled = {}
+---@type table<string, integer> by destination: the batch going out, so that only its own end sends the next
+local sending = {}
+local batchCount = 0
 ---@type table<string, number> by entry ID: when it was last seen in a batch, anyone's (GetTime)
 local seenAt = {}
 ---@type table<string, integer> by entry ID: the GETs sent for it
 local tries = {}
 local getScheduled = false
----@type number? when this player last sent their heads (GetTime)
+-- Whether requestMissing waits for sync to be quiet.
+local quietWait = false
+---@type number? when this player last sent heads, to players up to 0.4.0 (GetTime)
 local headsAt
+---@type number? when this player last sent their ends (GetTime)
+local endsAt
 ---@type table<string, integer> by message type: the messages received this session (/prorata sync)
 local received = {}
 ---@type table<string, true> by sender: the senders whose messages were ignored, found neither in the group nor in the
@@ -391,6 +471,54 @@ local received = {}
 local ignored = {}
 -- When the wait for answers ends (GetTime).
 local waitingUntil = 0
+-- When the last batch bringing entries this player didn't hold came (GetTime): other players' syncs don't count.
+local lastBatchAt = 0
+
+---@class Prorata.KnownEnds
+---@field name string the player's, to whisper them
+---@field ends string[] the ledger's
+---@field sandbox string[] the sandboxes'
+---@field count integer? the entries they hold (Sync.Count)
+
+---@type table<string, Prorata.KnownEnds> by GUID: the ends each player sent last
+local endsOf = {}
+---@type table<string, Prorata.KnownEnds> by GUID: the ends a player was asked for, not to ask again for them: they didn't
+---answer, or answered and their ends still aren't held (an entry this player can't take)
+local tried = {}
+---@class Prorata.Ask
+---@field guid string
+---@field name string
+---@field token integer
+---@field lastAt number when the ask went out whole, or their last part came (GetTime)
+---@field sent boolean whether the game took the whole ask: the wait for an answer starts then (asks to several players
+---go one after the other, a part a second once the game's allowance is spent)
+---@field got boolean whether a batch of theirs came
+---@field ends Prorata.KnownEnds the ends asked for
+
+---@type table<string, Prorata.Ask> by GUID: the players this one asks, together, each for a share of one answer
+local asking = {}
+---@type { sig: string, gap: boolean, finished: boolean }? the players asked together: the ends they sent, whether for a
+---gap, and whether one of them answered to the end
+local round
+local askCount = 0
+---@type table<string, true> by GUID: the players who sent an answer of theirs to the end, this session
+local finished = {}
+---@type table<string, true> by GUID: the players an ask of this player's is over with, this session: they answered to
+---the end, stopped or never answered (a batch or the ask lost on the way); asked again for what's still missing
+local answered = {}
+---@type table<string, integer> by GUID: how often each was asked again for missing entries, this session
+local gapAsks = {}
+-- A catch-up: from the first player asked until nobody is left to ask; the new entries received meanwhile.
+---@type { received: integer }?
+local catchUp
+local compareScheduled = false
+---@type table<string, true> by channel: ends a hello asked for, held back while catching up
+local endsOwed = {}
+---@type table<string, { name: string, ends: string[], sandbox: string[], landmarks: string[], missing: string[] }> by
+---GUID: the asks gathering; missing, an ask again for what a lost batch held
+local gathering = {}
+---@type number? when the gathering's answer goes, and when its first ask came (GetTime)
+local gatherDue, gatherStarted
 
 ---Waits for answers for a few seconds more, unless already waiting longer; the windows refresh when the wait starts and
 ---when it ends.
@@ -419,62 +547,152 @@ local function syncChannel()
     return groupChannel()
 end
 
----Sends the entries waiting to go on a channel, a batch a message, the guild's chain first, then the rosters of the
----players who asked (Sync.SendOrder); but not those someone else just sent, nor those not signed yet (they go out live
----once signed).
----@param channel string
-local function flush(channel)
-    if paused() then
-        C_Timer.After(PAUSE_RETRY, function() flush(channel) end)
-        return
-    end
-    sendScheduled[channel] = nil
-    local wanted = toSend[channel]
-    toSend[channel] = nil
-    local guild = wanted and ns.data.guilds[wanted.key]
-    if not guild then return end
-    local now, ids, entries = GetTime(), {}, {}
-    local function batch()
-        if not ids[1] then return end
-        send("B", packPayload(wanted.key, ids, entries, charactersOf(guild, entries)), channel, "BULK")
-        ids, entries = {}, {}
-        changedSoon()
-    end
-    for _, id in ipairs(ns.Sync.SendOrder(guild, wanted.askers)) do
-        local entry = ns.Sandbox.Held(guild, id)
-        if wanted.ids[id] and ns.Ledger.Shareable(entry) and not (seenAt[id] and now - seenAt[id] < SEEN_FOR) then
-            seenAt[id] = now
-            ids[#ids + 1] = id
-            entries[#entries + 1] = entry
-            if #ids >= BATCH_SIZE then batch() end
-        end
-    end
-    batch()
+---Whether a player's Prorata sends heads and a filter in place of its ends and asks: a release up to 0.4.0, or a player
+---not heard yet. A build without a version (a development one) is newer.
+---@param guid string?
+---@return boolean
+local function sendsHeads(guid)
+    local known = guid and ns.Versions.Of(guid)
+    if not known then return true end
+    return ns.Versions.Parse(known.version) ~= nil and not ns.Versions.IsNewer(known.version, LAST_HEADS)
 end
 
----Sends these entries on the channel they were asked on, after a random delay: the answers of several players spread
----out, and each drops what another sent meanwhile.
+---A character's name for the sync log (Perf); its GUID when unknown.
+---@param guid string
+---@return string
+local function nameOf(guid)
+    local character = ns.Current.GuildKey() ~= "none" and ns.Current.RealGuild().characters[guid]
+    return character and character.name or guid
+end
+
+---The IDs of a list a message carried: strings only, MAX_IDS at most.
+---@param list any
+---@return string[]
+local function idList(list)
+    local ids = {}
+    for _, id in ipairs(type(list) == "table" and list or {}) do
+        if type(id) == "string" and #ids < MAX_IDS then ids[#ids + 1] = id end
+    end
+    return ids
+end
+
+---Sends the next batch of the entries waiting for a destination, the guild's chain first, then the rosters of the
+---players who asked (Sync.SendOrder); never those not signed yet (they go out live once signed). An answer to heads
+---(players up to 0.4.0) drops what someone else just sent. The next batch is packed once this one went out. An answer to
+---asks ends with an empty batch marked last.
+---@param dest string
+local function flush(dest)
+    if paused() then
+        C_Timer.After(PAUSE_RETRY, function() flush(dest) end)
+        return
+    end
+    local start = debugprofilestop()
+    local wanted = toSend[dest]
+    local guild = wanted and ns.data.guilds[wanted.key]
+    local now, ids, entries = GetTime(), {}, {}
+    if wanted and guild then
+        for _, id in ipairs(ns.Sync.SendOrder(guild, wanted.askers)) do
+            if #ids >= BATCH_SIZE then break end
+            if wanted.ids[id] then
+                wanted.ids[id] = nil
+                local entry = ns.Sandbox.Held(guild, id)
+                if ns.Ledger.Shareable(entry) and (wanted.last or not (seenAt[id] and now - seenAt[id] < SEEN_FOR)) then
+                    seenAt[id] = now
+                    ids[#ids + 1] = id
+                    entries[#entries + 1] = entry
+                end
+            end
+        end
+    end
+    if not wanted or not ids[1] then
+        toSend[dest] = nil
+        sendScheduled[dest] = nil
+        if wanted and wanted.last then
+            send("B", packPayload(wanted.key, {}, {}, nil, true), wanted.channel, "BULK", wanted.target)
+            ns.Perf.Log(("answer done, to %s"):format(wanted.target or wanted.channel))
+        end
+        ns.Perf.Add("pack", debugprofilestop() - start)
+        changedSoon()
+        return
+    end
+    batchCount = batchCount + 1
+    local token = batchCount
+    sending[dest] = token
+    local function continue()
+        if sending[dest] ~= token then return end
+        sending[dest] = nil
+        flush(dest)
+    end
+    send("B", packPayload(wanted.key, ids, entries, charactersOf(guild, entries)), wanted.channel, "BULK", wanted.target,
+        function(length, parts)
+            if ns.Perf.Enabled() then
+                local times = {}
+                for i, after in ipairs(parts.after) do times[i] = ("%.1f"):format(after) end
+                ns.Perf.Log(("batch of %d went out%s: %d chars, %d parts, at +%s s%s"):format(#ids,
+                    wanted.target and (" to " .. wanted.target) or (" on " .. wanted.channel), length, parts.count,
+                    table.concat(times, ","), parts.refused > 0
+                    and (", %d refused by the game (result %s)"):format(parts.refused, tostring(parts.refusal)) or ""))
+            end
+            C_Timer.After(0, continue)
+        end)
+    C_Timer.After(BATCH_TIMEOUT, continue)
+    changedSoon()
+    ns.Perf.Add("pack", debugprofilestop() - start)
+end
+
+---Adds entries to what goes to a destination, a batch at a time after a delay.
+---@param dest string
+---@param channel string
+---@param target string? a whisper's: the player's name
+---@param key string the guild's
+---@param ids table<string, true>
+---@param askers table<string, true> by GUID
+---@param last boolean an answer to asks
+---@param delay number seconds
+local function queue(dest, channel, target, key, ids, askers, last, delay)
+    local wanted = toSend[dest]
+    if not wanted or wanted.key ~= key then
+        wanted = { key = key, ids = {}, askers = {}, channel = channel, target = target }
+        toSend[dest] = wanted
+    end
+    for id in pairs(ids) do wanted.ids[id] = true end
+    for guid in pairs(askers) do wanted.askers[guid] = true end
+    if last then wanted.last = true end
+    if sendScheduled[dest] then return end
+    sendScheduled[dest] = true
+    C_Timer.After(delay, function() flush(dest) end)
+end
+
+---Sends entries on the channel heads or a GET came on, after a random delay, so that the answers of several players
+---spread out and each drops what another sent meanwhile.
 ---@param key string the guild's
 ---@param ids string[]
 ---@param channel string
 ---@param asker string? the GUID of the player who asked
 local function answer(key, ids, channel, asker)
     if not ids[1] then return end
-    local wanted = toSend[channel]
-    if not wanted or wanted.key ~= key then
-        wanted = { key = key, ids = {}, askers = {} }
-        toSend[channel] = wanted
-    end
-    for _, id in ipairs(ids) do wanted.ids[id] = true end
-    if asker then wanted.askers[asker] = true end
-    if sendScheduled[channel] then return end
-    sendScheduled[channel] = true
-    C_Timer.After(ANSWER_DELAY_MIN + fastrandom(0, 100) / 100 * (ANSWER_DELAY_MAX - ANSWER_DELAY_MIN), function()
-        flush(channel)
-    end)
+    local set = {}
+    for _, id in ipairs(ids) do set[id] = true end
+    queue(channel, channel, nil, key, set, asker and { [asker] = true } or {}, false,
+        ANSWER_DELAY_MIN + fastrandom(0, 100) / 100 * (ANSWER_DELAY_MAX - ANSWER_DELAY_MIN))
 end
 
----Sends this player's heads and a filter of the IDs held, on the sync channel: the others send what's missing.
+---Sends this player's ends on a channel: the last entries of what they hold whole (Sync.Ends). Who holds an entry past
+---them asks this player for nothing; who doesn't hold one of them asks this player.
+---@param channel string
+local function sendEnds(channel)
+    local key = ns.Current.GuildKey()
+    if not IsInGuild() or key == "none" then return end
+    local guild = ns.Current.RealGuild()
+    local ends, sandbox = ns.Perf.Time("ends", ns.Sync.Ends, guild)
+    endsAt = GetTime()
+    send("T", packPayload(key, ends, sandbox, ns.Sync.Count(guild)), channel)
+    ns.Perf.Log(("ends sent on %s: %d"):format(channel, #ends + #sandbox))
+end
+
+---Sends this player's heads and a filter of the IDs held, on the sync channel: players up to 0.4.0 answer with what the
+---filter surely lacks. Sent when only such players answered the hello, when their heads show what this player lacks,
+---and through the group while the guild's channel is down.
 local function sendHeads()
     local channel = syncChannel()
     if not IsInGuild() or ns.Current.GuildKey() == "none" or not channel then return end
@@ -482,18 +700,27 @@ local function sendHeads()
         C_Timer.After(PAUSE_RETRY, sendHeads)
         return
     end
+    local start = debugprofilestop()
     local guild = ns.Current.RealGuild()
     local filter = ns.Sync.Filter(guild)
     headsAt = GetTime()
     local heads = ns.Ledger.Heads(guild)
     for _, id in ipairs(ns.Sandbox.Heads(guild)) do heads[#heads + 1] = id end
-    local payload = packPayload(ns.Current.GuildKey(), heads, ns.Sync.Pack(filter), filter.hashes)
-    send("S", payload, channel, "BULK")
+    send("S", packPayload(ns.Current.GuildKey(), heads, ns.Sync.Pack(filter), filter.hashes), channel, "BULK")
+    ns.Perf.Add("heads", debugprofilestop() - start)
+    ns.Perf.Log(("heads sent on %s, for players up to %s"):format(channel, LAST_HEADS))
     if channel ~= "GUILD" then groupHeadsSent = true end
     waitForAnswers(HEADS_WAIT)
 end
 
----Asks for the parents the guild's entries name and it doesn't hold, a few times each, on the sync channel.
+---Whether sync is quiet: nothing asked, no batch for QUIET_FOR seconds, nothing in the inbox.
+---@return boolean
+local function quiet()
+    return not inbox[1] and not next(asking) and not compareScheduled and GetTime() - lastBatchAt >= QUIET_FOR
+end
+
+---Asks for the parents the guild's entries name and it doesn't hold, a few times each, on the sync channel. Only once
+---sync is quiet: during a catch-up, a parent comes with what follows.
 function requestMissing()
     if getScheduled or not IsInGuild() then return end
     local key = ns.Current.GuildKey()
@@ -501,12 +728,22 @@ function requestMissing()
     if key == "none" or not guild then return end
     local function wanted()
         local list = {}
-        for _, id in ipairs(ns.Ledger.Missing(guild)) do
+        for _, id in ipairs(ns.Ledger.Missing(guild, ns.Sandbox.Mode())) do
             if (tries[id] or 0) < GET_TRIES then list[#list + 1] = id end
         end
         return list
     end
     if not wanted()[1] then return end
+    if not quiet() then
+        if not quietWait then
+            quietWait = true
+            C_Timer.After(QUIET_CHECK, function()
+                quietWait = false
+                requestMissing()
+            end)
+        end
+        return
+    end
     getScheduled = true
     changedSoon()
     C_Timer.After(GET_DELAY, function()
@@ -515,6 +752,10 @@ function requestMissing()
             getScheduled = false
             if paused() then C_Timer.After(PAUSE_RETRY, requestMissing) end
             return
+        end
+        if not quiet() then
+            getScheduled = false
+            return requestMissing()
         end
         local list, ids = wanted(), {}
         for _, id in ipairs(list) do
@@ -526,6 +767,7 @@ function requestMissing()
             end
         end
         if ids[1] then send("G", packPayload(key, ids), channel, "BULK") end
+        ns.Perf.Log(("asked by ID for %d"):format(#list))
         -- Again for what doesn't come.
         C_Timer.After(GET_RETRY, function()
             getScheduled = false
@@ -535,10 +777,300 @@ function requestMissing()
     end)
 end
 
----Whether sync is going on: waiting for answers, receiving entries, asking for some, or sending some.
+local compare
+
+---Players sending the same ends hold the same entries.
+---@param known Prorata.KnownEnds
+---@return string
+local function sigOf(known)
+    return table.concat(known.ends, ",") .. "|" .. table.concat(known.sandbox, ",")
+end
+
+---A number from this player's GUID and another's. Sorted by it, the players of a group come in an order of this
+---player's own, always the same: players asking together mostly ask different players.
+---@param guid string
+---@return integer
+local function rank(guid)
+    local text, hash = (ns.Current.Player() or "") .. guid, 5381
+    for i = 1, #text do hash = (hash * 33 + text:byte(i)) % 4294967296 end
+    return hash
+end
+
+---An ask is over: the player answered to the end, stopped, or never answered. Once every player asked together is done,
+---the others of their group, holding the same, aren't asked for it, unless none of them answered to the end.
+---@param guid string
+local function endAsk(guid)
+    asking[guid] = nil
+    if next(asking) or not round then return end
+    local over = round
+    round = nil
+    if over.gap or not over.finished then return end
+    for other, known in pairs(endsOf) do
+        if sigOf(known) == over.sig then tried[other] = known end
+    end
+end
+
+---Watches an ask: once it went out, without a first batch within ASK_WAIT seconds, or a next part within ASK_STALL, the
+---player is passed over. An ask the game never says it took counts as gone after BATCH_TIMEOUT.
+---@param guid string
+---@param token integer
+local function watch(guid, token)
+    C_Timer.After(ASK_CHECK, function()
+        local current = asking[guid]
+        if not current or current.token ~= token then return end
+        local waited = GetTime() - current.lastAt
+        if not current.sent and waited < BATCH_TIMEOUT then return watch(guid, token) end
+        if waited >= (current.got and ASK_STALL or ASK_WAIT) then
+            tried[guid] = current.ends
+            answered[guid] = true
+            ns.Perf.Log(("no answer from %s (%s)"):format(current.name, current.got and "stopped" or "never answered"))
+            endAsk(guid)
+            compare()
+        else
+            watch(guid, token)
+        end
+    end)
+end
+
+---Asks players, by whisper, for what comes after this player's ends: they sent ends this player doesn't hold, the same
+---ones. The ask carries entries before the ends too (Sync.Landmarks), which place them when the player doesn't hold
+---them. Several players asked each send a share of the answer (Sync.Share).
+---@param guids string[]
+---@param gap string[]? what's still missing after an answer (Sync.Gap)
+local function ask(guids, gap)
+    local key, guild = ns.Current.GuildKey(), ns.Current.RealGuild()
+    local ends, sandbox = ns.Perf.Time("ends", ns.Sync.Ends, guild)
+    local landmarks = ns.Perf.Time("landmarks", ns.Sync.Landmarks, guild, ends)
+    local count, shares = ns.Sync.Count(guild), #guids
+    if not catchUp then
+        catchUp = { received = 0 }
+        ns.Changed()
+    end
+    for share, guid in ipairs(guids) do
+        local known = endsOf[guid]
+        askCount = askCount + 1
+        local token = askCount
+        asking[guid] = { guid = guid, name = known.name, token = token, lastAt = GetTime(), sent = false, got = false,
+            ends = known }
+        send("Q", packPayload(key, ends, sandbox, landmarks, gap, count, shares > 1 and share or nil,
+            shares > 1 and shares or nil), "WHISPER", nil, known.name, function()
+                local current = asking[guid]
+                if current and current.token == token and not current.got then
+                    current.lastAt, current.sent = GetTime(), true
+                end
+            end)
+        ns.Perf.Log(("asked %s%s%s"):format(known.name, gap and (" again, for %d missing"):format(#gap) or "",
+            shares > 1 and (", share %d of %d"):format(share, shares) or ""))
+        watch(guid, token)
+    end
+    waitForAnswers(ASK_WAIT)
+end
+
+---Asks players of a group together: one for each SHARE_SIZE entries this player lacks (the entries they hold less those
+---held here), MAX_SHARES at most, as many as the group has; in this player's order of them (rank), for a gap those who
+---answered to the end first.
+---@param group { sig: string, guids: string[] }
+---@param gap string[]?
+local function askPlayers(group, gap)
+    local guids, ranks = group.guids, {}
+    for _, guid in ipairs(guids) do ranks[guid] = rank(guid) end
+    table.sort(guids, function(a, b)
+        if gap and (finished[a] or false) ~= (finished[b] or false) then return finished[a] == true end
+        if ranks[a] ~= ranks[b] then return ranks[a] < ranks[b] end
+        return a < b
+    end)
+    local count = endsOf[guids[1]].count
+    local lacking = type(count) == "number" and count - ns.Sync.Count(ns.Current.RealGuild()) or 0
+    local chosen = {}
+    for i = 1, math.max(1, math.min(#guids, MAX_SHARES, math.ceil(lacking / SHARE_SIZE))) do
+        chosen[i] = guids[i]
+        if gap then gapAsks[guids[i]] = (gapAsks[guids[i]] or 0) + 1 end
+    end
+    round = { sig = group.sig, gap = gap ~= nil, finished = false }
+    ask(chosen, gap)
+end
+
+---The group of the most players, the same ends sorting it out among as many.
+---@param groups table<string, { sig: string, guids: string[] }>
+---@return { sig: string, guids: string[] }?
+local function biggest(groups)
+    local best
+    for _, group in pairs(groups) do
+        if group.guids[1] and (not best or #group.guids > #best.guids
+            or (#group.guids == #best.guids and group.sig < best.sig)) then
+            best = group
+        end
+    end
+    return best
+end
+
+---Compares the ends the others sent with what this player holds, once the inbox is empty: asks the players whose ends it
+---doesn't hold all, among the players who sent the same ends the most of them, as those hold the same entries. Each
+---answer comes in before the next comparison, so the next players asked send only what's still missing. With nobody
+---left to ask, this player caught up: the ends a hello asked for go, then the missing parents are asked for.
+function compare()
+    compareScheduled = false
+    if next(asking) or inbox[1] or not IsInGuild() or ns.Current.GuildKey() == "none" then return end
+    if paused() then
+        compareScheduled = true
+        C_Timer.After(PAUSE_RETRY, compare)
+        return
+    end
+    local guild = ns.Current.RealGuild()
+    local groups = {}
+    for guid, known in pairs(endsOf) do
+        if tried[guid] ~= known and ns.Sync.Unknown(guild, known.ends) + ns.Sync.Unknown(guild, known.sandbox) > 0 then
+            local sig = sigOf(known)
+            groups[sig] = groups[sig] or { sig = sig, guids = {} }
+            table.insert(groups[sig].guids, guid)
+        end
+    end
+    local best = biggest(groups)
+    if best then return askPlayers(best) end
+    -- Entries still missing once the players asked are done, a batch lost on the way: parents named and not held, or
+    -- ends of a player asked still not held (their last batch, or the ask, lost). Players asked are asked again for
+    -- those, and send the missing piece only (Sync.Gap).
+    local missing, gaps = ns.Ledger.Missing(guild), {}
+    for guid in pairs(answered) do
+        local known = endsOf[guid]
+        if known and (gapAsks[guid] or 0) < GAP_TRIES then
+            local sig = sigOf(known)
+            local group = gaps[sig]
+            if not group then
+                local gap = {}
+                for _, id in ipairs(missing) do gap[#gap + 1] = id end
+                for _, list in ipairs({ known.ends, known.sandbox }) do
+                    for _, id in ipairs(list) do
+                        if not ns.Sandbox.Held(guild, id) and not (guild.rejected and guild.rejected[id]) then
+                            gap[#gap + 1] = id
+                        end
+                    end
+                end
+                group = { sig = sig, guids = {}, gap = gap }
+                gaps[sig] = group
+            end
+            if group.gap[1] then table.insert(group.guids, guid) end
+        end
+    end
+    local bestGap = biggest(gaps) --[[@as { sig: string, guids: string[], gap: string[] }?]]
+    if bestGap then
+        local gap = {}
+        for i = 1, math.min(#bestGap.gap, MAX_IDS) do gap[i] = bestGap.gap[i] end
+        return askPlayers(bestGap, gap)
+    end
+    if catchUp then
+        catchUp = nil
+        ns.Changed()
+    end
+    for channel in pairs(endsOwed) do
+        endsOwed[channel] = nil
+        sendEnds(channel)
+    end
+    requestMissing()
+end
+
+---Compares in a few seconds, the ends arriving together taken at once.
+---@param delay number
+local function compareSoon(delay)
+    if compareScheduled or next(asking) then return end
+    compareScheduled = true
+    C_Timer.After(delay, compare)
+end
+
+---What follows an answer or a batch: compares again, unless players are still being asked.
+function syncStep()
+    if not next(asking) then compare() end
+end
+
+---At login, once the hello's answers came: compares the ends they sent. When nobody sent any while a player up to 0.4.0
+---is online, sends heads and a filter, which those answer.
+local function firstCompare()
+    compareScheduled = false
+    if next(endsOf) == nil then
+        local me = ns.Current.Player()
+        for _, member in ipairs(ns.Current.GuildMembers()) do
+            if member.online and member.guid ~= me and ns.Versions.Of(member.guid) and sendsHeads(member.guid) then
+                sendHeads()
+                break
+            end
+        end
+    end
+    compare()
+end
+
+---Answers the asks gathered: what comes after each one's ends (Sync.After), by whisper to a single player, or once on
+---the sync channel for several, each taking what's new for them.
+local function answerAsks()
+    if not gatherDue or GetTime() < gatherDue - 0.05 then return end
+    local asks = gathering
+    gathering, gatherDue, gatherStarted = {}, nil, nil
+    local key = ns.Current.GuildKey()
+    if not IsInGuild() or key == "none" then return end
+    local guild = ns.Current.RealGuild()
+    local lacks, count = {}, 0
+    for guid, asked in pairs(asks) do
+        lacks[guid] = ns.Perf.Time("after", ns.Sync.After, guild, asked.ends, asked.sandbox, asked.landmarks)
+        if asked.missing[1] then lacks[guid] = ns.Sync.Gap(guild, lacks[guid], asked.missing) end
+        count = count + 1
+    end
+    local channel = syncChannel()
+    if count > 1 and channel then
+        local ids, askers, n = {}, {}, 0
+        for guid, list in pairs(lacks) do
+            askers[guid] = true
+            for id in pairs(list) do
+                if not ids[id] then n = n + 1 end
+                ids[id] = true
+            end
+        end
+        queue(channel, channel, nil, key, ids, askers, true, ANSWER_START)
+        ns.Perf.Log(("answering %d players on %s: %d entries"):format(count, channel, n))
+        return
+    end
+    for guid, list in pairs(lacks) do
+        local name, n = asks[guid].name, 0
+        for _ in pairs(list) do n = n + 1 end
+        queue("W:" .. name, "WHISPER", name, key, list, { [guid] = true }, true, ANSWER_START)
+        ns.Perf.Log(("answering %s: %d entries"):format(name, n))
+    end
+end
+
+---Takes an ask in, answered with the others coming together.
+---@param guid string
+---@param asked { name: string, ends: string[], sandbox: string[], landmarks: string[], missing: string[] }
+local function gatherAsk(guid, asked)
+    gathering[guid] = asked
+    local now = GetTime()
+    gatherStarted = gatherStarted or now
+    gatherDue = math.min(now + GATHER_WAIT, gatherStarted + GATHER_CAP)
+    C_Timer.After(gatherDue - now, answerAsks)
+end
+
+---Answers a share of an ask several players answer together (Sync.Share), by whisper, apart from the asks gathering:
+---each player who asks has a list of their own to cut.
+---@param guid string
+---@param asked { name: string, ends: string[], sandbox: string[], landmarks: string[], missing: string[] }
+---@param share integer
+---@param shares integer
+local function answerShare(guid, asked, share, shares)
+    local key = ns.Current.GuildKey()
+    if not IsInGuild() or key == "none" then return end
+    local guild = ns.Current.RealGuild()
+    local lacks = ns.Perf.Time("after", ns.Sync.After, guild, asked.ends, asked.sandbox, asked.landmarks)
+    if asked.missing[1] then lacks = ns.Sync.Gap(guild, lacks, asked.missing) end
+    local ids, total = ns.Perf.Time("share", ns.Sync.Share, guild, lacks, guid, share, shares)
+    local n = 0
+    for _ in pairs(ids) do n = n + 1 end
+    queue("W:" .. asked.name, "WHISPER", asked.name, key, ids, { [guid] = true }, true, ANSWER_START)
+    ns.Perf.Log(("answering %s: share %d of %d, %d of %d entries"):format(asked.name, share, shares, n, total))
+end
+
+---Whether sync is going on: waiting for answers, asking a player, receiving entries, asking for some by ID, or sending
+---some.
 ---@return boolean
 function Live.Syncing()
-    return GetTime() < waitingUntil or inbox[1] ~= nil or getScheduled or next(sendScheduled) ~= nil
+    return GetTime() < waitingUntil or next(asking) ~= nil or inbox[1] ~= nil or getScheduled
+        or next(sendScheduled) ~= nil
 end
 
 ---What the History footer says of sync: "Syncing" while waiting for answers, receiving entries, or sending them; else
@@ -547,27 +1079,33 @@ end
 ---@return string?
 function Live.SyncStatus(guild)
     if Live.Syncing() then return L["Syncing"] end
-    local missing = #ns.Ledger.Missing(guild)
+    local missing = #ns.Ledger.Missing(guild, ns.Sandbox.Mode())
     if missing > 0 then return L["%d entries missing"]:format(missing) end
+end
+
+---While catching up (from the first player asked until nobody is left to ask): the new entries received so far.
+---@return integer?
+function Live.CatchingUp()
+    return catchUp and catchUp.received
 end
 
 -- Receiving -------------------------------------------------------------------------------------
 
 ---A sync message for the guild's ledger: for the guild played, on the guild's channel or the group's (a member who
----joined the guild this session syncs through the group until they relog).
+---joined the guild this session syncs through the group until they relog), or whispered (an answer to an ask).
 ---@param channel string
 ---@param key any
 ---@return boolean
 local function forMyGuild(channel, key)
-    return (channel == "GUILD" or channel == "RAID" or channel == "PARTY") and type(key) == "string" and key ~= "none"
-        and key == ns.Current.GuildKey()
+    return (channel == "GUILD" or channel == "RAID" or channel == "PARTY" or channel == "WHISPER") and type(key) == "string"
+        and key ~= "none" and key == ns.Current.GuildKey()
 end
 
 ---@param prefix string
 ---@param text string
 ---@param channel string
 ---@param sender string
-function Live:OnCommReceived(prefix, text, channel, sender)
+local function receive(prefix, text, channel, sender)
     if prefix ~= PREFIX or not ns.data then return end
     local kind, protocol, rest = text:match("^(%a);(%d+);(.*)$")
     if not kind then return end
@@ -590,12 +1128,22 @@ function Live:OnCommReceived(prefix, text, channel, sender)
     if protocol == ns.Versions.PROTOCOL then senderKey, fields = rest:match("^[^;]*;(%x*);(.*)$") end
     if kind == "H" then
         -- Answered once for everyone asking together, unless sent from another channel (a whisper).
-        local ask = rest:sub(-2) == ";1"
-        if ask and (channel == "GUILD" or channel == "RAID" or channel == "PARTY") and not answering[channel] then
+        local asks = rest:sub(-2) == ";1"
+        if asks and (channel == "GUILD" or channel == "RAID" or channel == "PARTY") and not answering[channel] then
             answering[channel] = true
             C_Timer.After(ANSWER_DELAY_MIN + fastrandom(0, 100) / 100 * (ANSWER_DELAY_MAX - ANSWER_DELAY_MIN), function()
                 answering[channel] = nil
                 hello(channel, false)
+                -- On the sync channel, the ends too: held back while catching up, so that they're complete.
+                if channel ~= syncChannel() then return end
+                if not next(asking) and not compareScheduled and not inbox[1] then return sendEnds(channel) end
+                if endsOwed[channel] then return end
+                endsOwed[channel] = true
+                C_Timer.After(HOLD_CAP, function()
+                    if not endsOwed[channel] then return end
+                    endsOwed[channel] = nil
+                    sendEnds(channel)
+                end)
             end)
         end
         return
@@ -608,19 +1156,75 @@ function Live:OnCommReceived(prefix, text, channel, sender)
         if channel == "GUILD" and guildKey ~= ns.Current.GuildKey() then return end
         enqueue(guildKey, { id }, { entry }, chars)
     elseif kind == "B" then
-        local guildKey, ids, entries, chars = unpackPayload(fields)
+        local guildKey, ids, entries, chars, last = unpackPayload(fields)
         if not forMyGuild(channel, guildKey) or type(ids) ~= "table" then return end
         local now = GetTime()
         for _, id in ipairs(ids) do
             if type(id) == "string" then seenAt[id] = now end
         end
-        -- More may follow: answers to this player's heads, or to another's.
-        waitForAnswers(BATCH_WAIT)
+        local fresh = 0
+        local held = ns.data.guilds[guildKey]
+        for _, id in ipairs(ids) do
+            if type(id) == "string" and not (held and ns.Sandbox.Held(held, id)) then fresh = fresh + 1 end
+        end
+        -- From the player asked: they still answer, or they're done.
+        if fresh > 0 then lastBatchAt = now end
+        local current = guid and asking[guid]
+        local asked = current ~= nil
+        if current then
+            current.lastAt, current.got = now, true
+            if catchUp then catchUp.received = catchUp.received + fresh end
+            if last == true then
+                tried[current.guid] = current.ends
+                answered[current.guid], finished[current.guid] = true, true
+                if round then round.finished = true end
+                endAsk(current.guid)
+            end
+        end
+        ns.Perf.Count("batchEntries", #ids)
+        ns.Perf.Count("batchNew", fresh)
+        ns.Perf.Log(("batch from %s%s: %d, %d new%s"):format(guid and nameOf(guid) or sender, asked and " (asked)" or "",
+            #ids, fresh, last == true and ", last" or ""))
+        waitForAnswers(next(asking) and ASK_STALL or BATCH_WAIT)
         enqueue(guildKey, ids, entries, chars)
+        if asked and last == true and not inbox[1] then syncStep() end
+    elseif kind == "T" then
+        local guildKey, ends, sandbox, count = unpackPayload(fields)
+        if channel == "WHISPER" or not guid or not forMyGuild(channel, guildKey) or type(ends) ~= "table" then return end
+        local known = { name = sender, ends = idList(ends), sandbox = idList(sandbox),
+            count = type(count) == "number" and count or nil }
+        endsOf[guid] = known
+        local guild = ns.Current.RealGuild()
+        local unknown = ns.Sync.Unknown(guild, known.ends) + ns.Sync.Unknown(guild, known.sandbox)
+        ns.Perf.Log(("ends from %s: %d not held here"):format(nameOf(guid), unknown))
+        if unknown > 0 then compareSoon(COMPARE_WAIT) end
+    elseif kind == "Q" then
+        local guildKey, ends, sandbox, landmarks, missing, count, share, shares = unpackPayload(fields)
+        if channel ~= "WHISPER" or not guid or not forMyGuild(channel, guildKey) or type(ends) ~= "table" then return end
+        local known = { name = sender, ends = idList(ends), sandbox = idList(sandbox),
+            count = type(count) == "number" and count or nil }
+        endsOf[guid] = known
+        local guild = ns.Current.RealGuild()
+        local unknown = ns.Sync.Unknown(guild, known.ends) + ns.Sync.Unknown(guild, known.sandbox)
+        missing = idList(missing)
+        local shared = type(shares) == "number" and type(share) == "number" and shares > 1 and shares <= MAX_SHARES
+            and share >= 1 and share <= shares and share % 1 == 0 and shares % 1 == 0
+        ns.Perf.Log(("asked by %s%s%s%s"):format(nameOf(guid),
+            unknown > 0 and (", %d of their ends not held here"):format(unknown) or "",
+            missing[1] and (", again for %d missing"):format(#missing) or "",
+            shared and (", share %d of %d"):format(share, shares) or ""))
+        local asked = { name = sender, ends = known.ends, sandbox = known.sandbox, landmarks = idList(landmarks),
+            missing = missing }
+        if shared then answerShare(guid, asked, share, shares) else gatherAsk(guid, asked) end
+        -- They hold what this player doesn't: asked in turn.
+        if unknown > 0 then compareSoon(COMPARE_WAIT) end
     elseif kind == "S" then
+        -- Heads and a filter: from a player up to 0.4.0, or through the group (a player who joined the guild this
+        -- session). Newer players send their ends and ask.
         local guildKey, heads, filterText, hashes = unpackPayload(fields)
         local filter = ns.Sync.Unpack(filterText, hashes)
-        if not forMyGuild(channel, guildKey) or type(heads) ~= "table" or not filter then return end
+        if not forMyGuild(channel, guildKey) or channel == "WHISPER" or type(heads) ~= "table" or not filter then return end
+        if channel == "GUILD" and not sendsHeads(guid) then return end
         local guild = ns.Current.RealGuild()
         local list, behind = {}, false
         for _, id in ipairs(heads) do
@@ -629,7 +1233,9 @@ function Live:OnCommReceived(prefix, text, channel, sender)
                 if not ns.Sandbox.Held(guild, id) and not (guild.rejected and guild.rejected[id]) then behind = true end
             end
         end
-        answer(guildKey, ns.Sync.Lacks(guild, list, filter), channel, guid)
+        local lacks = ns.Perf.Time("lacks", ns.Sync.Lacks, guild, list, filter)
+        answer(guildKey, lacks, channel, guid)
+        ns.Perf.Log(("heads from %s: %d to send"):format(guid and nameOf(guid) or sender, #lacks))
         -- They hold what this player doesn't: this player's heads, so that they send it.
         if behind and (not headsAt or GetTime() - headsAt >= HEADS_INTERVAL) then
             headsAt = GetTime()
@@ -658,6 +1264,20 @@ function Live:OnCommReceived(prefix, text, channel, sender)
         end
         answer(guildKey, held, channel, guid)
     end
+end
+
+---Receives a message, its cost measured by kind (Perf).
+---@param prefix string
+---@param text string
+---@param channel string
+---@param sender string
+function Live:OnCommReceived(prefix, text, channel, sender)
+    local start = debugprofilestop()
+    receive(prefix, text, channel, sender)
+    if prefix ~= PREFIX then return end
+    local kind = text:match("^(%a);") or "?"
+    ns.Perf.Add("recv" .. kind, debugprofilestop() - start)
+    ns.Perf.Count("bytes" .. kind, #text)
 end
 
 -- The guild this session said hello to and sent its heads to; nil before, or out of a guild.
@@ -693,9 +1313,17 @@ local function greetGuild()
     -- in its guild at login that leaves and comes back keeps the channel.)
     guildChannelDown = not inGuildAtLogin
     if guildChannelDown then tellRelog() end
-    headsAt = nil
+    headsAt, endsAt, endsOf, tried, catchUp, answered, gapAsks = nil, nil, {}, {}, nil, {}, {}
+    asking, round, finished = {}, nil, {}
     hello("GUILD", true)
-    sendHeads()
+    if guildChannelDown then
+        C_Timer.After(HELLO_WAIT, sendHeads)
+        return true
+    end
+    sendEnds("GUILD")
+    -- Once the others' hellos came, with their ends.
+    compareScheduled = true
+    C_Timer.After(HELLO_WAIT, firstCompare)
     return true
 end
 
@@ -717,6 +1345,59 @@ local function greetSoon()
         end
     end)
 end
+
+-- The parts of messages as the game hands them over, before AceComm puts them together. AceComm marks a message's first
+-- part \001, the next ones \002, its last \003; a message in one part has no mark. A part of a batch from the player
+-- asked shows they still answer: the wait for their answer starts again (a batch takes a part a second, or slower when
+-- other add-ons send too, often longer than ASK_WAIT). Diagnostics: whispered messages' parts, to tell a message whose
+-- parts never came from one lost while being put together.
+---@type table<string, string> by sender: the kind of the message whose parts are coming
+local kindFrom = {}
+---@type table<string, { parts: integer, chars: integer, at: number, kind: string }> by sender: the message being received
+local partsFrom = {}
+local partsFrame = CreateFrame("Frame")
+partsFrame:SetScript("OnEvent", function(_, _, prefix, text, channel, sender)
+    if prefix ~= PREFIX or type(text) ~= "string" then return end
+    local mark, now = text:byte(1), GetTime()
+    local kind
+    if mark == 1 then
+        kind = text:sub(2, 2)
+        kindFrom[sender] = kind
+    elseif mark == 2 or mark == 3 then
+        kind = kindFrom[sender]
+        if mark == 3 then kindFrom[sender] = nil end
+    else
+        kind = text:sub(1, 1)
+    end
+    if kind == "B" then
+        for _, current in pairs(asking) do
+            if sender == current.name then current.lastAt = now end
+        end
+    end
+    if channel ~= "WHISPER" or not ns.Perf.Enabled() then return end
+    local open = partsFrom[sender]
+    ns.Perf.Count("whisperParts")
+    if mark == 1 then
+        if open then
+            ns.Perf.Log(("parts from %s: a new message began before the last one ended (%s, %d parts came)"):format(
+                sender, open.kind, open.parts))
+        end
+        partsFrom[sender] = { parts = 1, chars = #text, at = now, kind = text:sub(2, 2) }
+    elseif mark == 2 or mark == 3 then
+        if not open then
+            ns.Perf.Log(("parts from %s: a %s part without its message's first"):format(sender,
+                mark == 2 and "middle" or "last"))
+            return
+        end
+        open.parts, open.chars = open.parts + 1, open.chars + #text
+        if mark == 3 then
+            partsFrom[sender] = nil
+            ns.Perf.Log(("parts from %s: %s whole, %d parts, %d chars, in %.1f s"):format(sender, open.kind, open.parts,
+                open.chars, now - open.at))
+        end
+    end
+end)
+partsFrame:RegisterEvent("CHAT_MSG_ADDON")
 
 ---Starts listening; a few seconds after login, says hello to the guild and the group, and sends this player's heads.
 ---Joining a guild later greets it then (Live.GuildChanged).
@@ -748,10 +1429,11 @@ function Live.Report()
     if not IsInGuild() or key == "none" then
         ns.Print(L["Sync: the game doesn't show a guild yet."])
     else
-        local heads = headsAt and L["sent %d s ago"]:format(GetTime() - headsAt) or L["not sent"]
+        local at = endsAt or headsAt
+        local heads = at and L["sent %d s ago"]:format(GetTime() - at) or L["not sent"]
         local function counts(by)
             local kinds = {}
-            for _, kind in ipairs({ "H", "E", "S", "B", "G", "K", "N", "W", "V", "D" }) do
+            for _, kind in ipairs({ "H", "T", "Q", "E", "S", "B", "G", "K", "N", "W", "V", "D" }) do
                 if by[kind] then kinds[#kinds + 1] = ("%s %d"):format(kind, by[kind]) end
             end
             return kinds[1] and table.concat(kinds, ", ") or L["none"]

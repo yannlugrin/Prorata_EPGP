@@ -25,6 +25,7 @@ Crypto\Ed25519.lua
 
 Core\Core.lua
 Core\Store.lua
+Core\Perf.lua
 Core\Canonical.lua
 Core\Keys.lua
 Core\Ids.lua
@@ -61,6 +62,7 @@ UI\Tooltip.lua
 UI\Main\Lists.lua
 UI\Dialogs\Dialogs.lua
 UI\FormulaSettings.lua
+UI\DiagnosticSettings.lua
 UI\Dialogs\Correction.lua
 UI\Dialogs\Decay.lua
 UI\Dialogs\Award.lua

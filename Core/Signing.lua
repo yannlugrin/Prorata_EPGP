@@ -72,7 +72,9 @@ frame:SetScript("OnUpdate", function(self)
     local start = debugprofilestop()
     repeat
         worker = worker or coroutine.create(work)
+        local resumed = debugprofilestop()
         local ok, err = coroutine.resume(worker)
+        ns.Perf.Add("signing", debugprofilestop() - resumed)
         if not ok then
             -- The entry it was signing is out of the queue: it stays unsigned until the next login.
             worker = nil

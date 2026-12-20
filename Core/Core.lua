@@ -12,6 +12,7 @@ local addonName, ns = ...
 ---@field data Prorata.Data
 ---@field settings Prorata.Settings
 ---@field Store Prorata.Store
+---@field Perf Prorata.Perf
 ---@field Crypto Prorata.Crypto
 ---@field Canonical Prorata.Canonical
 ---@field Keys Prorata.Keys
@@ -92,7 +93,9 @@ end
 
 ---Tells the listeners the data may have changed.
 function ns.Changed()
+    local start = debugprofilestop()
     for _, listener in ipairs(listeners) do listener() end
+    ns.Perf.Add("refresh", debugprofilestop() - start)
 end
 
 -- Events -----------------------------------------------------------------------------------------
@@ -113,6 +116,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_LOADED" and arg1 == addonName then
         ns.Store.Init()
     elseif event == "PLAYER_LOGIN" then
+        ns.Perf.Begin()
         ns.Keys.Ensure()
         -- What was written and not signed before the last logout.
         ns.Signing.Start()
@@ -123,7 +127,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
         ns.Alerts.Start()
         ns.Launcher.Register()
         -- Players coming online or into the zone don't always change the group: look every few seconds.
-        C_Timer.NewTicker(10, ns.Current.CheckSessions)
+        C_Timer.NewTicker(10, function() ns.Perf.Time("sessions", ns.Current.CheckSessions) end)
     elseif event == "PLAYER_ENTERING_WORLD" then
         -- At login (arg1: isInitialLogin), not after a reload or a loading screen.
         if arg1 then ns.Current.ForgetRosters() end

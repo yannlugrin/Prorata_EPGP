@@ -87,17 +87,23 @@ local function place(panel)
     panel:SetPoint("BOTTOMRIGHT")
 end
 
--- What the notice says: something to do (Main.SetNotice) first, else that a sandbox is played.
+-- What the notice says: something to do (Main.SetNotice) first, else that sync is catching up, else that a sandbox is
+-- played.
 ---@type string?
 local noticeText
 
 ---Shows the notice line, or hides it.
 local function showNotice()
-    local text = noticeText
+    local text, alert = noticeText, true
+    local received = ns.data and ns.Live.CatchingUp()
+    if not text and received then
+        text, alert = ns.L["Syncing with your guild: %d entries received"]:format(received), false
+    end
     if not text and ns.data and ns.Sandbox.Mode() then
         text = ns.L["Sandbox: what you do here is for testing, and goes away 3 days after its last entry."]
     end
-    notice:SetText(text and ("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16:16|t " .. text) or "")
+    notice:SetText(text and alert and ("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16:16|t " .. text)
+        or text or "")
     if notice:IsShown() == (text ~= nil) then return end
     notice:SetShown(text ~= nil)
     for _, entry in ipairs(tabs) do place(entry.panel) end

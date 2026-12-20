@@ -492,9 +492,11 @@ function Ledger.Confirm(guild, id)
 end
 
 ---The parents the guild's entries name and it doesn't hold, sorted: what sync asks for. A rejected entry isn't missing.
+---A sandbox entry's parents count only for the sandbox played: an ended sandbox's last entry may name one nobody holds.
 ---@param guild Prorata.Guild
+---@param sandbox string? the sandbox played (Sandbox.Mode)
 ---@return string[]
-function Ledger.Missing(guild)
+function Ledger.Missing(guild, sandbox)
     local entries, rejected, missing, list = guild.entries, guild.rejected or {}, {}, {}
     local sandboxed = guild.sandboxEntries or {}
     local function check(entry)
@@ -508,8 +510,12 @@ function Ledger.Missing(guild)
         end
     end
     for _, entry in pairs(entries) do check(entry) end
-    -- A sandbox entry's parents: real ones, and its sandbox's.
-    for _, entry in pairs(sandboxed) do check(entry) end
+    -- A sandbox entry's parents, real ones and its sandbox's, for the sandbox played only.
+    if sandbox then
+        for _, entry in pairs(sandboxed) do
+            if entry.sandbox == sandbox then check(entry) end
+        end
+    end
     table.sort(list)
     return list
 end

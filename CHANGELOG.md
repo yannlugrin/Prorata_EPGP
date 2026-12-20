@@ -7,6 +7,19 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 ### Added
 
 - *Off-spec rolls* and *Greed rolls* in *Options › GP formula*, per ruleset, ticked by default: unticked, that answer's button is gone from the loot popups, the master looter can't choose it, and an older version's answer of it counts as a pass.
+- *Options › Diagnostic*: *Record sync diagnostics*, unticked by default, records what Prorata's sync costs and exchanges, and the page shows it, ready to copy, to look into a sync problem.
+
+### Changed
+
+- Sync is faster and much lighter on the game. At login, everyone online says which entries they have last; a player missing some asks one player who has them, by whisper, and gets only what comes after their own last entries; if that player doesn't answer, another one is asked. A player who logs in with entries nobody else has is asked for them by everyone online, answered once on the guild channel. What a player sends no longer grows with the ledger. Entries are asked for one by one only once sync is quiet, and batches are packed one at a time, so the player answering no longer freezes for a moment. Players who haven't updated still sync as before, among themselves and with those who have.
+- Signature checks take half as much time a frame, and so last twice as long.
+- A batch of entries lost on the way during a sync no longer leaves entries missing: Prorata asks the same player again for just what's missing. The same when the player stops answering, or never answers (the ask lost). A player still sending isn't asked again: each part of their answer counts, so a slow answer no longer comes twice.
+- A player missing many entries gets them from several players at once, each sending a share: one player for each 20 entries missing, 10 at most. A new player's whole ledger comes up to 10 times faster.
+- While Prorata catches up with your guild, the line at the top of its window says so, with the entries received so far, on every tab, even before you have a roster.
+
+### Fixed
+
+- After a sandbox ends, the History footer no longer counts one entry as missing, unless you are in that sandbox.
 
 ## [0.4.0] - 2026-12-17
 

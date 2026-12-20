@@ -49,7 +49,7 @@ Settings.CreateDropdown(category, Settings.RegisterProxySetting(category, "Prora
     end,
     L["How dates are written: in the History tab, the log, the last decay and the date a member joined a roster."])
 
--- One page per subject, under this one: GP formula, Loot, Permissions.
+-- One page per subject, under this one: GP formula, Loot, Permissions, Diagnostic.
 
 -- GP formula: the guild's, a page of its own (UI/FormulaSettings.lua fills it) ------------------------------------
 
@@ -144,6 +144,11 @@ for _, key in ipairs(ns.Permissions.KEYS) do
         function() return rankOptions(key) end, texts[2])
     initializer:AddModifyPredicate(canSetPermissions)
 end
+
+-- Diagnostic: a page of its own (UI/DiagnosticSettings.lua fills it) ----------------------------------------------
+
+SettingsPanel.DiagnosticFrame = CreateFrame("Frame")
+Settings.RegisterCanvasLayoutSubcategory(category, SettingsPanel.DiagnosticFrame, L["Diagnostic"])
 
 Settings.RegisterAddOnCategory(category)
 

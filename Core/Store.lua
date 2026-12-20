@@ -19,6 +19,7 @@ ns.Store = Store
 ---keys seen, which named its entries
 ---@field version integer? the data format of the development builds, before `format`: dropped
 ---@field sandboxModes table<string, string>? by guild key: the sandbox this account plays (Sandbox)
+---@field perf table[]? the sync timing of the last logins, the latest first (Perf)
 
 ---One guild's data. The ledger is what its members share; the rosters, rulesets, permissions and sessions are made
 ---from it, and rebuilt from it at every load (State): they are never changed otherwise.
@@ -59,6 +60,7 @@ ns.Store = Store
 ---window: the lowest item quality it takes from the game's loot window; the seconds the players have to answer; a trade
 ---with a winner gets their items from your bags by itself; the master looter's loot opens by itself
 ---@field dateFormat Prorata.DateFormat how dates are written
+---@field diagnostics boolean whether sync diagnostics are recorded (Perf, the Diagnostic page)
 
 Store.DEFAULTS = {
     global = {
@@ -70,6 +72,7 @@ Store.DEFAULTS = {
         launcher = { hide = false, showInCompartment = true },
         loot = { threshold = 4, answerTime = 30, fillTrades = true, showMasterLooter = true },
         dateFormat = "dmy",
+        diagnostics = false,
     },
 }
 

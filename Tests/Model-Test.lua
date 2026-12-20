@@ -321,6 +321,20 @@ do
         and near(ns.Standings.Balances(other, main)[P1].ep, 15),
         "a sandbox syncs, and shows the same on the other client; its real data stays real")
     check(Sandbox.Heads(guild)[1] ~= nil and #Sandbox.Order(guild) == 3, "sync knows the sandbox's heads and entries")
+    -- A sandbox entry naming a parent nobody holds: missing only for the sandbox played.
+    local leftover = ns.Store.NewGuild()
+    for _, entry in pairs(guild.entries) do receive(leftover, entry) end
+    -- Kept as an ended sandbox keeps its end: alone, its sandbox's other entries gone.
+    local last
+    for sandboxID, entry in pairs(guild.sandboxEntries) do
+        for _, parent in ipairs(entry.parents or {}) do
+            if guild.sandboxEntries[parent] then last = sandboxID end
+        end
+    end
+    leftover.sandboxEntries = { [last] = guild.sandboxEntries[last] }
+    check(#Ledger.Missing(leftover) == 0 and #Ledger.Missing(leftover, "other sandbox") == 0
+        and #Ledger.Missing(leftover, id) > 0,
+        "a sandbox entry's missing parent counts only for the sandbox played")
 
     -- Deleting a roster in the sandbox: the real one stays.
     local sandboxView = Sandbox.View(guild, id)
@@ -1840,6 +1854,117 @@ do
     ns.Ledger.Settle(inboxed)
     check(yields > 0, "the hashes yielded")
     check(kept == #order and same(guild, inboxed), "every entry checked inside a coroutine is kept: " .. kept .. " of " .. #order)
+
+    -- Ends: a player sends the last entries of what they hold whole, and gets what comes after them.
+    for _, entry in pairs(guild.entries) do entry.sig = entry.sig or "00" end
+    local function byEnds(from, to)
+        local ends, sandbox = Sync.Ends(to)
+        local lacks, n = Sync.After(from, ends, sandbox, Sync.Landmarks(to, ends)), 0
+        for _, id in ipairs(Sync.SendOrder(from)) do
+            if lacks[id] then
+                n = n + 1
+                ns.Ledger.Insert(to, id, from.entries[id] or from.sandboxEntries[id])
+            end
+        end
+        ns.Ledger.Settle(to)
+        return n
+    end
+    local known = ns.Ledger.Order(guild)
+    local behind = ns.Store.NewGuild()
+    for i = 1, 11 do ns.Ledger.Insert(behind, known[i], guild.entries[known[i]]) end
+    ns.Ledger.Settle(behind)
+    check(Sync.Unknown(behind, (Sync.Ends(guild))) > 0, "someone further on has ends this player doesn't hold")
+    check(Sync.Unknown(guild, (Sync.Ends(behind))) == 0, "and the one further on holds every end of the one behind")
+    check(byEnds(guild, behind) == #known - 11 and same(guild, behind), "what comes after the ends, and only that")
+    check(byEnds(guild, behind) == 0 and Sync.Unknown(behind, (Sync.Ends(guild))) == 0, "nothing more once caught up")
+
+    local holed = ns.Store.NewGuild()
+    for i, id in ipairs(known) do
+        if i ~= 5 and i ~= 6 then ns.Ledger.Insert(holed, id, guild.entries[id]) end
+    end
+    ns.Ledger.Settle(holed)
+    byEnds(guild, holed)
+    check(ns.Ledger.Missing(holed)[1] == nil and same(guild, holed), "a gap: the ends stop before it, so it comes too")
+
+    -- A batch lost on the way: the player asked says they're done; what's missing is asked again from them, and only
+    -- that piece comes.
+    local function answerTo(from, to, named)
+        local ends, sandbox = Sync.Ends(to)
+        local lacks = Sync.After(from, ends, sandbox, Sync.Landmarks(to, ends))
+        if named then lacks = Sync.Gap(from, lacks, named) end
+        local list = {}
+        for _, id in ipairs(Sync.SendOrder(from)) do
+            if lacks[id] then list[#list + 1] = id end
+        end
+        return list
+    end
+    local function deliver(from, to, list, lost)
+        for i, id in ipairs(list) do
+            if math.ceil(i / 10) ~= lost then ns.Ledger.Insert(to, id, from.entries[id] or from.sandboxEntries[id]) end
+        end
+        ns.Ledger.Settle(to)
+    end
+    -- What the player behind names when asking again: parents missing, and the ends of the one asked not held.
+    local function gapOf(from, to)
+        local named = {}
+        for _, id in ipairs(ns.Ledger.Missing(to)) do named[#named + 1] = id end
+        for _, id in ipairs((Sync.Ends(from))) do
+            if not to.entries[id] then named[#named + 1] = id end
+        end
+        return named
+    end
+    local whole = answerTo(guild, (function()
+        local start = ns.Store.NewGuild()
+        for i = 1, 11 do ns.Ledger.Insert(start, known[i], guild.entries[known[i]]) end
+        ns.Ledger.Settle(start)
+        return start
+    end)())
+    local batches = math.ceil(#whole / 10)
+    check(batches >= 3, "a catch-up of several batches: " .. #whole .. " entries")
+    for _, lost in ipairs({ 1, 2, batches }) do
+        local behindBy = ns.Store.NewGuild()
+        for i = 1, 11 do ns.Ledger.Insert(behindBy, known[i], guild.entries[known[i]]) end
+        ns.Ledger.Settle(behindBy)
+        local first = answerTo(guild, behindBy)
+        deliver(guild, behindBy, first, lost)
+        local lostCount = math.min(10, #first - (lost - 1) * 10)
+        local named = gapOf(guild, behindBy)
+        check(not same(guild, behindBy) and named[1] ~= nil, "batch " .. lost .. " lost: something is missing, and named")
+        local again = answerTo(guild, behindBy, named)
+        check(#again == lostCount, "batch " .. lost .. " lost: asked again, the lost entries only come: " .. #again
+            .. " for " .. lostCount)
+        deliver(guild, behindBy, again)
+        check(same(guild, behindBy) and gapOf(guild, behindBy)[1] == nil, "batch " .. lost .. " lost: the chain is whole")
+    end
+
+    local liveOnly = ns.Store.NewGuild()
+    ns.Ledger.Insert(liveOnly, known[#known], guild.entries[known[#known]])
+    ns.Ledger.Settle(liveOnly)
+    check(Sync.Ends(liveOnly)[1] == nil, "an entry received live without its parents is no end")
+    byEnds(guild, liveOnly)
+    check(same(guild, liveOnly), "and everything before it comes")
+
+    local apart = ns.Store.NewGuild()
+    for _, id in ipairs(known) do ns.Ledger.Insert(apart, id, guild.entries[id]) end
+    ns.Ledger.Settle(apart)
+    local mineId = ns.Ledger.AwardEP(guild, main, { P1 }, 7, "correction", T0 + 70, OFFICER)
+    local theirId = ns.Ledger.AwardEP(apart, main, { P2 }, 8, "correction", T0 + 60, OTHER)
+    guild.entries[mineId].sig, apart.entries[theirId].sig = "00", "00"
+    check(#Sync.Ends(guild) == #Sync.Ends(apart) and Sync.Unknown(guild, (Sync.Ends(apart))) == 1,
+        "written apart: each holds an end the other doesn't")
+    check(#Sync.Landmarks(apart, (Sync.Ends(apart))) >= 1, "the entries before an end, to place it")
+    check(byEnds(guild, apart) == 1 and byEnds(apart, guild) == 1 and same(guild, apart),
+        "each gets the other's, placed by the entries before the end it doesn't hold, both ways")
+    local ends = Sync.Ends(guild)
+    check(#ends == #Sync.Ends(apart) and Sync.Unknown(apart, ends) == 0, "a branch: both ends are sent, and held on both sides")
+    check(#ns.Ledger.Heads(guild, ns.Ledger.Scope(guild.entries[mineId])) == 2, "two ends on that chain until the next entry")
+
+    local unsigned = ns.Ledger.AwardEP(guild, main, { P1 }, 9, "correction", T0 + 80, OFFICER)
+    local endsNow = Sync.Ends(guild)
+    local listed = false
+    for _, id in ipairs(endsNow) do listed = listed or id == unsigned end
+    check(not listed, "an entry not signed yet is no end: it goes out live once signed")
+    guild.entries[unsigned].sig = "00"
 end
 
 -- Versions --------------------------------------------------------------------------------------

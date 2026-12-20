@@ -12,7 +12,7 @@ ns.Checking = Checking
 local L = ns.L
 
 -- Milliseconds of checking a frame, at most a slice more (Crypto.Slice: about 2 ms).
-local BUDGET_MS = 8
+local BUDGET_MS = 4
 
 ---@type { guild: Prorata.Guild, id: string }[]
 local queue = {}
@@ -57,7 +57,9 @@ frame:SetScript("OnUpdate", function(self)
     local start = debugprofilestop()
     repeat
         worker = worker or coroutine.create(work)
+        local resumed = debugprofilestop()
         local ok, err = coroutine.resume(worker)
+        ns.Perf.Add("signatures", debugprofilestop() - resumed)
         if not ok then
             -- The entry it was checking stays unchecked: checked again at the next login.
             worker = nil
@@ -65,7 +67,7 @@ frame:SetScript("OnUpdate", function(self)
         elseif coroutine.status(worker) == "dead" then
             worker = nil
         end
-        if next(touched) then settle() end
+        if next(touched) then ns.Perf.Time("checkSettle", settle) end
         if not worker and not queue[1] then
             self:Hide()
             ns.Changed()
