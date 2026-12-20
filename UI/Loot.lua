@@ -1557,9 +1557,9 @@ function window:Refresh()
         or "")
     self.Roster:GenerateMenu()
     self.Others:GenerateMenu()
-    -- Sending and awarding: for a guild rank that handles EP and GP, or the session's leader and master looter; the
-    -- others see the items and candidates.
-    local role = Current.SessionRole(guild, roster) ~= nil
+    -- Sending and awarding: for a guild rank that handles EP and GP, the session's leader and master looter, or the
+    -- group's master looter, with or without a session; the others see the items and candidates.
+    local role = Current.SessionRole(guild, roster) ~= nil or isMasterLooter()
     local canHandle = Lists.SetAllowed(self.RollAll, "epgp", roster ~= nil and unsent()[1] ~= nil, nil, role)
     for _, region in ipairs({ self.AnswerLabel, self.AnswerTime, self.AnswerUnit, self.GPLabel, self.GP }) do
         region:SetShown(canHandle)

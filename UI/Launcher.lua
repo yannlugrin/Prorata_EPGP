@@ -32,10 +32,12 @@ local dataObject = LibStub("LibDataBroker-1.1"):NewDataObject(addonName, {
         MenuUtil.CreateContextMenu(nil, function(_, root)
             root:CreateButton(L["Open Prorata"], function() ns.Main.Toggle() end)
             -- The loot window: in a group whose master looter is someone else, theirs, for everyone; else your own, for
-            -- who awards loot, by guild rank or in a session they lead or are master looter of. Award: for them.
+            -- who awards loot, by guild rank or in a session they lead or are master looter of, and for the group's
+            -- master looter. Award: for who awards loot.
             local awards = ns.data and (ns.Current.Can("epgp") or ns.Sessions.RoleOf(ns.Current.Guild(),
                 ns.Current.Player()))
-            if ns.data and (awards or ns.LootView.Applies()) then
+            local looter = ns.data and ns.Current.MasterLooter() == ns.Current.Player()
+            if ns.data and (awards or looter or ns.LootView.Applies()) then
                 root:CreateButton(L["Loot window"], function() ns.LootView.ToggleLootWindow() end)
             end
             if awards then root:CreateButton(L["Award"], function() ns.AwardDialog.Open() end) end

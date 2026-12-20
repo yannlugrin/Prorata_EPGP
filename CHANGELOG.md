@@ -19,6 +19,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- The group's master looter can send and award the items in the loot window whatever their guild rank, also when no open session names them, and undo their own awards: before, a master looter who wasn't an officer saw the window without its buttons.
 - After a sandbox ends, the History footer no longer counts one entry as missing, unless you are in that sandbox.
 
 ## [0.4.0] - 2026-12-17
