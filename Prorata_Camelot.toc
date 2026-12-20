@@ -73,6 +73,7 @@ UI\Dialogs\PriceCheck.lua
 UI\Loot.lua
 UI\LootPopups.lua
 UI\LootView.lua
+UI\RaidPopups.lua
 UI\Main\Window.lua
 UI\Main\Standings.lua
 UI\Main\SessionView.lua

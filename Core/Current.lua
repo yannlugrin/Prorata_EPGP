@@ -480,30 +480,30 @@ end
 -- The uses as the price's brackets name them.
 local USE_NAMES = { hunter = ns.L["hunter"], tank = ns.L["tank"], offHand = ns.L["off-hand"] }
 
----The roster an award goes to, and its session: your open session's, else the chosen roster (not archived) and its
----latest open session.
+---The roster an award goes to, and its session: the raid your group plays (Current.GroupRaid), else the chosen roster
+---(not archived), outside any session.
 ---@param guild Prorata.Guild
 ---@return string? roster
 ---@return string? session
 function Current.AwardRoster(guild)
-    local session = ns.Sessions.OpenBy(guild, Current.Player())
+    local session = Current.GroupRaid(guild)
     if session then return guild.sessions[session].roster, session end
     local roster = Current.Roster()
     if not roster or guild.rosters[roster].archived then return nil end
-    local opens = ns.Sessions.Open(guild, roster)
-    return roster, opens[#opens]
+    return roster, nil
 end
 
----The roster's open session: the one you lead or are master looter of, else its latest.
+---The roster's open session an award goes to: the one you lead or are master looter of (not one you left, or came back
+---to too late), else the raid your group plays on it; none outside them, not another group's raid.
 ---@param guild Prorata.Guild
 ---@param roster string?
 ---@return string?
 function Current.SessionOf(guild, roster)
     if not roster then return nil end
     local mine = ns.Sessions.RoleOf(guild, Current.Player(), roster)
-    if mine then return mine end
-    local opens = ns.Sessions.Open(guild, roster)
-    return opens[#opens]
+    if mine and not Current.Refuses(guild, mine) then return mine end
+    local raid = Current.GroupRaid(guild)
+    if raid and guild.sessions[raid].roster == roster then return raid end
 end
 
 ---The formula's price as text, with the uses' prices in brackets: "94 GP (hunter or tank: 31, off-hand: 47)"; nil
@@ -590,60 +590,200 @@ local function openBy(guild, guid)
     end
 end
 
----The open session this group plays and the player doesn't lead: its leader is in the group, or has left it and at
----least half of the group, the player and another included, are its players.
+-- Raids and their leaders ------------------------------------------------------------------------
+--
+-- A raid (a session) is run by its leader's Prorata. When its leader is gone, the group's leader takes it over:
+-- silently when the lead passed and the raid's leader is still in the group, online; at once when the raid's leader,
+-- out of the group, says not to end it; else after asking the group's leader, once the raid's leader has been away
+-- (offline, or out of the group without an answer) for ABSENT_WAIT. A raid's leader who comes back after longer than
+-- that, nobody having taken it over, ends it. Every popup waits for the end of a fight (RaidPopups).
+
+-- Seconds the raid's leader may be away before the group's leader is asked to take over, and after which the leader,
+-- back, no longer goes on with it.
+local ABSENT_WAIT = 5 * 60
+
+-- The raids seen open with their leader in this player's group since they were last out of any group, by session: a
+-- raid is its group's when its leader is, or was while it was open, among the group's members.
+---@type table<string, true>
+local seenWith = {}
+---@type table<string, number> by session: since when its leader is away from this player's group (Current.Now)
+local absent = {}
+---@type table<string, string> by session: the group's leader was asked whether to take it over, its leader then that
+local asked = {}
+---@type table<string, true> by session: to take over, as the group's leader chose, or as its leader left it to them
+local taking = {}
+---@type table<string, true> by session: this player's raid, to end once sync is quiet: they came back too late
+local pendingEnd = {}
+---@type table<string, true> by session: ended by this player, who needs no notice of it
+local endedHere = {}
+---@type table<string, true> by session: this player's raid whose group they left, asked whether it ends
+local leftAsked = {}
+-- Set at login, not after a reload: the raids this player leads are checked for how long they were away.
+local justLoggedIn = false
+
+---This character's raids, saved: when they were last in the group of each raid they lead, when they left the group of
+---one, the raids they were told of.
+---@return { leading: table<string, number>, left: table<string, number>, noticed: table<string, true> }
+local function raidState()
+    local char = ns.db.char
+    if type(char.raids) ~= "table" then char.raids = {} end
+    local state = char.raids
+    state.leading = state.leading or {}
+    state.left = state.left or {}
+    state.noticed = state.noticed or {}
+    for id, at in pairs(state.left) do
+        if type(at) ~= "number" then state.left[id] = nil end
+    end
+    return state
+end
+
+---Whether this player's Prorata no longer runs their raid, and won't hand it over: they left its group, or came back to
+---it too late (it ends).
 ---@param guild Prorata.Guild
----@param members Prorata.GroupMember[]
+---@param id string
+---@return boolean
+function Current.Refuses(guild, id)
+    local session = guild.sessions[id]
+    if not session or session.leader ~= Current.Player() then return false end
+    return pendingEnd[id] == true or raidState().left[id] ~= nil
+end
+
+---The open raid that someone else leads in this player's group: seen open with its leader among the group's members.
+---@param guild Prorata.Guild
 ---@return string? id
----@return string? leader its leader when in the group
-local function groupSession(guild, members)
-    local me, inGroup = Current.Player(), {}
-    for _, member in ipairs(members) do inGroup[member.guid] = true end
+local function groupRaid(guild)
+    local me = Current.Player()
     for _, id in ipairs(ns.Sessions.Open(guild)) do
-        local session = guild.sessions[id]
-        if session.leader ~= me and ours(guild, id) then
-            if inGroup[session.leader] then return id, session.leader end
-            local players, n = ns.Sessions.Players(guild, id), 0
-            for guid in pairs(inGroup) do
-                if players[guid] then n = n + 1 end
-            end
-            if players[me] and n >= 2 and n * 2 >= #members then return id, nil end
-        end
+        if guild.sessions[id].leader ~= me and ours(guild, id) and seenWith[id] then return id end
     end
 end
 
----The group's leader takes over the open session the group plays, with two witnesses: its earlier leader when still in
----the group, and another member; else two others.
+---The open raid this player's group plays: the one they lead (not one they left, or came back to too late), else the
+---group's, led by someone else. Its awards go into it.
 ---@param guild Prorata.Guild
----@param members Prorata.GroupMember[]
-local function takeOver(guild, members)
+---@return string? id
+function Current.GroupRaid(guild)
+    if not IsInGroup() then return nil end
+    local mine = openBy(guild, Current.Player())
+    if mine and not Current.Refuses(guild, mine) then return mine end
+    return groupRaid(guild)
+end
+
+---The name of a raid's roster.
+---@param guild Prorata.Guild
+---@param id string
+---@return string
+local function rosterName(guild, id)
+    local roster = guild.rosters[guild.sessions[id].roster]
+    return roster and roster.name or "?"
+end
+
+---The data holding a session: the real data for a real one, else the sandbox's view.
+---@param id string
+---@return Prorata.Guild?
+local function guildOf(id)
+    local real = Current.RealGuild()
+    if real.sessions[id] then return real end
+    local sandbox = ns.Sandbox.Mode()
+    local view = sandbox and ns.Sandbox.View(real, sandbox)
+    if view and view.sessions[id] then return view end
+end
+
+---Notes that this player ended a raid: they get no notice of its end.
+---@param id string
+function Current.EndedHere(id)
+    endedHere[id] = true
+end
+
+---Ends a raid, as this player (the popups): their own, or the one they were asked to take over, still led by the
+---player it was about. An answer that came too late (someone took it over meanwhile) changes nothing.
+---@param id string
+function Current.EndRaid(id)
+    local guild = guildOf(id)
+    local session = guild and guild.sessions[id]
+    if not session or session.ended then return end
+    if session.leader ~= Current.Player() and asked[id] ~= session.leader then return end
+    if ns.Sessions.End(guild, id, Current.Now(), Current.Player()) then
+        endedHere[id] = true
+        ns.Changed()
+    end
+end
+
+---This player, out of their raid's group, leaves the raid to that group's leader: told to the guild, as they no longer
+---know who leads the group.
+---@param id string
+function Current.HandOver(id)
+    local guild = guildOf(id)
+    local session = guild and guild.sessions[id]
+    if not session or session.ended or session.leader ~= Current.Player() then return end
+    ns.Live.HandOver(Current.GuildKey(), id)
+end
+
+---The group's leader chose to take the raid over.
+---@param id string
+function Current.ContinueRaid(id)
+    taking[id] = true
+    Current.CheckSessions()
+end
+
+---A raid's leader, out of its group, leaves it to that group's leader (Live "O", on the guild's channel: the game
+---guarantees the sender). This player takes it over when they lead the group the raid was seen in with its leader.
+---@param sender string the sender's GUID
+---@param guildKey any
+---@param id any the session's ID
+function Current.OnHandOver(sender, guildKey, id)
+    if not ns.data or type(guildKey) ~= "string" or guildKey ~= Current.GuildKey() or type(id) ~= "string" then return end
+    local guild = guildOf(id)
+    local session = guild and guild.sessions[id]
+    if not session or session.ended or session.leader ~= sender or not seenWith[id] then return end
+    if not IsInGroup() or not UnitIsGroupLeader("player") then return end
+    taking[id] = true
+    Current.CheckSessions()
+end
+
+---The group's leader takes the raid over, witnessed: by its leader when they're in the group, online (the lead passed
+---to this player), else by two other members.
+---@param guild Prorata.Guild
+---@param id string
+---@param leader string? the raid's leader, whose signature it needs
+local function takeOver(guild, id, leader)
     local me = Current.Player()
-    if not IsInGroup() or openBy(guild, me) or ns.Witnessing.Busy() then return end
-    local id, leader = groupSession(guild, members)
-    if not id or not mayTry(id, "lead") then return end
+    if openBy(guild, me) or ns.Witnessing.Busy() or not mayTry(id, "lead") then return end
     local session = guild.sessions[id]
     local claim = { session = id, roster = session.roster, change = "lead", leader = me, time = Current.Now(),
         sandbox = guild.sandbox }
     ns.Witnessing.Ask(claim, leader, function(witnesses)
         if not witnesses then return end
         if ns.Sessions.TakeOver(guild, id, claim.time, me, witnesses) then
-            ns.Print(ns.L["You lead the session on %s now."]:format(guild.rosters[session.roster].name))
+            taking[id], absent[id], asked[id] = nil, nil, nil
+            raidState().leading[id] = Current.Now()
+            local text = ns.L["You're now managing the Prorata raid on %s."]:format(rosterName(guild, id))
+            ns.Print(text)
+            ns.RaidPopups.Info(text)
             ns.Changed()
         end
-    end)
+    end, leader ~= nil)
 end
 
----The group's new master looter becomes the master looter of the session the group plays, with two witnesses: its
----leader, and another member; else two others.
+---The group's new master looter becomes the master looter of the raid the group plays, with two witnesses: its
+---leader, and another member; else two others. A raid someone else leads, only while its leader is here, online.
 ---@param guild Prorata.Guild
 ---@param members Prorata.GroupMember[]
 local function takeLoot(guild, members)
     local me = Current.Player()
     if Current.MasterLooter() ~= me or ns.Witnessing.Busy() then return end
-    local id = openBy(guild, me) or groupSession(guild, members)
+    local id = Current.GroupRaid(guild)
     if not id then return end
     local session = guild.sessions[id]
-    if session.looter == me or not mayTry(id, "looter") then return end
+    if session.looter == me then return end
+    if session.leader ~= me then
+        local here = false
+        for _, member in ipairs(members) do
+            if member.guid == session.leader and member.online then here = true end
+        end
+        if not here then return end
+    end
+    if not mayTry(id, "looter") then return end
     local claim = { session = id, roster = session.roster, change = "looter", looter = me, time = Current.Now(),
         sandbox = guild.sandbox }
     ns.Witnessing.Ask(claim, session.leader ~= me and session.leader or nil, function(witnesses)
@@ -677,36 +817,22 @@ function Current.StartSession(roster, onceADay, choices, amounts, done)
         Current.Record(guild, members)
         local id, skipped = ns.Sessions.Start(guild, roster, members, claim.time, me, Current.DayStart(), onceADay,
             choices, amounts, { session = claim.session, looter = claim.looter, witnesses = witnesses })
+        if id then raidState().leading[id] = Current.Now() end
         done(id, skipped, members)
     end)
 end
 
--- Seconds the session's leader stays out of any group before their session ends: not to close it soon, only so that
--- raids nobody ended don't stay open. Counted from when they were first seen out of a group, across logins.
-local ALONE_GRACE = 30 * 60
-
----Out of any group, there's no session: the session this player leads ends once they have been out of any group for
----ALONE_GRACE seconds (since `alone[player]`, saved: a logout doesn't restart it), sync quiet, and nobody took it over
----meanwhile (the group they left goes on with another leader). Nothing is written in it while they are out of any group.
+---At login: this player's raids they were away from for longer than ABSENT_WAIT, or with no time saved (from an older
+---version), end once sync is quiet, unless someone took them over meanwhile; the others go on.
 ---@param guild Prorata.Guild
-local function endAlone(guild)
-    local me = Current.Player()
-    local id = openBy(guild, me)
-    guild.alone = guild.alone or {}
-    local since = guild.alone[me]
-    -- Counted for the session this player leads now only.
-    if not id then
-        guild.alone[me] = nil
-        return
+local function checkReturn(guild)
+    local me, state, now = Current.Player(), raidState(), Current.Now()
+    for _, id in ipairs(ns.Sessions.Open(guild)) do
+        if guild.sessions[id].leader == me and ours(guild, id) then
+            local at = state.leading[id]
+            if not at or now - at > ABSENT_WAIT then pendingEnd[id] = true end
+        end
     end
-    local now = Current.Now()
-    if not since or since.session ~= id then
-        since = { session = id, at = now }
-        guild.alone[me] = since
-    end
-    if now - since.at < ALONE_GRACE or not ns.Live.Greeted() or ns.Live.Syncing() then return end
-    guild.alone[me] = nil
-    if ns.Sessions.End(guild, id, now, me) then ns.Changed() end
 end
 
 -- At the last check, while this player's group had two members: the open session it played and that session's leader,
@@ -715,21 +841,19 @@ end
 ---@type table<Prorata.Guild, { session: string, leader: string }>
 local lastPairs = setmetatable({}, { __mode = "k" })
 
----The open session a group of two plays: the one this player leads, else the group's (groupSession).
+---The open session a group of two plays: the one this player leads, else the group's.
 ---@param guild Prorata.Guild
----@param members Prorata.Presence[]
 ---@return { session: string, leader: string }?
-local function pairOf(guild, members)
+local function pairOf(guild)
     local me = Current.Player()
     local id = openBy(guild, me)
     if id then return { session = id, leader = me } end
-    id = groupSession(guild, members)
+    id = groupRaid(guild)
     if id then return { session = id, leader = guild.sessions[id].leader } end
 end
 
 ---This player's group of two is gone: its session is over. Its leader ends it: this player, at once; another, told by
 ---whisper (Live "D") if online, their client ending it if they still lead it and are out of any group (OnGroupGone).
----Otherwise its leader's 30 minutes out of a group end it (endAlone), or an officer.
 ---@param guild Prorata.Guild
 ---@param pair { session: string, leader: string }
 local function groupGone(guild, pair)
@@ -737,8 +861,10 @@ local function groupGone(guild, pair)
     if openBy(guild, pair.leader) ~= pair.session then return end
     local me = Current.Player()
     if pair.leader == me then
-        if guild.alone then guild.alone[me] = nil end
-        if ns.Sessions.End(guild, pair.session, Current.Now(), me) then ns.Changed() end
+        if ns.Sessions.End(guild, pair.session, Current.Now(), me) then
+            endedHere[pair.session] = true
+            ns.Changed()
+        end
         return
     end
     for _, member in ipairs(Current.GuildMembers()) do
@@ -768,8 +894,10 @@ function Current.OnGroupGone(sender, guildKey, id)
     if openBy(guild, me) ~= id then return end
     local player = ns.Sessions.Players(guild, id)[sender]
     if not player or player.standby then return end
-    if guild.alone then guild.alone[me] = nil end
-    if ns.Sessions.End(guild, id, Current.Now(), me) then ns.Changed() end
+    if ns.Sessions.End(guild, id, Current.Now(), me) then
+        endedHere[id] = true
+        ns.Changed()
+    end
 end
 
 ---Whether this player plays a real raid: in a group, leading or master looter of a real open session, or in the group
@@ -779,35 +907,157 @@ end
 local function inRealRaid(guild)
     if not IsInGroup() then return false end
     local me = Current.Player()
-    if openBy(guild, me) or groupSession(guild, Current.GroupMembers()) then return true end
+    if openBy(guild, me) or groupRaid(guild) then return true end
     for _, id in ipairs(ns.Sessions.Open(guild)) do
         if guild.sessions[id].looter == me then return true end
     end
     return false
 end
 
+---Tells the group's players a raid started or ended: a popup after any fight, and the chat.
+---@param text string
+local function notice(text)
+    ns.Print(text)
+    ns.RaidPopups.Info(text)
+end
+
+---This player's raids that came back too late end, once sync is quiet: taking over may have come meanwhile.
+---@param guild Prorata.Guild
+local function endLate(guild)
+    local me = Current.Player()
+    for id in pairs(pendingEnd) do
+        if guild.sessions[id] and ours(guild, id) then
+            if openBy(guild, me) ~= id then
+                pendingEnd[id] = nil
+            elseif ns.Live.Greeted() and not ns.Live.Syncing() then
+                pendingEnd[id] = nil
+                if ns.Sessions.End(guild, id, Current.Now(), me) then
+                    endedHere[id] = true
+                    ns.Changed()
+                end
+            end
+        end
+    end
+end
+
+---The raid of the group that someone else leads: while its leader is here, online, the group's leader takes it over
+---with them (the lead passed); away, at once when they left it to the group, else asked once they have been away for
+---ABSENT_WAIT.
+---@param guild Prorata.Guild
+---@param byGuid table<string, Prorata.GroupMember>
+---@return string? id
+local function followRaid(guild, byGuid)
+    local id = groupRaid(guild)
+    if not id then return nil end
+    local session, now = guild.sessions[id], Current.Now()
+    local leader = byGuid[session.leader]
+    local here = leader ~= nil and leader.online
+    if here then
+        absent[id], asked[id] = nil, nil
+        ns.RaidPopups.Hide(id)
+    else
+        absent[id] = absent[id] or now
+    end
+    if not UnitIsGroupLeader("player") then return id end
+    if taking[id] then
+        -- As chosen, or left to this group by its leader: whether they're here or not.
+        takeOver(guild, id, nil)
+    elseif here then
+        takeOver(guild, id, session.leader)
+    elseif not asked[id] and now - absent[id] >= ABSENT_WAIT then
+        asked[id] = session.leader
+        local text = leader and ns.L["%s is offline. Continue the Prorata raid of %s as its leader?"]
+            or ns.L["%s left the group. Continue the Prorata raid of %s as its leader?"]
+        ns.RaidPopups.Continue(id, text:format(ns.Characters.Name(guild, session.leader),
+            ns.Store.FormatDate(session.started, "noYear", true)))
+    end
+    return id
+end
+
+---The group's raids told to this player: the one the group plays, when it starts (or when they join it), and those
+---told before that ended. Not their own start, nor an end they made.
+---@param guild Prorata.Guild
+---@param current string? the raid the group plays
+---@param byGuid table<string, Prorata.GroupMember>
+local function tellRaids(guild, current, byGuid)
+    local me, state = Current.Player(), raidState()
+    if current and not state.noticed[current] then
+        state.noticed[current] = true
+        local session = guild.sessions[current]
+        local leader = byGuid[session.leader]
+        if session.startedBy ~= me and session.leader ~= me and leader and leader.online then
+            notice(ns.L["The Prorata raid on %s has started. Its leader: %s."]:format(rosterName(guild, current),
+                ns.Characters.Name(guild, session.leader)))
+        end
+    end
+    local open = {}
+    for _, id in ipairs(ns.Sessions.Open(guild)) do open[id] = true end
+    for id in pairs(state.noticed) do
+        if guild.sessions[id] and ours(guild, id) and not open[id] then
+            state.noticed[id] = nil
+            ns.RaidPopups.Hide(id)
+            if not endedHere[id] then notice(ns.L["The Prorata raid on %s has ended."]:format(rosterName(guild, id))) end
+        end
+    end
+end
+
 ---The group's changes in the sessions of the data checked: the real data, or a sandbox's view.
 ---@param guild Prorata.Guild
 local function check(guild)
-    local me = Current.Player()
+    local me, state, now = Current.Player(), raidState(), Current.Now()
+    endLate(guild)
+    local mine = openBy(guild, me)
+    -- Raids no longer this player's (ended, or taken over): forgotten, and the question whether it ends taken away.
+    for _, list in ipairs({ state.leading, state.left }) do
+        for id in pairs(list) do
+            if guild.sessions[id] and ours(guild, id) and id ~= mine then
+                list[id] = nil
+                if list == state.left then
+                    leftAsked[id] = nil
+                    ns.RaidPopups.Hide(id)
+                end
+            end
+        end
+    end
     if not IsInGroup() then
         local pair = lastPairs[guild]
         lastPairs[guild] = nil
         if pair then groupGone(guild, pair) end
-        endAlone(guild)
+        seenWith, absent, asked, taking = {}, {}, {}, {}
+        state.noticed = {}
+        mine = openBy(guild, me)
+        -- Out of the group of the raid they lead, once the login is over: asked whether it ends (again after a reload).
+        if mine and ns.Live.Greeted() and not pendingEnd[mine] then
+            state.left[mine] = state.left[mine] or now
+            if not leftAsked[mine] then
+                leftAsked[mine] = true
+                ns.RaidPopups.Left(mine, ns.L["You left the group. End the Prorata raid on %s?"]:format(rosterName(guild, mine)))
+            end
+        end
         return
     end
-    if guild.alone then guild.alone[me] = nil end
-    local members = Current.GroupMembers()
-    lastPairs[guild] = #members == 2 and pairOf(guild, members) or nil
+    -- Back in a group within ABSENT_WAIT of leaving the raid's, without answering: the raid goes on.
+    if mine and state.left[mine] and leftAsked[mine] and now - state.left[mine] <= ABSENT_WAIT then
+        state.left[mine], leftAsked[mine] = nil, nil
+        ns.RaidPopups.Hide(mine)
+    end
+    local members, byGuid = Current.GroupMembers(), {}
+    for _, member in ipairs(members) do byGuid[member.guid] = member end
+    -- The raids open with their leader in the group, online or not: the group's.
+    for _, id in ipairs(ns.Sessions.Open(guild)) do
+        local leader = guild.sessions[id].leader
+        if leader ~= me and ours(guild, id) and byGuid[leader] then seenWith[id] = true end
+    end
+    lastPairs[guild] = #members == 2 and pairOf(guild) or nil
+    local running = mine ~= nil and not pendingEnd[mine] and not state.left[mine]
+    if running then state.leading[mine] = now end
+    local raid = followRaid(guild, byGuid)
+    tellRaids(guild, running and mine or raid, byGuid)
     takeLoot(guild, members)
-    if not Current.IsLeader() then return end
-    takeOver(guild, members)
-    local id = openBy(guild, me)
-    if not id then return end
+    if not running or not mine or not Current.IsLeader() then return end
     Current.Record(guild, members)
-    local roster = guild.rosters[guild.sessions[id].roster]
-    local rewarded, written = ns.Sessions.Update(guild, id, members, Current.Now(), me, Current.DayStart())
+    local roster = guild.rosters[guild.sessions[mine].roster]
+    local rewarded, written = ns.Sessions.Update(guild, mine, members, Current.Now(), me, Current.DayStart())
     for _, guid in ipairs(rewarded) do
         ns.Print(ns.L["%s gets the session EP on %s."]:format(ns.Characters.Name(guild, guid), roster.name))
     end
@@ -815,18 +1065,29 @@ local function check(guild)
 end
 
 ---Writes the group's changes in the open session this player leads: a player who joins gets an entry, a player now
----online and in the zone gets the session EP. Only the group's leader writes, whatever their guild rank; the lead passed
----to them, they take the session over, witnessed. The group's master looter becomes the session's, witnessed. Out of
----any group, their session ends (endAlone), at once when their group of two is gone (groupGone). On a group change, and
----every few seconds. The real data always; in sandbox mode, the sandbox's sessions too, unless this player plays a
----real raid, which turns sandbox mode off.
+---online and in the zone gets the session EP. Only the group's leader writes, whatever their guild rank. Their raid's
+---leader gone, the group's leader takes it over (followRaid). Out of the group of their raid, its leader is asked
+---whether it ends; back too late, it ends. The group's master looter becomes the session's, witnessed. On a group
+---change, and every few seconds. The real data always; in sandbox mode, the sandbox's sessions too, unless this player
+---plays a real raid, which turns sandbox mode off.
 function Current.CheckSessions()
     if not ns.data or Current.GuildKey() == "none" then return end
     local real = Current.RealGuild()
+    if justLoggedIn then
+        justLoggedIn = false
+        checkReturn(real)
+        local sandbox = ns.Sandbox.Mode()
+        if sandbox then checkReturn(ns.Sandbox.View(real, sandbox)) end
+    end
     if ns.Sandbox.Mode() and inRealRaid(real) then
         ns.Sandbox.Leave(ns.L["Sandbox mode is off: you are in a raid."])
     end
     check(real)
     local sandbox = ns.Sandbox.Mode()
     if sandbox then check(ns.Sandbox.View(real, sandbox)) end
+end
+
+---At login, not after a reload: the raids this player leads are checked once for how long they were away.
+function Current.OnLogin()
+    justLoggedIn = true
 end

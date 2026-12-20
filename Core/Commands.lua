@@ -539,7 +539,7 @@ local function endSession()
         ns.Print(L["You have no open session."])
         return
     end
-    ns.Sessions.End(guild, id, Current.Now(), Current.Player())
+    if ns.Sessions.End(guild, id, Current.Now(), Current.Player()) then Current.EndedHere(id) end
     ns.Print(L["Session on %s ended."]:format(guild.rosters[guild.sessions[id].roster].name))
 end
 

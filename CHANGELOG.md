@@ -19,6 +19,9 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- A raid nobody ended is no longer taken over by another group, even a day later, giving its EP again. A raid is taken over only by the group its leader is in, and never silently once its leader is gone: when they leave the group, they alone are asked whether to end it; when they're offline, or left without answering, for more than 5 minutes, the group's leader is asked whether to continue it as its leader, and it ends otherwise. A leader back within 5 minutes goes on silently; back later, nobody having taken it over, their raid ends. Meanwhile the master looter keeps awarding into it. These popups wait for the end of a fight, and 5 seconds more. The 30-minute end out of a group is gone.
+- Everyone in the group gets a popup and a chat line when a raid starts (or when they join it) and when it ends, and the new leader one when they take it over.
+- An award no longer goes into a raid another group plays: only into your group's.
 - The group's master looter can send and award the items in the loot window whatever their guild rank, also when no open session names them, and undo their own awards: before, a master looter who wasn't an officer saw the window without its buttons.
 - After a sandbox ends, the History footer no longer counts one entry as missing, unless you are in that sandbox.
 

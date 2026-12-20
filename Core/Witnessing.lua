@@ -32,6 +32,7 @@ local ANSWER_AGAIN = 2
 ---@field claim Prorata.SessionClaim
 ---@field guildKey string
 ---@field preferred string? GUID: the witness asked first
+---@field required string? GUID: the witness whose signature the claim can't do without
 ---@field asked table<string, number> by GUID: when they were asked (GetTime)
 ---@field held table<string, Prorata.SessionWitness> by GUID: the signatures received and checked
 ---@field checking table<string, true> by GUID: a signature being checked
@@ -121,7 +122,7 @@ local function step()
     local r = request
     if not r then return end
     local now = GetTime()
-    if count(r.held) >= ns.Sessions.WITNESSES then
+    if count(r.held) >= ns.Sessions.WITNESSES and (not r.required or r.held[r.required]) then
         local list = {}
         for _, w in pairs(r.held) do list[#list + 1] = w end
         table.sort(list, function(a, b) return a.by < b.by end)
@@ -129,6 +130,13 @@ local function step()
         return
     end
     if now - r.started > CLAIM_WAIT or ns.Current.GuildKey() ~= r.guildKey then
+        finish(nil)
+        return
+    end
+    -- The witness required: asked first; without their signature, there's no claim.
+    local required = r.required
+    if required and not r.held[required] and not r.checking[required]
+        and (r.asked[required] and now - r.asked[required] >= ASK_WAIT or next(r.asked) and not r.asked[required]) then
         finish(nil)
         return
     end
@@ -153,16 +161,18 @@ local function step()
 end
 
 ---Asks two group members to witness a claim, then calls `done` with their signatures, checked, or nil when too few
----signed. Refused (false) while another claim is witnessed, outside a guild, or without a key.
+---signed. With `required`, the preferred one must be among them: nil without their signature. Refused (false) while
+---another claim is witnessed, outside a guild, or without a key.
 ---@param claim Prorata.SessionClaim
 ---@param preferred string? GUID: the witness asked first
 ---@param done fun(witnesses: Prorata.SessionWitness[]?)
+---@param required boolean? the preferred witness must sign
 ---@return boolean asked
-function Witnessing.Ask(claim, preferred, done)
+function Witnessing.Ask(claim, preferred, done, required)
     local guildKey = ns.Current.GuildKey()
     if request or guildKey == "none" or not ns.Keys.Public() then return false end
     request = { claim = claim, guildKey = guildKey, preferred = preferred, asked = {}, held = {}, checking = {},
-        started = GetTime(), done = done }
+        started = GetTime(), done = done, required = required and preferred or nil }
     step()
     if request then ticker = C_Timer.NewTicker(1, step) end
     return true
@@ -230,8 +240,10 @@ local function holds(guild, guid, claim)
         return claim.leader == guid and leads and claim.looter == ns.Current.MasterLooter() and session == nil
             and roster ~= nil and not roster.archived
     elseif claim.change == "lead" then
+        -- The raid's leader signs only for a raid they still run: not one they left, nor one they came back to too late.
         return claim.leader == guid and claim.looter == nil and leads and session ~= nil and not session.ended
             and session.roster == claim.roster and session.leader ~= guid
+            and not ns.Current.Refuses(guild, claim.session)
     elseif claim.change == "looter" then
         return claim.looter == guid and claim.leader == nil and ns.Current.MasterLooter() == guid and session ~= nil
             and not session.ended and session.roster == claim.roster and session.looter ~= guid

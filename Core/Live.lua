@@ -275,6 +275,14 @@ function Live.Whisper(kind, target, ...)
     send(kind, packPayload(...), "WHISPER", nil, target)
 end
 
+---Tells the guild that this player, who left their raid's group, hands the raid over to that group's leader (Current):
+---the guild, since they no longer know who leads the group.
+---@param guildKey string
+---@param session string
+function Live.HandOver(guildKey, session)
+    if IsInGuild() and guildKey == ns.Current.GuildKey() then send("O", packPayload(guildKey, session), "GUILD") end
+end
+
 ---Sends an entry this account signed: to the guild, and to the group for a raid's. An entry outside a guild isn't
 ---shared.
 ---@param guild Prorata.Guild
@@ -1252,6 +1260,8 @@ local function receive(prefix, text, channel, sender)
         if channel == "WHISPER" and guid then ns.Witnessing.OnWitness(guid, unpackPayload(fields)) end
     elseif kind == "D" then
         if channel == "WHISPER" and guid then ns.Current.OnGroupGone(guid, unpackPayload(fields)) end
+    elseif kind == "O" then
+        if channel == "GUILD" and guid then ns.Current.OnHandOver(guid, unpackPayload(fields)) end
     elseif kind == "G" then
         local guildKey, ids = unpackPayload(fields)
         if not forMyGuild(channel, guildKey) or type(ids) ~= "table" then return end
@@ -1433,7 +1443,7 @@ function Live.Report()
         local heads = at and L["sent %d s ago"]:format(GetTime() - at) or L["not sent"]
         local function counts(by)
             local kinds = {}
-            for _, kind in ipairs({ "H", "T", "Q", "E", "S", "B", "G", "K", "N", "W", "V", "D" }) do
+            for _, kind in ipairs({ "H", "T", "Q", "E", "S", "B", "G", "K", "N", "W", "V", "D", "O" }) do
                 if by[kind] then kinds[#kinds + 1] = ("%s %d"):format(kind, by[kind]) end
             end
             return kinds[1] and table.concat(kinds, ", ") or L["none"]

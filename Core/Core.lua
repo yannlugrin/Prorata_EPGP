@@ -55,6 +55,7 @@ local addonName, ns = ...
 ---@field LootWindow Prorata.LootWindow
 ---@field LootPopups Prorata.LootPopups
 ---@field LootView Prorata.LootView
+---@field RaidPopups Prorata.RaidPopups
 ---@field Comm Prorata.Comm
 ---@field Main Prorata.Main
 ---@field SessionView Prorata.SessionViews
@@ -130,7 +131,10 @@ frame:SetScript("OnEvent", function(_, event, ...)
         C_Timer.NewTicker(10, function() ns.Perf.Time("sessions", ns.Current.CheckSessions) end)
     elseif event == "PLAYER_ENTERING_WORLD" then
         -- At login (arg1: isInitialLogin), not after a reload or a loading screen.
-        if arg1 then ns.Current.ForgetRosters() end
+        if arg1 then
+            ns.Current.ForgetRosters()
+            ns.Current.OnLogin()
+        end
     elseif event == "GROUP_ROSTER_UPDATE" then
         ns.Current.CheckSessions()
         ns.Live.GroupChanged()

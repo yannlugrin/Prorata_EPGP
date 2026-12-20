@@ -582,6 +582,7 @@ panel.EndButton:SetScript("OnClick", function()
         ns.Store.FormatDate(session.started, "long", true))
     StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
         if ns.Sessions.End(guild, id, Current.Now(), Current.Player()) then
+            Current.EndedHere(id)
             ns.Print(L["Session on %s ended."]:format(guild.rosters[session.roster].name))
         end
         ns.Changed()

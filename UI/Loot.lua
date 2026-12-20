@@ -1548,13 +1548,17 @@ end)
 function window:Refresh()
     local guild = Current.Guild()
     if roster and (not guild.rosters[roster] or guild.rosters[roster].archived) then roster = nil end
-    -- Your open session, as its leader or master looter, decides the roster.
+    -- Your open session, as its leader or master looter, decides the roster; else the one your group plays, its leader
+    -- gone until someone takes it over.
     local session = ns.Sessions.RoleOf(guild, Current.Player())
+    if session and Current.Refuses(guild, session) then session = nil end
+    local mine = session ~= nil
+    session = session or Current.GroupRaid(guild)
     local sessionRoster = session and guild.sessions[session].roster
     if sessionRoster and roster ~= sessionRoster then roster, award.edited = sessionRoster, false end
     self.Roster:SetEnabled(not sessionRoster)
-    self.Session:SetText(sessionRoster and L["Your session is open on %s."]:format(guild.rosters[sessionRoster].name)
-        or "")
+    self.Session:SetText(sessionRoster and (mine and L["Your session is open on %s."]
+        or L["Your group's session is open on %s."]):format(guild.rosters[sessionRoster].name) or "")
     self.Roster:GenerateMenu()
     self.Others:GenerateMenu()
     -- Sending and awarding: for a guild rank that handles EP and GP, the session's leader and master looter, or the

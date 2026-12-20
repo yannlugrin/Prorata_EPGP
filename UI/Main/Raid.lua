@@ -327,7 +327,7 @@ panel.EndButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local session = shownSession and guild.sessions[shownSession]
     if not session or not Current.IsLeader() then return end
-    Sessions.End(guild, shownSession, Current.Now(), Current.Player())
+    if Sessions.End(guild, shownSession, Current.Now(), Current.Player()) then Current.EndedHere(shownSession) end
     ns.Print(L["Session on %s ended."]:format(guild.rosters[session.roster].name))
     ns.Changed()
 end)
