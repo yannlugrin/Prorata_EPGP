@@ -4,6 +4,12 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-20
+
+Sync is much faster and lighter on the game, and a raid left open is no longer taken over by another group. Players who haven't updated still sync with those who have.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Added
 
 - *Off-spec rolls* and *Greed rolls* in *Options › GP formula*, per ruleset, ticked by default: unticked, that answer's button is gone from the loot popups, the master looter can't choose it, and an older version's answer of it counts as a pass.
@@ -232,7 +238,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.4.0...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.5.0...HEAD
+[0.5.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.0
 [0.4.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.4.0
 [0.3.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.3.0
 [0.2.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.2.0

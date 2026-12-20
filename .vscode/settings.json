@@ -76,7 +76,9 @@
         "ITEM_CLASSES_ALLOWED",
         "LIST_DELIMITER",
         "LOCALIZED_CLASS_NAMES_MALE",
-        "LOCALIZED_CLASS_NAMES_FEMALE"
+        "LOCALIZED_CLASS_NAMES_FEMALE",
+        "OKAY",
+        "StaticPopup_Hide"
     ],
     "Lua.type.weakUnionCheck": true
 }
