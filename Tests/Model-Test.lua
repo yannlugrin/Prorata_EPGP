@@ -2559,8 +2559,18 @@ do
         and ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "pass") == nil, "pass: no use")
     check(ns.Loot.UseOf("oneHand", "WARRIOR", true, false, nil) == "tank", "no response yet: the use shows")
     check(ns.Loot.UseOf("oneHand", "WARRIOR", true, true, "offSpec") == "tank", "off-spec keeps the use")
-    local roll = ns.Loot.Roll()
+    local roll = ns.Loot.Roll({})
     check(roll >= 1 and roll <= 100 and roll % 1 == 0, "a roll is 1 to 100")
+    -- Each candidate's roll is drawn among the numbers the item's others don't have: 100 players, 100 numbers.
+    local candidates, seen, unique = {}, {}, true
+    for _ = 1, 100 do
+        local c = { roll = ns.Loot.Roll(candidates) }
+        if c.roll < 1 or c.roll > 100 or seen[c.roll] then unique = false end
+        seen[c.roll] = true
+        candidates[#candidates + 1] = c
+    end
+    check(unique, "an item's rolls are all different")
+    check(ns.Loot.Roll({ { roll = 7 }, {} }) ~= 7, "a roll another candidate has is never drawn again")
 end
 
 -- Loot messages --------------------------------------------------------------------------------------

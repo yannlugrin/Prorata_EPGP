@@ -45,7 +45,7 @@ Prorata_EPGP/
 │   ├── Registry.lua               Who uses which key: key entries, endorsements (signed, checked), the root, fully endorsed keys; made from the ledger
 │   ├── Export.lua                 The standings and the ledger as text to copy: fixed columns, plain values, tabs or commas
 │   ├── Import.lua                 A standings export pasted back: its rosters made, members added, EP and GP corrected to it
-│   ├── Loot.lua                   An item's candidates ranked: response, minimum EP, priority, roll; ties; the 1 to 100 roll; the loot messages, built and read
+│   ├── Loot.lua                   An item's candidates ranked: response, minimum EP, priority, roll; ties; the 1 to 100 roll, unique on an item; the loot messages, built and read
 │   ├── Comm.lua                   Add-on messages with the group (raid or party), queued through the game's throttle; alone, back to the player
 │   ├── Current.lua                What the game says now: the guild, the chosen roster, the group (online, zone), the server time, the daily reset; session checks: a raid is its group's, the group its leader is in; the group's leader takes it over silently while its leader is there, online, signing; else at once when its leader, out of the group, leaves it to them, or once asked after 5 minutes; a leader back later, nobody having taken it over, ends it (their last time leading it saved per character)
 │   ├── Signing.lua                The signing queue: this account's entries signed in the background, a few milliseconds a frame, never in combat, then sent

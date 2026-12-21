@@ -131,10 +131,20 @@ function Loot.UseOf(slot, class, tank, offHand, outcome, settings)
     if uses.offHand and offHand then return "offHand" end
 end
 
----A roll for a new candidate.
+---A roll for a new candidate, 1 to 100, none of the item's other candidates has: drawn among the numbers left, so
+---two players never tie on their roll.
+---@param candidates { roll: integer? }[] the item's candidates
 ---@return integer
-function Loot.Roll()
-    return math.random(1, 100)
+function Loot.Roll(candidates)
+    local taken, free = {}, {}
+    for _, candidate in ipairs(candidates) do
+        if candidate.roll then taken[candidate.roll] = true end
+    end
+    for n = 1, 100 do
+        if not taken[n] then free[#free + 1] = n end
+    end
+    if free[1] == nil then return math.random(1, 100) end
+    return free[math.random(1, #free)]
 end
 
 -- Messages ---------------------------------------------------------------------------------------

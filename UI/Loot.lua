@@ -279,7 +279,7 @@ local function closeAnswers(item)
     for _, candidate in ipairs(item.candidates) do
         if candidate.response == nil then
             candidate.response = "pass"
-            candidate.roll = candidate.roll or Loot.Roll()
+            candidate.roll = candidate.roll or Loot.Roll(item.candidates)
         end
     end
     Comm.Send("C;" .. item.id)
@@ -642,7 +642,7 @@ local function setResponse(guid, response)
     if not selected then return end
     local candidate = addCandidate(selected, guid)
     candidate.response, candidate.byHand, candidate.notEligible = response, true, nil
-    candidate.roll = candidate.roll or Loot.Roll()
+    candidate.roll = candidate.roll or Loot.Roll(selected.candidates)
     award.edited = false
     window:Refresh()
     closeIfAllAnswered(selected)
@@ -1101,7 +1101,7 @@ Comm.On("A", function(body, sender)
             if response == "need" then tank = sender.tank end
             candidate.response, candidate.tank, candidate.offHand = response, tank, offHand
             candidate.answered = { response = response, tank = tank, offHand = offHand }
-            candidate.roll = candidate.roll or Loot.Roll()
+            candidate.roll = candidate.roll or Loot.Roll(item.candidates)
             if item == selected then award.edited = false end
             if window:IsShown() then window:Refresh() end
             schedulePublish()
@@ -1350,7 +1350,7 @@ markIneligible = function(guild, item)
         end
         if reason then
             candidate.response, candidate.notEligible, candidate.byHand = "pass", true, false
-            candidate.roll = candidate.roll or Loot.Roll()
+            candidate.roll = candidate.roll or Loot.Roll(item.candidates)
             if member then out[reason][#out[reason] + 1] = member.name end
         end
     end

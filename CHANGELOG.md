@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Fixed
+
+- Two players never get the same 1 to 100 roll on an item: each roll is drawn among the numbers nobody has on it yet.
+
 ## [0.5.0] - 2026-12-20
 
 Sync is much faster and lighter on the game, and a raid left open is no longer taken over by another group. Players who haven't updated still sync with those who have.
