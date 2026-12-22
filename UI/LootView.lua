@@ -426,12 +426,29 @@ local function fromMasterLooter(sender)
     return true
 end
 
+---Marks an item of the master looter's list as seen by this character, kept over a reload: whether it is the first
+---time. The list said again after a reload or a loading screen doesn't open the window for the items seen before.
+---@param looter string GUID
+---@param drop string
+---@return boolean first
+local function firstSeen(looter, drop)
+    local char = ns.db.char
+    local seen = char.lootSeen
+    if type(seen) ~= "table" or seen.looter ~= looter or type(seen.drops) ~= "table" then
+        seen = { looter = looter, drops = {} }
+        char.lootSeen = seen
+    end
+    if seen.drops[drop] then return false end
+    seen.drops[drop] = true
+    return true
+end
+
 Comm.On("I", function(body, sender)
     if not fromMasterLooter(sender) then return end
     local view = Loot.ParseViewItem(body)
     if not view then return end
     local item = itemOf(view.drop)
-    local new = item == nil
+    local new = item == nil and firstSeen(sender.guid, view.drop)
     if not item then
         item = { drop = view.drop, roster = view.roster, state = view.state, id = "", link = view.link, candidates = {} }
         items[#items + 1] = item
@@ -465,6 +482,7 @@ Comm.On("R", function(body, sender)
     if not roll or not drop then return end
     local item = itemOf(drop)
     if not item then
+        firstSeen(sender.guid, drop)
         item = { drop = drop, roster = "", state = "o", id = "", link = roll.link, candidates = {} }
         addEarly(item)
     end
