@@ -111,7 +111,7 @@ function Loot.Order(list)
 end
 
 -- The responses and outcomes without a use: at the item's normal price whatever the use, or not wanting it.
-local NO_USE = { greed = true, disenchant = true, bank = true, pass = true }
+local NO_USE = { greed = true, disenchant = true, bank = true, given = true, pass = true }
 
 ---The use that changes the price of an item of this slot: hunter by the class, else tank, else off-hand, as asked;
 ---none for greed, which is always at the normal price, or a pass.
@@ -533,7 +533,7 @@ function Loot.ParseCandidates(body)
     return f[1], tonumber(part), tonumber(parts), list
 end
 
-local OUTCOMES = { need = true, offSpec = true, greed = true, disenchant = true, bank = true }
+local OUTCOMES = { need = true, offSpec = true, greed = true, disenchant = true, bank = true, given = true }
 local USES = { hunter = true, tank = true, offHand = true }
 
 ---An item's winner, as the group sees it.
@@ -541,7 +541,7 @@ local USES = { hunter = true, tank = true, offHand = true }
 ---@field guid string
 ---@field outcome Prorata.Outcome
 ---@field use Prorata.Use?
----@field gp number? none for disenchant and bank
+---@field gp number? none for disenchant, bank and given
 ---@field priority number? the winner's priority right after the award; none without a roster
 
 ---An item's winner, or none.

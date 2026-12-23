@@ -37,9 +37,7 @@ local RECEIVED_WAIT = 2
 
 local RESPONSE_TEXTS = { need = L["Need"], offSpec = L["Off-spec"], greed = L["Greed"], pass = L["Pass"] }
 local RESPONSES = { "need", "offSpec", "greed", "pass" }
-local WINNING = { "need", "offSpec", "greed" }
 local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-hand"] }
-local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-hand"] }
 
 ---An item to award.
 ---@class Prorata.LootItem
@@ -1514,32 +1512,13 @@ window.Others:SetupMenu(function(_, root)
         end
     end
     root:CreateDivider()
+    -- Given to a player chosen, for no reason: no GP, as disenchant and bank.
     local another = root:CreateButton(L["Another player of the group"])
     for _, member in ipairs(members) do
-        local player = another:CreateButton(Lists.ClassColoredName(member.name, member.class))
-        -- Each outcome as they'd ask for it by default (hunter by class, tank by their role), then as a tank or in the
-        -- off-hand when that changes the price.
-        local asks = askable(guild, selected.link, member.guid)
-        local ways = { { tank = member.tank } }
-        if asks.tank and not member.tank then ways[#ways + 1] = { tank = true } end
-        if asks.offHand then ways[#ways + 1] = { offHand = true } end
-        for _, outcome in ipairs(WINNING) do
-            local defaultGP
-            for i, way in ipairs(ways) do
-                local use = useOf(guild, selected.link, member.guid, way.tank, way.offHand, outcome)
-                local gp = gpFor(guild, selected.link, outcome, use)
-                if i == 1 then defaultGP = gp end
-                -- Another way only when its GP differs: not for an outcome at 0%.
-                if gp and (i == 1 or gp ~= defaultGP) then
-                    local text = use and ("%s, %s"):format(RESPONSE_TEXTS[outcome], USE_TEXTS[use])
-                        or RESPONSE_TEXTS[outcome]
-                    player:CreateButton(L["%s, %s GP"]:format(text, ns.Prices.Show(gp)), function()
-                        Current.Record(guild, { member })
-                        awardItem(member.guid, outcome --[[@as Prorata.Outcome]], gp, use)
-                    end)
-                end
-            end
-        end
+        another:CreateButton(Lists.ClassColoredName(member.name, member.class), function()
+            Current.Record(guild, { member })
+            awardItem(member.guid, "given")
+        end)
     end
 end)
 

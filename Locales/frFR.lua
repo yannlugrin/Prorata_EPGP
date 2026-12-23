@@ -334,6 +334,7 @@ L["give EP, or take it with a negative amount"] = "donner des EP, ou en retirer 
 L["Give its rosters another ruleset first."] = "Donnez d'abord un autre jeu de règles à ses rosters."
 L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"] = "donner les EP de session à un joueur écarté : hors ligne, dans une autre zone, ou déjà récompensé aujourd'hui"
 L["Given"] = "Donné"
+L["given"] = "donné"
 L["GP"] = "GP"
 L["GP = base × 2^(item level ÷ item level step + quality offset) × slot multiplier"] = "GP = base × 2^(niveau d'objet ÷ pas de niveau + décalage de qualité) × multiplicateur d'emplacement"
 L["GP charged"] = "GP comptés"

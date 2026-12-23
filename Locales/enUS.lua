@@ -334,6 +334,7 @@ L["give EP, or take it with a negative amount"] = true
 L["Give its rosters another ruleset first."] = true
 L["give the session EP to a player it skipped: offline, in another zone, or rewarded today"] = true
 L["Given"] = true
+L["given"] = true
 L["GP"] = true
 L["GP = base × 2^(item level ÷ item level step + quality offset) × slot multiplier"] = true
 L["GP charged"] = true

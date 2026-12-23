@@ -54,6 +54,7 @@ local OUTCOMES = {
     greed = L["greed"],
     disenchant = L["disenchant"],
     bank = L["bank"],
+    given = L["given"],
 }
 
 local USES = {

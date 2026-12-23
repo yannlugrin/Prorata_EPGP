@@ -313,7 +313,7 @@ end
 ---@field amount number? the GP charged; nil for disenchant and bank
 ---@field undone boolean
 
----The items given in the session, awarded (need, off-spec, greed) or given (disenchant, bank), in the order given;
+---The items given in the session, awarded (need, off-spec, greed) or given (disenchant, bank, given), in the order given;
 ---undone ones included, marked.
 ---@param guild Prorata.Guild
 ---@param id string

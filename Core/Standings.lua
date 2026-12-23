@@ -175,7 +175,7 @@ end
 ---@field roster string
 ---@field undone boolean
 
----The items the player got in the active rosters, awarded (need, off-spec, greed) or given (disenchant, bank), the
+---The items the player got in the active rosters, awarded (need, off-spec, greed) or given (disenchant, bank, given), the
 ---newest first; undone ones included, marked.
 ---@param guild Prorata.Guild
 ---@param guid string

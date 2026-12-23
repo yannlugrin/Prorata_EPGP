@@ -335,6 +335,7 @@ local OUTCOME_TEXTS = {
     greed = L["greed"],
     disenchant = L["disenchant"],
     bank = L["bank"],
+    given = L["given"],
 }
 local USE_TEXTS = { hunter = L["hunter"], tank = L["tank"], offHand = L["off-hand"] }
 Dialogs.OUTCOME_TEXTS = OUTCOME_TEXTS

@@ -2393,6 +2393,14 @@ do
     ns.Ledger.Revert(guild, need, T0 + 6, OFFICER)
     check(ns.Standings.Balances(guild, main)[P1] == nil, "undoing a need win takes its GP back")
 
+    local given = ns.Ledger.Award(guild, main, P1, ITEM, "given", 300, T0 + 6, OFFICER)
+    check(given and guild.entries[given].kind == "loot" and guild.entries[given].amount == nil
+        and guild.entries[given].outcome == "given", "given to a chosen player is a loot entry, no GP even if one is passed")
+    check(ns.Standings.Balances(guild, main)[P1] == nil, "an item given changes no standing")
+    check(ns.Ledger.LastAward(guild, main) == given, "the last award is the item given")
+    local drop, winner = ns.Loot.ParseWinner(ns.Loot.WinnerMessage("d1", { guid = P1, outcome = "given" }):sub(3))
+    check(drop == "d1" and winner and winner.outcome == "given" and winner.gp == nil, "the group sees the item given")
+
     ns.Rosters.SetArchived(guild, main, true, T0 + 7, OFFICER)
     check(select(2, ns.Ledger.Award(guild, main, P1, ITEM, "bank", nil, T0 + 7, OFFICER)) == "archived",
         "no award in an archived roster")
