@@ -63,6 +63,8 @@ local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-ha
 ---@field left boolean? gone from its body's loot without Prorata giving it: to someone, or into your bags
 ---@field bagBase integer? how many of it your bags held when it was looted, to see it come into them
 ---@field traded boolean? traded to its winner
+---@field holder string? by GUID: who got it, given or traded, before its award was undone; they trade it to the next
+---winner
 ---@field added number? server time when it was added: kept across logins for KEEP_SECONDS
 
 ---A candidate, as the window knows them.
@@ -231,6 +233,8 @@ end
 ---@return boolean
 local function toTrade(item, entry)
     if entry == nil or item.traded or entry.players[1] == Current.Player() then return false end
+    -- Given already, then awarded again: with whoever got it.
+    if item.holder then return item.holder == Current.Player() and bagCount(item.link) > 0 end
     if item.source then return inBags(item) end
     return bagCount(item.link) > 0
 end
@@ -899,11 +903,10 @@ window.LastAward = Dialogs.CreateLastAward(window, function() return roster end,
     local guild = Current.Guild()
     for _, item in ipairs(items) do
         if item.entry == undone then
-            -- Given already: back by trade only.
-            if item.given then
-                local entry = guild.entries[undone]
-                ns.Print(L["%s was already given to %s: get it back by trade."]:format(item.link,
-                    ns.Characters.Name(guild, entry.players[1])))
+            -- Given already: whoever got it keeps it until the item is awarded again, then trades it.
+            if item.given or item.traded then item.holder, item.traded = guild.entries[undone].players[1], nil end
+            if item.holder and item.holder ~= Current.Player() then
+                Comm.Send(Loot.HandOverMessage(item.drop, nil))
             end
             item.toGive, item.giving, item.given, item.toSelf, item.awardPriority = false, nil, false, nil, nil
             item.frozen = nil
@@ -1394,6 +1397,10 @@ local function sayHandOver(item)
     local text
     if toTrade(item, entry) then
         text = L["%s: %s, trade with %s to get it."]:format(item.link, winner, ns.Characters.Name(guild, Current.Player()))
+    elseif item.holder then
+        if item.holder ~= Current.Player() then
+            text = L["%s: %s, trade it to %s."]:format(item.link, ns.Characters.Name(guild, item.holder), winner)
+        end
     elseif not inBags(item) then
         text = L["%s: whoever has it, trade it to %s."]:format(item.link, winner)
     end
@@ -1440,8 +1447,15 @@ local function awardItem(guid, outcome, amount, use, temporary)
     end
     item.entry = id
     withdraw(item)
-    -- Looted as master looter: given to the winner now, or once its body's loot is open.
-    if item.source and isMasterLooter() and not item.left then
+    if item.holder then
+        -- Given already: back to whoever has it, or traded by them to the winner.
+        if guid == item.holder then
+            item.given, item.holder = true, nil
+        elseif item.holder ~= Current.Player() then
+            Comm.Send(Loot.HandOverMessage(item.drop, { holder = item.holder, winner = guid, link = item.link }))
+        end
+    elseif item.source and isMasterLooter() and not item.left then
+        -- Looted as master looter: given to the winner now, or once its body's loot is open.
         item.toGive = true
         give(item)
     end
@@ -1449,7 +1463,7 @@ local function awardItem(guid, outcome, amount, use, temporary)
     ns.Print(text)
     Dialogs.Announce(text)
     -- Out of the loot already: by trade.
-    if item.left then sayHandOver(item) end
+    if item.left or item.holder then sayHandOver(item) end
     selected, chosen, award.edited = nil, nil, false
     for _, other in ipairs(items) do
         if not awardOf(guild, other) then
@@ -1733,6 +1747,36 @@ local function tradePartner()
     end
 end
 
+-- Seconds a hand-over is kept: the time the game lets raid loot be traded.
+local HAND_OVER_SECONDS = 2 * 60 * 60
+
+---The items given to you, then awarded to another player by the master looter: by drop, traded to their new winner
+---when they trade with you. Kept for this character across a /reload.
+---@return table<string, { winner: string, link: string, time: number }>
+local function handOvers()
+    local char = ns.db.char
+    if type(char.handOvers) ~= "table" then char.handOvers = {} end
+    local now = Current.Now()
+    for drop, handOver in pairs(char.handOvers) do
+        if type(handOver) ~= "table" or type(handOver.time) ~= "number" or now - handOver.time >= HAND_OVER_SECONDS then
+            char.handOvers[drop] = nil
+        end
+    end
+    return char.handOvers
+end
+
+-- An item given to you, awarded to someone else: to trade to them; or no longer.
+Comm.On("H", function(body)
+    local drop, handOver = Loot.ParseHandOver(body)
+    if not drop or not ns.db then return end
+    local list = handOvers()
+    if handOver and handOver.holder == Current.Player() then
+        list[drop] = { winner = handOver.winner, link = handOver.link, time = Current.Now() }
+    else
+        list[drop] = nil
+    end
+end)
+
 ---The awarded items to trade to this player, oldest first.
 ---@param guild Prorata.Guild
 ---@param partner string by GUID
@@ -1775,7 +1819,12 @@ local function fillTrade()
     local partner = tradePartner()
     if not partner then return end
     local taken, tradeSlot = {}, 0
-    for _, item in ipairs(toTradeTo(Current.Guild(), partner)) do
+    local list = toTradeTo(Current.Guild(), partner)
+    -- Then those given to you that the master looter awarded to them.
+    for _, handOver in pairs(handOvers()) do
+        if handOver.winner == partner then list[#list + 1] = { link = handOver.link } end
+    end
+    for _, item in ipairs(list) do
         repeat tradeSlot = tradeSlot + 1 until tradeSlot > TRADE_SLOTS or not GetTradePlayerItemLink(tradeSlot)
         if tradeSlot > TRADE_SLOTS then return end
         local bag, slot = bagSlotOf(item, taken)
@@ -1842,6 +1891,16 @@ local function tradeDone()
             end
         end
     end
+    -- Given to you, awarded to them: handed over.
+    local list = handOvers()
+    for _, link in ipairs(done.links) do
+        for drop, handOver in pairs(list) do
+            if handOver.winner == done.partner and itemIdOf(handOver.link) == itemIdOf(link) then
+                list[drop] = nil
+                break
+            end
+        end
+    end
     if changed and window:IsShown() then window:Refresh() end
 end
 
@@ -1887,7 +1946,7 @@ window:SetScript("OnEvent", function(self, event, ...)
         if ns.db then restoreItems() end
     elseif event == "TRADE_SHOW" then
         trade = { partner = tradePartner(), links = {} }
-        if items[1] then C_Timer.After(0.2, fillTrade) end
+        if items[1] or (ns.db and next(handOvers())) then C_Timer.After(0.2, fillTrade) end
     elseif event == "TRADE_PLAYER_ITEM_CHANGED" or event == "TRADE_ACCEPT_UPDATE" then
         noteTrade()
     elseif event == "UI_INFO_MESSAGE" then

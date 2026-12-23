@@ -174,6 +174,8 @@ end
 --   W;<drop>[;<guid>;<outcome>;<use>;<GP>;<priority x 100>]  its winner, or none (an award undone), with their
 --                                                  priority right after the award; use, GP, priority may be empty
 --   D;<drop>                                       taken off the list
+--   H;<drop>[;<holder>;<winner>;<item link>]        an item given already, awarded again to another player: its
+--                                                  holder's window puts it in the trade with the winner; or no longer
 --   Q;                                             a player asks the master looter for the whole list
 
 Loot.MAX_MESSAGE = 255
@@ -569,6 +571,33 @@ function Loot.ParseWinner(body)
     return f[1], { guid = f[2], outcome = f[3] --[[@as Prorata.Outcome]],
         use = f[4] ~= "" and f[4] --[[@as Prorata.Use]] or nil, gp = tonumber(f[5]),
         priority = tonumber(f[6]) and tonumber(f[6]) / 100 }
+end
+
+---An item given already and awarded again to someone else: who has it and who gets it now.
+---@class Prorata.HandOver
+---@field holder string by GUID
+---@field winner string by GUID
+---@field link string
+
+---Who trades a given item to its new winner, or no one any more.
+---@param drop string
+---@param handOver Prorata.HandOver?
+---@return string
+function Loot.HandOverMessage(drop, handOver)
+    if not handOver then return "H;" .. drop end
+    return ("H;%s;%s;%s;%s"):format(drop, handOver.holder, handOver.winner, handOver.link)
+end
+
+---The fields of an H message, after "H;": the drop, then the hand-over or none; nil when it isn't one.
+---@param body string
+---@return string? drop
+---@return Prorata.HandOver? handOver
+function Loot.ParseHandOver(body)
+    local f = split(body, ";", 4)
+    if f[1] == "" then return nil end
+    if #f == 1 then return f[1], nil end
+    if #f ~= 4 or f[2] == "" or f[3] == "" or not f[4]:find("|Hitem:", 1, true) then return nil end
+    return f[1], { holder = f[2], winner = f[3], link = f[4] }
 end
 
 ---An answer.

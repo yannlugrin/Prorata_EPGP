@@ -247,7 +247,10 @@ ProrataDB = {
         -- The loot window's list, per character, kept across a /reload or a logout for 2 hours (UI/Loot.lua restoreItems).
         ["Lyra Moonfield - Forever"] = { lootItems = { { link = "|cffa335ee|Hitem:12345::…|h[…]|h|r", key = "…", drop = "…",
             candidates = { { guid = "Player-1-00000001", response = "need", roll = 62 } }, entry = "7d2f9b4e…",
-            left = true, bagBase = 0, added = 1800000300 } } },
+            left = true, bagBase = 0, added = 1800000300 } },
+            -- Items given to this character, then awarded to another player: traded to them, kept 2 hours (H messages).
+            handOvers = { ["<drop>"] = { winner = "Player-1-00000002", link = "|cffa335ee|Hitem:12345::…|h[…]|h|r",
+                time = 1800000600 } } },
     },
     profileKeys = { ["Lyra Moonfield - Forever"] = "Default" },
     profiles = {

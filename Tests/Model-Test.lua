@@ -2400,6 +2400,14 @@ do
     check(ns.Ledger.LastAward(guild, main) == given, "the last award is the item given")
     local drop, winner = ns.Loot.ParseWinner(ns.Loot.WinnerMessage("d1", { guid = P1, outcome = "given" }):sub(3))
     check(drop == "d1" and winner and winner.outcome == "given" and winner.gp == nil, "the group sees the item given")
+    local link = "|cffa335ee|Hitem:12345::::::::60:::::|h[Test]|h|r"
+    local handDrop, handOver = ns.Loot.ParseHandOver(ns.Loot.HandOverMessage("d1",
+        { holder = P1, winner = P2, link = link }):sub(3))
+    check(handDrop == "d1" and handOver and handOver.holder == P1 and handOver.winner == P2 and handOver.link == link,
+        "the holder of an item given hears who gets it now")
+    local clearDrop, none = ns.Loot.ParseHandOver(ns.Loot.HandOverMessage("d1", nil):sub(3))
+    check(clearDrop == "d1" and none == nil, "and that they no longer trade it")
+    check(ns.Loot.ParseHandOver("d1;" .. P1 .. ";" .. P2 .. ";not a link") == nil, "a hand-over names an item")
 
     ns.Rosters.SetArchived(guild, main, true, T0 + 7, OFFICER)
     check(select(2, ns.Ledger.Award(guild, main, P1, ITEM, "bank", nil, T0 + 7, OFFICER)) == "archived",
