@@ -8,6 +8,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 - After a `/reload` or a loading screen, the master looter's loot no longer opens by itself for the items you already had: only for new ones.
 - Two players never get the same 1 to 100 roll on an item: each roll is drawn among the numbers nobody has on it yet.
+- A player who can't get an item no longer sees the answer buttons for a second in its roll popup: the popup opens straight with why.
 
 ## [0.5.0] - 2026-12-20
 

@@ -1031,13 +1031,14 @@ local function send(list)
         item.id = ("%s#%d"):format(item.drop, sentCount)
         item.sentAt, item.ends, item.open, item.receivedAll = GetTime(), GetTime() + seconds, true, false
         item.closed = Loot.Closed(Prices.Settings(rulesetOf(guild)))
-        Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link,
-            item.closed))
+        -- Those who can't get it first: their popup opens without the answers, even when the item waits behind them.
         for reason, names in pairs(markIneligible(guild, item)) do
             if names[1] then
                 for _, message in ipairs(Loot.IneligibleMessages(item.id, reason, names)) do Comm.Send(message) end
             end
         end
+        Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link,
+            item.closed))
     end
     if not ticker then ticker = C_Timer.NewTicker(1, tick) end
     window:Refresh()
