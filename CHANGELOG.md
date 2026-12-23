@@ -4,6 +4,12 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-23
+
+Loot fixes from the last raids: rolls are never equal, an item can be given to a player with no GP, and an item given already can be traded to someone else after an undo.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Fixed
 
 - After a `/reload` or a loading screen, the master looter's loot no longer opens by itself for the items you already had: only for new ones.
@@ -246,7 +252,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.5.0...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.5.1...HEAD
+[0.5.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.1
 [0.5.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.0
 [0.4.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.4.0
 [0.3.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.3.0
