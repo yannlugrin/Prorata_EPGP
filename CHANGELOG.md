@@ -4,6 +4,12 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-24
+
+A fix for battlegrounds: Prorata no longer acts on the game's group there.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Fixed
 
 - In a battleground or an arena, Prorata leaves the game's group alone: it counts you as out of a group there, sends nothing to it, and the raid you lead waits for your return, nobody of the battleground getting into it.
@@ -256,7 +262,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.5.1...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.5.2...HEAD
+[0.5.2]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.2
 [0.5.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.1
 [0.5.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.0
 [0.4.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.4.0
