@@ -130,6 +130,10 @@ local function load(player)
         IsInGuild = function() return true end,
         IsInGroup = function() return player.group ~= nil end,
         IsInRaid = function() return player.group ~= nil end,
+        IsInInstance = function()
+            if player.instance then return true, player.instance end
+            return false, "none"
+        end,
         GetNumGroupMembers = function() return player.group and #player.group.members or 0 end,
         GetRaidRosterInfo = function(i)
             local member = player.group.members[i]
@@ -700,6 +704,29 @@ do -- The whole raid logs out at once (a bug), and is back within 5 minutes: it 
     check(not anyOpen(A) and not anyOpen(B) and not anyOpen(C) and not anyOpen(D), "whole raid relogs: nobody is asked")
     check(epOf(C) == ep, "whole raid relogs: no EP again")
     noErrors("whole raid relogs")
+end
+
+do -- Its leader goes into a battleground, still in the raid's group: Prorata sees no group there, the raid waits.
+    reset()
+    local id = raid()
+    local home = A.group
+    local X = { name = "Xan Field", guid = "Player-1-0000BB01", online = true }
+    local Y = { name = "Yra Field", guid = "Player-1-0000BB02", online = true }
+    local battleground = { members = { A, X, Y }, leader = A }
+    A.group, A.instance = battleground, "pvp"
+    groupChanged(battleground)
+    wait(600)
+    local members = A.client.Current.GroupMembers()
+    check(#members == 1 and members[1].guid == A.guid, "battleground: A's group is A alone")
+    local played = A.client.Sessions.Players(guild, id)
+    check(not played[X.guid] and not played[Y.guid], "battleground: its players don't get into the raid")
+    check(not anyOpen(A), "battleground: A isn't asked whether the raid ends")
+    A.group, A.instance = home, nil
+    groupChanged(home)
+    wait(30)
+    check(session(id).leader == A.guid and not session(id).ended, "battleground: back, A still runs the raid")
+    check(not anyOpen(A) and not anyOpen(B), "battleground: back, nobody is asked anything")
+    noErrors("battleground")
 end
 
 -- The popups: never during a fight ------------------------------------------------------------

@@ -16,7 +16,7 @@ read_globals = {
     "Settings", "CreateSettingsListSectionHeaderInitializer",
     "issecretvalue", "WOW_PROJECT_ID", "WOW_PROJECT_CAMELOT",
     "date", "GetServerTime", "C_Club", "C_GuildInfo", "C_CreatureInfo", "IsInGuild", "IsInRaid", "GetNumGroupMembers", "GetNumSubgroupMembers",
-    "UnitGUID", "UnitFullName", "UnitClass", "UnitIsPlayer", "UnitIsUnit", "UnitIsConnected", "UnitIsGroupLeader", "IsInGroup",
+    "UnitGUID", "UnitFullName", "UnitClass", "UnitIsPlayer", "UnitIsUnit", "UnitIsConnected", "UnitIsGroupLeader", "IsInGroup", "IsInInstance",
     "GetNumLootItems", "GetLootSlotInfo", "GetLootSlotLink", "GetCursorInfo", "ClearCursor", "ChatFrameUtil",
     "ChatEdit_InsertLink", "C_ChatInfo", "hooksecurefunc", "GetLootSourceInfo", "C_PartyInfo", "GetTime",
     "GREEN_FONT_COLOR", "Item", "Ambiguate", "time", "MinimalSliderWithSteppersMixin", "StaticPopup_ShowGenericConfirmation", "StaticPopup_ShowCustomGenericInputBox", "StaticPopup_ShowCustomGenericConfirmation", "MenuResponse", "StaticPopup_FindVisible", "GiveMasterLoot", "GetMasterLootCandidate", "UnitName", "GetLootThreshold", "GetGuildInfo", "GuildControlGetNumRanks", "GuildControlGetRankName",

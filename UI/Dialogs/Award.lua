@@ -558,7 +558,7 @@ function dialog:Refresh()
 
     -- The line the group will read.
     local award = pending(guild)
-    if award and IsInGroup() then
+    if award and ns.Current.InGroup() then
         self.Preview:SetText(L["Group chat: %s"]:format("Prorata: " .. Dialogs.AwardedText(guild, award)))
     elseif award then
         self.Preview:SetText(L["Not in a group: no chat line."])

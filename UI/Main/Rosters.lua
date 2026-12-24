@@ -713,7 +713,7 @@ local function refreshMembers(guild, id, roster)
         panel.AddGuildButton }) do
         Lists.SetAllowed(control, "rosters", nil, canEdit)
     end
-    panel.AddGroupButton:SetEnabled(IsInGroup())
+    panel.AddGroupButton:SetEnabled(ns.Current.InGroup())
     panel.AddGuildButton:SetEnabled(IsInGuild())
 end
 

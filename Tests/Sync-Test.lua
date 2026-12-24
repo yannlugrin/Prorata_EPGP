@@ -314,6 +314,8 @@ local function newPlayer(name, guid, guild)
         Player = function() return guid end,
         UnitName = function() return name end,
         GroupMembers = function() return {} end,
+        InGroup = function() return false end,
+        InRaid = function() return false end,
         GuildMembers = function()
             local list = {}
             for _, other in ipairs(players) do

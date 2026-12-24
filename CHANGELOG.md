@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Fixed
+
+- In a battleground or an arena, Prorata leaves the game's group alone: it counts you as out of a group there, sends nothing to it, and the raid you lead waits for your return, nobody of the battleground getting into it.
+
 ## [0.5.1] - 2026-12-23
 
 Loot fixes from the last raids: rolls are never equal, an item can be given to a player with no GP, and an item given already can be traded to someone else after an undo.

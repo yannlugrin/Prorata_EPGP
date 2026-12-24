@@ -31,10 +31,30 @@ function Current.DayStart()
     return now - now % (24 * 60 * 60)
 end
 
+---Whether the player is in a battleground or an arena. Its group, made by the game for the match, is not Prorata's:
+---there, the player counts as alone, and their raids wait for their return.
+---@return boolean
+function Current.InBattleground()
+    local _, kind = IsInInstance()
+    return kind == "pvp" or kind == "arena"
+end
+
+---Whether the player is in a group; not in a battleground's.
+---@return boolean
+function Current.InGroup()
+    return IsInGroup() and not Current.InBattleground()
+end
+
+---Whether the player is in a raid group; not in a battleground's.
+---@return boolean
+function Current.InRaid()
+    return IsInRaid() and not Current.InBattleground()
+end
+
 ---Whether this player may start and end sessions: the group's leader, or alone.
 ---@return boolean
 function Current.IsLeader()
-    return not IsInGroup() or UnitIsGroupLeader("player")
+    return not Current.InGroup() or UnitIsGroupLeader("player")
 end
 
 ---The player's guild rank index, 0 for the guild master; nil outside a guild or before the game knows it.
@@ -73,11 +93,11 @@ end
 ---The group's master looter, by GUID; nil outside master loot or a group.
 ---@return string?
 function Current.MasterLooter()
-    if not IsInGroup() or not (C_PartyInfo and C_PartyInfo.GetLootMethod) or not Enum.LootMethod then return nil end
+    if not Current.InGroup() or not (C_PartyInfo and C_PartyInfo.GetLootMethod) or not Enum.LootMethod then return nil end
     local method, partyID, raidID = C_PartyInfo.GetLootMethod()
     if method ~= Enum.LootMethod.Masterlooter then return nil end
     local unit
-    if IsInRaid() then
+    if Current.InRaid() then
         unit = raidID and ("raid" .. raidID)
     elseif partyID == 0 then
         unit = "player"
@@ -94,7 +114,7 @@ function Current.IsMasterLoot()
     if not (C_PartyInfo and C_PartyInfo.GetLootMethod and Enum.LootMethod and Enum.LootMethod.Masterlooter) then
         return true
     end
-    return IsInGroup() and C_PartyInfo.GetLootMethod() == Enum.LootMethod.Masterlooter
+    return Current.InGroup() and C_PartyInfo.GetLootMethod() == Enum.LootMethod.Masterlooter
 end
 
 ---What keeps the player from starting a session now, the first one to fix: no group, not its leader, not master loot,
@@ -102,7 +122,7 @@ end
 ---@return string?
 function Current.StartProblem()
     local L = ns.L
-    if not IsInGroup() then return L["Form a group to start a session."] end
+    if not Current.InGroup() then return L["Form a group to start a session."] end
     if not Current.IsLeader() then return L["Only the group's leader starts a session."] end
     if not Current.IsMasterLoot() then return L["Set the loot method to Master Looter to start a session."] end
     if not ns.Witnessing.Available() then
@@ -275,8 +295,9 @@ function Current.ForgetRosters()
     ns.data.chosenRosters = {}
 end
 
----The players of the group, the player too; alone, only the player. Each is online or not, and in the player's zone
----or not: in a raid as the raid list says, in a party by the map they are on (unknown counts as the same zone).
+---The players of the group, the player too; alone or in a battleground, only the player. Each is online or not, and
+---in the player's zone or not: in a raid as the raid list says, in a party by the map they are on (unknown counts as
+---the same zone).
 ---@return Prorata.GroupMember[]
 function Current.GroupMembers()
     local members = {}
@@ -289,7 +310,7 @@ function Current.GroupMembers()
                 unit = unit, tank = role == "TANK" and not issecretvalue(role) }
         end
     end
-    if IsInRaid() then
+    if Current.InRaid() then
         local zones, onlines, myZone = {}, {}, nil
         for i = 1, GetNumGroupMembers() do
             local _, _, _, _, _, _, zone, online = GetRaidRosterInfo(i)
@@ -299,7 +320,7 @@ function Current.GroupMembers()
         for i = 1, GetNumGroupMembers() do
             add("raid" .. i, onlines[i] == true, not zones[i] or not myZone or zones[i] == myZone)
         end
-    else
+    elseif Current.InGroup() then
         add("player", true, true)
         local myMap = C_Map.GetBestMapForUnit("player")
         for i = 1, GetNumSubgroupMembers() do
@@ -307,6 +328,8 @@ function Current.GroupMembers()
             local map = C_Map.GetBestMapForUnit(unit)
             add(unit, UnitIsConnected(unit) == true, not map or not myMap or map == myMap)
         end
+    else
+        add("player", true, true)
     end
     return members
 end
@@ -663,7 +686,7 @@ end
 ---@param guild Prorata.Guild
 ---@return string? id
 function Current.GroupRaid(guild)
-    if not IsInGroup() then return nil end
+    if not Current.InGroup() then return nil end
     local mine = openBy(guild, Current.Player())
     if mine and not Current.Refuses(guild, mine) then return mine end
     return groupRaid(guild)
@@ -736,7 +759,7 @@ function Current.OnHandOver(sender, guildKey, id)
     local guild = guildOf(id)
     local session = guild and guild.sessions[id]
     if not session or session.ended or session.leader ~= sender or not seenWith[id] then return end
-    if not IsInGroup() or not UnitIsGroupLeader("player") then return end
+    if not Current.InGroup() or not UnitIsGroupLeader("player") then return end
     taking[id] = true
     Current.CheckSessions()
 end
@@ -883,6 +906,7 @@ end
 ---@param id any the session's ID
 function Current.OnGroupGone(sender, guildKey, id)
     if not ns.data or type(guildKey) ~= "string" or guildKey ~= Current.GuildKey() or type(id) ~= "string" then return end
+    -- In a battleground too: the raid waits for their return.
     if IsInGroup() then return end
     local guild, me = Current.RealGuild(), Current.Player()
     -- A sandbox's session: in that sandbox's view.
@@ -905,7 +929,7 @@ end
 ---@param guild Prorata.Guild the real data
 ---@return boolean
 local function inRealRaid(guild)
-    if not IsInGroup() then return false end
+    if not Current.InGroup() then return false end
     local me = Current.Player()
     if openBy(guild, me) or groupRaid(guild) then return true end
     for _, id in ipairs(ns.Sessions.Open(guild)) do
@@ -1019,7 +1043,7 @@ local function check(guild)
             end
         end
     end
-    if not IsInGroup() then
+    if not Current.InGroup() then
         local pair = lastPairs[guild]
         lastPairs[guild] = nil
         if pair then groupGone(guild, pair) end
@@ -1069,9 +1093,10 @@ end
 ---leader gone, the group's leader takes it over (followRaid). Out of the group of their raid, its leader is asked
 ---whether it ends; back too late, it ends. The group's master looter becomes the session's, witnessed. On a group
 ---change, and every few seconds. The real data always; in sandbox mode, the sandbox's sessions too, unless this player
----plays a real raid, which turns sandbox mode off.
+---plays a real raid, which turns sandbox mode off. Not in a battleground: nothing changes there, the raids wait for the
+---player's return.
 function Current.CheckSessions()
-    if not ns.data or Current.GuildKey() == "none" then return end
+    if not ns.data or Current.GuildKey() == "none" or Current.InBattleground() then return end
     local real = Current.RealGuild()
     if justLoggedIn then
         justLoggedIn = false

@@ -1126,7 +1126,7 @@ local publishing = false
 ---come once they close: those who answered, or can win (set by hand). The whole list, said again for a player who
 ---asks, gives each item's state.
 local function publishNow()
-    if not ns.data or not isMasterLooter() or not IsInGroup() then return end
+    if not ns.data or not isMasterLooter() or not ns.Current.InGroup() then return end
     local guild = Current.Guild()
     local present = {}
     -- The items, before what is said of them.

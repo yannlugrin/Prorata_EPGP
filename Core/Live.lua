@@ -70,8 +70,8 @@ local warnedVersion, warnedProtocol = false, false
 ---The group's channel; nil out of a group.
 ---@return "RAID"|"PARTY"?
 local function groupChannel()
-    if IsInRaid() then return "RAID" end
-    if IsInGroup() then return "PARTY" end
+    if ns.Current.InRaid() then return "RAID" end
+    if ns.Current.InGroup() then return "PARTY" end
 end
 
 ---@type table<string, { ok: boolean, at: number }> by channel: whether the game took the last message part sent there
