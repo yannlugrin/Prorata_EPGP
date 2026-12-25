@@ -2409,6 +2409,25 @@ do
     check(clearDrop == "d1" and none == nil, "and that they no longer trade it")
     check(ns.Loot.ParseHandOver("d1;" .. P1 .. ";" .. P2 .. ";not a link") == nil, "a hand-over names an item")
 
+    -- A random roll: a loot entry with no GP; who already got the item, in any roster, by an award not undone.
+    local won = ns.Ledger.Award(guild, main, P2, ITEM, "random", 300, T0 + 6, OFFICER, { roll = 87 })
+    check(won and guild.entries[won].kind == "loot" and guild.entries[won].amount == nil
+        and guild.entries[won].outcome == "random" and guild.entries[won].roll == 87,
+        "won on a random roll is a loot entry, no GP even if one is passed")
+    local _, randomWinner = ns.Loot.ParseWinner(ns.Loot.WinnerMessage("d2", { guid = P2, outcome = "random" }):sub(3))
+    check(randomWinner and randomWinner.outcome == "random" and randomWinner.gp == nil, "the group sees the random win")
+    local other = ns.Rosters.Create(guild, "Other", T0 + 6, OFFICER)
+    ns.Ledger.Award(guild, other, P4, ITEM, "greed", 0, T0 + 6, OFFICER)
+    ns.Ledger.Award(guild, main, P5, ITEM, "bank", nil, T0 + 6, OFFICER)
+    ns.Ledger.Award(guild, main, P6, "|cffa335ee|Hitem:2:::::::::::::::|h[Shield]|h|r", "need", 10, T0 + 6, OFFICER)
+    local owners = ns.Loot.Owners(guild, "|cff1eff00|Hitem:1::::::::60:::::|h[Sword]|h|r")
+    check(owners[P1] == T0 + 6 and owners[P2] == T0 + 6 and owners[P4] == T0 + 6,
+        "who already got the item: given, won on a roll, or in another roster, whatever its link's details")
+    check(owners[P3] == nil, "a disenchant undone or not: not theirs")
+    check(owners[P5] == nil and owners[P6] == nil, "the bank doesn't own it, and another item isn't it")
+    ns.Ledger.Revert(guild, won, T0 + 7, OFFICER)
+    check(ns.Loot.Owners(guild, ITEM)[P2] == T0 + 2, "a random win undone: only their earlier off-spec win counts")
+
     ns.Rosters.SetArchived(guild, main, true, T0 + 7, OFFICER)
     check(select(2, ns.Ledger.Award(guild, main, P1, ITEM, "bank", nil, T0 + 7, OFFICER)) == "archived",
         "no award in an archived roster")
@@ -2587,6 +2606,42 @@ do
     end
     check(unique, "an item's rolls are all different")
     check(ns.Loot.Roll({ { roll = 7 }, {} }) ~= 7, "a roll another candidate has is never drawn again")
+
+    -- A random roll: those who want it by their roll alone, below min EP or a guest alike, no tie.
+    local random = ns.Loot.Rank(guild, main, {
+        { guid = P1, response = "need", roll = 30 },
+        { guid = P2, response = "need", roll = 20 },
+        { guid = P3, response = "need", roll = 10 },
+        { guid = P4, response = "need", roll = 90 },
+        { guid = P5, response = "need", roll = 60 },
+        { guid = P6, response = "pass", roll = 100 },
+    }, true)
+    local byRoll = {}
+    for i, c in ipairs(random) do byRoll[i] = c.guid end
+    check(table.concat(byRoll, ",") == table.concat({ P4, P5, P1, P2, P3, P6 }, ","),
+        "a random roll: by the roll alone, whatever the priority, min EP or roster; pass last")
+    check(random[1].rank == 1 and random[5].rank == 5 and random[6].rank == nil and not random[1].belowMinEP,
+        "a random roll: ranked, nobody below min EP")
+    local tied = false
+    for _, c in ipairs(random) do tied = tied or c.tie ~= nil end
+    check(not tied, "a random roll has no tie: P2 and P3's equal priority doesn't count")
+    -- A group's window: the random flag in what the master looter sends, the same order.
+    local sentRandom = {}
+    for i = #random, 1, -1 do
+        local c = random[i]
+        sentRandom[#sentRandom + 1] = { guid = c.guid, response = c.response, roll = c.roll, random = true }
+    end
+    local seenRandom = {}
+    for _, m in ipairs(ns.Loot.CandidateMessages("d", sentRandom)) do
+        for _, c in ipairs(select(4, ns.Loot.ParseCandidates(m:sub(3)))) do seenRandom[#seenRandom + 1] = c end
+    end
+    check(seenRandom[1].random == true and seenRandom[1].priority == nil, "a window hears it's a random roll")
+    ns.Loot.Order(seenRandom, true)
+    local sameRandom = true
+    for i, c in ipairs(seenRandom) do
+        if c.guid ~= random[i].guid or c.rank ~= random[i].rank then sameRandom = false end
+    end
+    check(sameRandom, "a window ranks a random roll as the master looter does")
 end
 
 -- Loot messages --------------------------------------------------------------------------------------
@@ -2616,6 +2671,12 @@ do
     local bothOff = Loot.ParseRoll(Loot.RollMessage("x", 20, {}, "R", link, { offSpec = true, greed = true }):sub(3))
     check(bothOff ~= nil and bothOff.closed.offSpec and bothOff.closed.greed and next(bothOff.gps) == nil,
         "both turned off, without a price")
+    local randomMessage = Loot.RollMessage("x", 20, {}, "R", link, { offSpec = true, greed = true }, true)
+    check(randomMessage == "R;x;20;!ogr;R;" .. link, "a random roll: no GPs, off-spec and greed off: " .. randomMessage)
+    local randomRoll = Loot.ParseRoll(randomMessage:sub(3))
+    check(randomRoll ~= nil and randomRoll.random and randomRoll.closed.offSpec and randomRoll.closed.greed
+        and next(randomRoll.gps) == nil, "a random roll comes back as one, need and pass only")
+    check(not bothOff.random, "a roll isn't random unless sent so")
     check(not next(Loot.Closed(ns.Prices.Settings({}))), "by default, every answer is open")
     check(Loot.ParseRoll("x;20;;R;not a link") == nil and Loot.ParseRoll("x;soon;;R;" .. link) == nil,
         "a bad roll is refused")

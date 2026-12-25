@@ -66,6 +66,7 @@ local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-ha
 ---@field holder string? by GUID: who got it, given or traded, before its award was undone; they trade it to the next
 ---winner
 ---@field added number? server time when it was added: kept across logins for KEEP_SECONDS
+---@field random boolean? a random roll: the players want it or pass, ranked by their roll alone, awarded with no GP
 
 ---A candidate, as the window knows them.
 ---@class Prorata.LootCandidate: Prorata.Candidate
@@ -117,7 +118,26 @@ end
 ---@return Prorata.RankedCandidate[]
 local function rankingOf(guild, item)
     if item.frozen and item.entry then return item.frozen end
-    return roster and Loot.Rank(guild, roster, item.candidates) or {}
+    return roster and Loot.Rank(guild, roster, item.candidates, item.random) or {}
+end
+
+---The answers an item leaves out: on a random roll, off-spec and greed; else those its ruleset turned off, as they
+---were when it was sent.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+---@return table<Prorata.Response, true>
+local function closedOf(guild, item)
+    if item.random then return { offSpec = true, greed = true } end
+    return item.closed or Loot.Closed(Prices.Settings(rulesetOf(guild)))
+end
+
+---A response as the window says it: need is "Want" on a random roll.
+---@param item Prorata.LootItem?
+---@param response Prorata.Response
+---@return string
+local function responseLabel(item, response)
+    if item and item.random and response == "need" then return L["Want"] end
+    return RESPONSE_TEXTS[response]
 end
 
 ---The item's award, when written and not undone.
@@ -507,7 +527,11 @@ local function initItemRow(row, item)
     if quality then parts[#parts + 1] = _G["ITEM_QUALITY" .. quality .. "_DESC"] end
     if equipLoc and equipLoc ~= "" and _G[equipLoc] then parts[#parts + 1] = _G[equipLoc] end
     local price = Current.Price(rulesetOf(guild), item.link)
-    if price then parts[#parts + 1] = L["%s GP"]:format(price) end
+    if item.random then
+        parts[#parts + 1] = L["Random"]
+    elseif price then
+        parts[#parts + 1] = L["%s GP"]:format(price)
+    end
     row.Detail:SetText(table.concat(parts, " · "))
     local entry = awardOf(guild, item)
     row.Status:SetText(itemStatus(guild, item))
@@ -738,8 +762,8 @@ end
 ---@param entry Prorata.RankedCandidate
 ---@return string
 local function responseText(entry)
-    if entry.response then return RESPONSE_TEXTS[entry.response] end
     local item = selected
+    if entry.response then return responseLabel(item, entry.response) end
     local candidate = item and candidateOf(item, entry.guid)
     if item and item.open then
         if (candidate and candidate.addon) or GetTime() < item.sentAt + RECEIVED_WAIT then return L["Waiting"] end
@@ -747,6 +771,10 @@ local function responseText(entry)
     end
     return item and item.id and L["No answer"] or ""
 end
+
+-- On a random roll, the chosen item's candidates who already got it, by GUID: when (Loot.Owners), set by Refresh.
+---@type table<string, number>
+local owners = {}
 
 ---@param row Prorata.CandidateRow
 ---@param entry Prorata.RankedCandidate
@@ -770,12 +798,12 @@ local function initCandidateRow(row, entry)
             local guid = self.entry.guid
             if button == "RightButton" then
                 MenuUtil.CreateContextMenu(self, function(_, root)
-                    -- Without the answers turned off in the ruleset.
-                    local closed = selected and selected.closed
+                    -- Without the answers turned off in the ruleset, or on a random roll.
+                    local closed = selected and closedOf(Current.Guild(), selected)
                         or Loot.Closed(Prices.Settings(rulesetOf(Current.Guild())))
                     for _, response in ipairs(RESPONSES) do
                         if not closed[response] then
-                            root:CreateRadio(RESPONSE_TEXTS[response], function()
+                            root:CreateRadio(responseLabel(selected, response), function()
                                 local candidate = selected and candidateOf(selected, guid)
                                 return candidate ~= nil and candidate.response == response
                             end, function() setResponse(guid, response) end)
@@ -786,10 +814,10 @@ local function initCandidateRow(row, entry)
                     if answering and changedByHand(answering) then
                         root:CreateDivider()
                         root:CreateButton(L["Back to their answer: %s"]:format(
-                            RESPONSE_TEXTS[answering.answered.response]), function() resetAnswer(guid) end)
+                            responseLabel(selected, answering.answered.response)), function() resetAnswer(guid) end)
                     end
                     -- How they ask for it, when it changes its price: not at greed (always the normal price) or pass.
-                    local asks = selected and askable(Current.Guild(), selected.link, guid) or {}
+                    local asks = selected and not selected.random and askable(Current.Guild(), selected.link, guid) or {}
                     if answering and (answering.response == "greed" or answering.response == "pass") then asks = {} end
                     if asks.tank or asks.offHand then root:CreateDivider() end
                     for _, key in ipairs({ "tank", "offHand" }) do
@@ -822,9 +850,12 @@ local function initCandidateRow(row, entry)
     Lists.SetClassIcon(row.ClassIcon, class)
     row.Name:SetText(Lists.ClassColoredName(ns.Characters.Name(guild, entry.guid), class))
     row.response:SetText(responseText(entry))
-    local use = selected and useOf(guild, selected.link, entry.guid, entry.tank, entry.offHand, entry.response)
+    local random = selected ~= nil and selected.random == true
+    local use = selected and not random and useOf(guild, selected.link, entry.guid, entry.tank, entry.offHand,
+        entry.response)
     row.use:SetText(use and USE_LABELS[use] or "")
-    row.priority:SetText(("%.2f"):format(entry.priority))
+    -- On a random roll, the roll alone counts.
+    row.priority:SetText(random and "" or ("%.2f"):format(entry.priority))
     row.roll:SetText(entry.roll and tostring(entry.roll) or "")
     local notes = {}
     if entry.tie == "won" then notes[#notes + 1] = L["Tie, won the roll"] end
@@ -837,6 +868,9 @@ local function initCandidateRow(row, entry)
         if changedByHand(candidate) then notes[#notes + 1] = L["Changed by you"] end
     elseif candidate and candidate.byHand then
         notes[#notes + 1] = L["Set by you"]
+    end
+    if random and owners[entry.guid] then
+        notes[#notes + 1] = L["Already has it (%s)"]:format(ns.Store.FormatDate(owners[entry.guid], "noYear"))
     end
     row.note:SetText(table.concat(notes, ", "))
     row:SetAlpha((entry.rank and not entry.belowMinEP) and 1 or 0.6)
@@ -853,11 +887,38 @@ window.NoCandidates = candidatesInset:CreateFontString(nil, "OVERLAY", "GameFont
 window.NoCandidates:SetPoint("CENTER")
 window.NoCandidates:SetWidth(WIDTH - RIGHT_LEFT - 80)
 
--- The chosen item's answers: sending it, the time left, closing them now.
+-- The chosen item's answers: sending it, the time left, closing them now. Left of the button, sending it as a random
+-- roll, ticked before sending.
 window.SendButton = Dialogs.CreateButton(window, L["Send to the group"])
 window.SendButton:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, LIST_TOP)
+window.RandomSpot = CreateFrame("Frame", nil, window)
+window.RandomSpot:SetSize(1, 1)
+window.Random = Dialogs.CreateCheckbox(window, L["Random"], window.RandomSpot, "LEFT", 0, 0)
+window.Random:SetScript("OnClick", function(self)
+    if selected and not selected.open then
+        selected.random = self:GetChecked() == true or nil
+        chosen, award.edited = nil, false
+    end
+    window:Refresh()
+end)
+window.Random:SetScript("OnEnter", function(self)
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    GameTooltip:SetText(L["Random"], 1, 1, 1)
+    GameTooltip:AddLine(L["Ranked by their roll alone, with no priority and no GP: the players answer Want or Pass. The note says who already got the item. Tick it before sending."],
+        nil, nil, nil, true)
+    GameTooltip:Show()
+end)
+window.Random:SetScript("OnLeave", GameTooltip_Hide)
+---Puts the box and its label just left of the send button, whatever the label's length.
+local function placeRandom()
+    window.RandomSpot:ClearAllPoints()
+    window.RandomSpot:SetPoint("RIGHT", window.SendButton, "LEFT",
+        -(12 + window.Random:GetWidth() + 4 + window.Random.Text:GetStringWidth()), 0)
+end
+placeRandom()
+ns.Skin.Apply(placeRandom)
 window.Answers = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-window.Answers:SetPoint("RIGHT", window.SendButton, "LEFT", -10, 0)
+window.Answers:SetPoint("RIGHT", window.Random, "LEFT", -10, 0)
 
 -- The award --------------------------------------------------------------------------------------
 
@@ -1031,15 +1092,16 @@ local function send(list)
         -- Its drop in its name: the group's windows find it in their list.
         item.id = ("%s#%d"):format(item.drop, sentCount)
         item.sentAt, item.ends, item.open, item.receivedAll = GetTime(), GetTime() + seconds, true, false
-        item.closed = Loot.Closed(Prices.Settings(rulesetOf(guild)))
+        item.closed = item.random and { offSpec = true, greed = true } or Loot.Closed(Prices.Settings(rulesetOf(guild)))
         -- Those who can't get it first: their popup opens without the answers, even when the item waits behind them.
         for reason, names in pairs(markIneligible(guild, item)) do
             if names[1] then
                 for _, message in ipairs(Loot.IneligibleMessages(item.id, reason, names)) do Comm.Send(message) end
             end
         end
-        Comm.Send(Loot.RollMessage(item.id, seconds, gpsOf(guild, item.link), guild.rosters[roster].name, item.link,
-            item.closed))
+        -- A random roll without GPs: an older version shows need and pass.
+        Comm.Send(Loot.RollMessage(item.id, seconds, item.random and {} or gpsOf(guild, item.link),
+            guild.rosters[roster].name, item.link, item.closed, item.random))
     end
     if not ticker then ticker = C_Timer.NewTicker(1, tick) end
     window:Refresh()
@@ -1099,8 +1161,10 @@ Comm.On("A", function(body, sender)
             candidate.addon, candidate.byHand = true, false
             -- An answer the ruleset turned off, from an older version: a pass.
             if item.closed and item.closed[response] then response, tank, offHand = "pass", false, false end
-            -- Need as a tank by their group role; off-spec as a tank as they say; the off-hand as they say.
+            -- Need as a tank by their group role; off-spec as a tank as they say; the off-hand as they say. On a random
+            -- roll, no use.
             if response == "need" then tank = sender.tank end
+            if item.random then tank, offHand = false, false end
             candidate.response, candidate.tank, candidate.offHand = response, tank, offHand
             candidate.answered = { response = response, tank = tank, offHand = offHand }
             candidate.roll = candidate.roll or Loot.Roll(item.candidates)
@@ -1198,8 +1262,9 @@ local function publishNow()
                 if c then
                     local view = { guid = c.guid, response = c.response, roll = c.roll, tank = c.tank,
                         offHand = c.offHand, addon = c.addon, byHand = c.byHand and (not c.answered or changedByHand(c)),
-                        priority = roster and r.priority or nil, belowMinEP = roster and r.belowMinEP or nil,
-                        guest = roster and not r.member or nil, notEligible = c.notEligible }
+                        priority = roster and not item.random and r.priority or nil,
+                        belowMinEP = roster and r.belowMinEP or nil, guest = roster and not r.member or nil,
+                        notEligible = c.notEligible, random = item.random }
                     list[#list + 1] = view
                     parts[c.guid] = Loot.CandidatePart(view)
                     if said.candidates and said.candidates[c.guid] ~= parts[c.guid] then
@@ -1437,7 +1502,7 @@ local function awardItem(guid, outcome, amount, use, temporary)
     if not item or not roster then return end
     local candidate = candidateOf(item, guid)
     -- Its ranking as it is before the award: kept, so that the award doesn't change it.
-    item.frozen = Loot.Rank(guild, roster, item.candidates)
+    item.frozen = Loot.Rank(guild, roster, item.candidates, item.random)
     local id = ns.Ledger.Award(guild, roster, guid, item.link, outcome, amount, Current.Now(), Current.Player(),
         { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll,
             unique = "drop:" .. item.drop, temporary = amount and temporary or nil })
@@ -1477,8 +1542,14 @@ end
 window.AwardButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local candidate = selected and chosen and candidateOf(selected, chosen)
-    if not candidate or not Loot.CanWin(candidate.response) or not award.gp then return end
+    if not candidate or not Loot.CanWin(candidate.response) then return end
     ---@cast selected Prorata.LootItem
+    -- A random roll: no GP.
+    if selected.random then
+        awardItem(candidate.guid, "random")
+        return
+    end
+    if not award.gp then return end
     local use = useOf(guild, selected.link, candidate.guid, candidate.tank, candidate.offHand, candidate.response)
     -- A GP typed is the same whatever the use.
     if award.edited then use = nil end
@@ -1582,6 +1653,7 @@ function window:Refresh()
         chosen = nil
     end
     if not chosen and ranked[1] and ranked[1].rank then chosen = ranked[1].guid end
+    owners = item and item.random and Loot.Owners(guild, item.link) or {}
     candidatesBox:SetDataProvider(CreateDataProvider(ranked), ScrollBoxConstants.RetainScrollPosition)
     self.NoCandidates:SetShown(ranked[1] == nil)
     self.NoCandidates:SetText(not item and L["Choose an item on the left."] or not roster and L["Choose the roster."] or "")
@@ -1589,27 +1661,31 @@ function window:Refresh()
         or item and item.id and L["Send again"] or L["Send to the group"])
     Dialogs.FitButton(self.SendButton)
     Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
+    -- A random roll: chosen before sending, or before sending again.
+    self.Random:SetChecked(item ~= nil and item.random == true)
+    Lists.SetAllowed(self.Random, "epgp", item ~= nil and not item.open and not entry, nil, role)
     self:ShowTimes()
 
     -- The GP for the chosen candidate: their response, as they use it.
     local candidate = item and chosen and candidateOf(item, chosen)
     if not award.edited then
         award.gp = nil
-        if candidate and item then
+        if candidate and item and not item.random then
             local use = useOf(guild, item.link, candidate.guid, candidate.tank, candidate.offHand, candidate.response)
             award.gp = gpFor(guild, item.link, candidate.response --[[@as Prorata.Outcome]], use)
         end
         self.GP:SetText(award.gp and ns.Prices.Show(award.gp) or "")
     end
-    local canAward = candidate ~= nil and not entry and roster ~= nil and award.gp ~= nil
+    local canAward = candidate ~= nil and not entry and roster ~= nil and (award.gp ~= nil or item.random == true)
     self.AwardButton:SetText(candidate and L["Award to %s"]:format(ns.Characters.Name(guild, candidate.guid))
         or L["Award"])
     Dialogs.FitButton(self.AwardButton)
     Lists.SetAllowed(self.AwardButton, "epgp", canAward, nil, role)
-    self.GP:SetEnabled(candidate ~= nil and not entry)
+    self.GP:SetEnabled(candidate ~= nil and not entry and not item.random)
     -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
     if item ~= temporaryPriceItem then temporaryPrice, temporaryPriceItem = true, item end
-    local noPrice = item ~= nil and not entry and roster ~= nil and Current.Price(rulesetOf(guild), item.link) == nil
+    local noPrice = item ~= nil and not entry and roster ~= nil and not item.random
+        and Current.Price(rulesetOf(guild), item.link) == nil
     self.KeepPrice:SetChecked(temporaryPrice)
     local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
     local keepShown = Lists.SetAllowed(self.KeepPrice, "config",
@@ -1636,6 +1712,8 @@ function window:Refresh()
             .. L["In your bags: trade it to its winner."])
     elseif entry then
         self.Status:SetText(L["Awarded: %s"]:format(Dialogs.AwardText(guild, entry)))
+    elseif item.random then
+        self.Status:SetText(L["Random roll, no GP"])
     elseif candidate and not award.gp then
         self.Status:SetText(L["No price for this item: type the GP."])
     else

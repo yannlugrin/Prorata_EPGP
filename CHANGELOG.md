@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- *Random* in the loot window, left of *Send to the group*: ticked before sending, the item goes out as a random roll, for an item everyone may want. The popups have only *Want* and *Pass*, with no priority and no GP; those who want it are ranked by their roll alone, and the note says who already got that item. It's awarded with no GP, and History says "Random". Players on an older version answer *Need* or *Pass*, *Need* counting as *Want*.
+
 ## [0.5.2] - 2026-12-24
 
 A fix for battlegrounds: Prorata no longer acts on the game's group there.

@@ -224,13 +224,19 @@ for _, column in ipairs(COLUMNS) do columnByKey[column.key] = column end
 ---@field roll FontString
 ---@field note FontString
 
----A candidate's response; without one: waiting for it while the answers are open, else no answer.
+---A candidate's response; without one: waiting for it while the answers are open, else no answer. On a random roll,
+---need is "Want".
 ---@param candidate Prorata.ViewCandidate
 ---@return string
 local function responseText(candidate)
+    if candidate.random and candidate.response == "need" then return L["Want"] end
     if candidate.response then return RESPONSE_TEXTS[candidate.response] end
     return ""
 end
+
+-- On a random roll, the chosen item's candidates who already got it, by GUID: when (Loot.Owners), set by Refresh.
+---@type table<string, number>
+local owners = {}
 
 ---@param row Prorata.ViewCandidateRow
 ---@param candidate Prorata.ViewCandidate
@@ -253,7 +259,7 @@ local function initCandidateRow(row, candidate)
     Lists.SetClassIcon(row.ClassIcon, class)
     row.Name:SetText(Lists.ClassColoredName(name, class))
     row.response:SetText(responseText(candidate))
-    row.priority:SetText(candidate.priority and ("%.2f"):format(candidate.priority) or "")
+    row.priority:SetText(candidate.priority and not candidate.random and ("%.2f"):format(candidate.priority) or "")
     row.roll:SetText(candidate.roll and tostring(candidate.roll) or "")
     local notes = {}
     if candidate.tie == "won" then notes[#notes + 1] = L["Tie, won the roll"] end
@@ -262,6 +268,9 @@ local function initCandidateRow(row, candidate)
     if candidate.guest then notes[#notes + 1] = L["Guest"] end
     if candidate.notEligible then notes[#notes + 1] = L["Not eligible"] end
     if candidate.byHand then notes[#notes + 1] = L["Set by the master looter"] end
+    if candidate.random and owners[candidate.guid] then
+        notes[#notes + 1] = L["Already has it (%s)"]:format(ns.Store.FormatDate(owners[candidate.guid], "noYear"))
+    end
     row.note:SetText(table.concat(notes, ", "))
     row:SetAlpha((candidate.rank and not candidate.belowMinEP) and 1 or 0.6)
 end
@@ -300,14 +309,21 @@ window.Status:SetWordWrap(false)
 
 -- Refresh ----------------------------------------------------------------------------------------
 
+---Whether the master looter sent the item as a random roll: their candidates say so.
+---@param item Prorata.ViewedItem
+---@return boolean
+local function isRandom(item)
+    return item.candidates[1] ~= nil and item.candidates[1].random == true
+end
+
 ---The chosen item's candidates ranked from what the master looter sent (response, minimum EP, their priority, roll)
----with the master looter's own rules: the same order, ranks and ties as their window.
+---with the master looter's own rules: the same order, ranks and ties as their window; on a random roll, by the roll.
 ---@param item Prorata.ViewedItem
 ---@return Prorata.ViewCandidate[]
 local function ranked(item)
     local list = {}
     for i, c in ipairs(item.candidates) do list[i] = c end
-    Loot.Order(list)
+    Loot.Order(list, isRandom(item))
     return list
 end
 
@@ -325,6 +341,7 @@ function window:Refresh()
     self.NoItems:SetText(L["No item listed by the master looter."])
 
     local list = item and ranked(item) or {}
+    owners = item and isRandom(item) and Loot.Owners(guild, item.link) or {}
     candidatesBox:SetDataProvider(CreateDataProvider(list), ScrollBoxConstants.RetainScrollPosition)
     self.NoCandidates:SetShown(list[1] == nil)
     self.NoCandidates:SetText(not item and items[1] and L["Choose an item on the left."]

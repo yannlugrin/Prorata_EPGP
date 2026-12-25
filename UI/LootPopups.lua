@@ -10,7 +10,7 @@ local Comm = ns.Comm
 -- The items the master looter sends, one popup each, stacked: the player answers need, off-spec, greed or pass, seeing
 -- their priority, before the time is up; answering closes it. Off-spec as a tank and the off-hand (need or off-spec) are
 -- asked here when they change the price; need as a tank comes from the group role, a hunter's from the class, and
--- greed is always at the normal price.
+-- greed is always at the normal price. On a random roll, only "Want" or pass, with no GP and no priority.
 ---@class Prorata.LootPopups
 local Popups = {}
 ns.LootPopups = Popups
@@ -25,6 +25,15 @@ local GAP = 4
 
 local RESPONSES = { "need", "offSpec", "greed", "pass" }
 local RESPONSE_TEXTS = { need = L["Need"], offSpec = L["Off-spec"], greed = L["Greed"], pass = L["Pass"] }
+
+---A response as the popup says it: need is "Want" on a random roll.
+---@param roll Prorata.LootRoll?
+---@param response Prorata.Response
+---@return string
+local function responseText(roll, response)
+    if roll and roll.random and response == "need" then return L["Want"] end
+    return RESPONSE_TEXTS[response]
+end
 
 ---@class Prorata.LootPopup: Frame
 ---@field roll Prorata.LootRoll
@@ -112,7 +121,7 @@ end
 ---@param response Prorata.Response
 local function answer(popup, response)
     Comm.Send(Loot.AnswerMessage(popup.roll.id, response, popup.tank, popup.offHand))
-    local text = RESPONSE_TEXTS[response]
+    local text = responseText(popup.roll, response)
     -- Off-spec as a tank; the off-hand, for need or off-spec.
     if response == "offSpec" and popup.tank and popup.Tank:IsShown() then text = ("%s, %s"):format(text, L["tank"]) end
     if (response == "need" or response == "offSpec") and popup.offHand and popup.OffHand:IsShown() then
@@ -162,6 +171,10 @@ end
 ---The priority line: the player's in the roster, and their place in the group.
 ---@param popup Prorata.LootPopup
 local function showPriority(popup)
+    if popup.roll and popup.roll.random then
+        popup.Priority:SetText(L["Random roll, no GP"])
+        return
+    end
     local known = priorities[popup.from]
     local mine = known and known.byName[Current.UnitName("player") or ""]
     if not mine then
@@ -311,6 +324,7 @@ local function show(roll, from)
     -- Off-hand alone takes the tank's place.
     popup.OffHandSpot:SetPoint("LEFT", popup.Buttons.need, "BOTTOMLEFT", popup.Tank:IsShown() and OFF_HAND_X or 0, -14)
     popup.ineligible = ineligible[from.guid] and ineligible[from.guid][roll.id]
+    popup.Buttons.need:SetText(responseText(roll, "need"))
     showAnswers(popup)
     popup.Bar:SetMinMaxValues(0, math.max(roll.seconds, 1))
 

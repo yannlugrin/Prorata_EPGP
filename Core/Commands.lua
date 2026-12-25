@@ -55,6 +55,7 @@ local OUTCOMES = {
     disenchant = L["disenchant"],
     bank = L["bank"],
     given = L["given"],
+    random = L["random"],
 }
 
 local USES = {

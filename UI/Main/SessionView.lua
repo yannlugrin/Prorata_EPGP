@@ -27,6 +27,7 @@ local OUTCOMES = {
     disenchant = L["Disenchant"],
     bank = L["Bank"],
     given = L["Given"],
+    random = L["Random"],
 }
 local USES = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-hand"] }
 

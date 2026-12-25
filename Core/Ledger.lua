@@ -18,7 +18,7 @@ local Ledger = {}
 ns.Ledger = Ledger
 
 ---@alias Prorata.EntryKind "ep"|"gp"|"decay"|"revert"|"amend"|"roster"|"loot"|"ruleset"|"permission"|"session"|"key"|"sandbox"
----@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"|"given"
+---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"|"given"|"random"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"|"standby"|"unstandby"
 ---@alias Prorata.RulesetChange "create"|"rename"|"delete"|"setting"|"reset"|"price"
@@ -54,7 +54,7 @@ ns.Ledger = Ledger
 ---@field startBonusEP number? a session's start: the start bonus it gives
 ---@field onceADay boolean? a session's start: whether its EP goes to a player only once a day in the roster
 ---@field item string? the item link, for loot
----@field outcome Prorata.Outcome? an award's outcome: need, off-spec or greed (a GP entry), disenchant, bank or given (a loot entry)
+---@field outcome Prorata.Outcome? an award's outcome: need, off-spec or greed (a GP entry), disenchant, bank, given or random (a loot entry)
 ---@field use Prorata.Use? how the winner uses the item, when it changes its price
 ---@field roll integer? the tie-break roll, 1 to 100, for loot
 ---@field target string? a revert or an amend: the ID of the entry it reverts or amends
@@ -580,9 +580,11 @@ function Ledger.ChargeGP(guild, roster, player, amount, reason, now, author, fie
     return add(guild, entry, now, author)
 end
 
--- The outcomes of an award; disenchant, bank and given (to a player chosen, for no reason) charge no GP.
-local OUTCOMES = { need = true, offSpec = true, greed = true, disenchant = true, bank = true, given = true }
-local NO_GP = { disenchant = true, bank = true, given = true }
+-- The outcomes of an award; disenchant, bank, given (to a player chosen, for no reason) and random (won on a random
+-- roll, by the roll alone) charge no GP.
+local OUTCOMES = { need = true, offSpec = true, greed = true, disenchant = true, bank = true, given = true,
+    random = true }
+local NO_GP = { disenchant = true, bank = true, given = true, random = true }
 
 ---Awards an item. Need, off-spec or greed charges the player the GP given, 0 when free: a GP entry. Disenchant and
 ---bank charge nothing: a loot entry, for the record, which changes no standing.
@@ -591,7 +593,7 @@ local NO_GP = { disenchant = true, bank = true, given = true }
 ---@param player string who got the item
 ---@param item string the item link
 ---@param outcome Prorata.Outcome
----@param amount number? the GP charged; none for disenchant, bank and given
+---@param amount number? the GP charged; none for disenchant, bank, given and random
 ---@param now number
 ---@param author string
 ---@param fields table? use, session, roll
