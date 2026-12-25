@@ -4,6 +4,12 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-25
+
+A new way to send an item: a random roll, for an item everyone may want, ranked by the roll alone and given with no GP.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Added
 
 - *Random* in the loot window, left of *Send to the group*: ticked before sending, the item goes out as a random roll, for an item everyone may want. The popups have only *Want* and *Pass*, with no priority and no GP; those who want it are ranked by their roll alone, and the note says who already got that item. It's awarded with no GP, and History says "Random". Players on an older version answer *Need* or *Pass*, *Need* counting as *Want*.
@@ -266,7 +272,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.5.2...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.6.0...HEAD
+[0.6.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.6.0
 [0.5.2]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.2
 [0.5.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.1
 [0.5.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.0
