@@ -31,7 +31,10 @@ local LIST_TOP = -76
 local RIGHT_LEFT = Dialogs.SIDE + LEFT_WIDTH + 24
 -- The line between the two sides, halfway between the item list's right edge and the candidates' left edge.
 local DIVIDER_X = Dialogs.SIDE + LEFT_WIDTH + 12
+-- The left side's last lines: the field for an item, then the status.
 local AWARD_Y = 54
+-- The right side's last line: the award, level with the status.
+local RIGHT_AWARD_Y = Dialogs.BOTTOM + 11
 -- The seconds after sending before everyone can have answered: the players' "received" come within this time.
 local RECEIVED_WAIT = 2
 
@@ -338,6 +341,20 @@ local function withdraw(item)
     closeAnswers(item)
 end
 
+---Whether you can undo the item's award: awarded, and an award you may undo (Current.CanUndo) that can be undone now
+---(not amended since).
+---@param item Prorata.LootItem
+---@return boolean
+local function canUndo(item)
+    local guild = Current.Guild()
+    local entry = awardOf(guild, item)
+    return entry ~= nil and Current.CanUndo(guild, entry) and (ns.Ledger.CanRevert(guild, item.entry))
+end
+
+-- Defined with the award, which it takes back: undoes an item's award, asked first.
+---@type fun(item: Prorata.LootItem)
+local undoAward
+
 ---@param item Prorata.LootItem
 local function removeItem(item)
     withdraw(item)
@@ -502,8 +519,12 @@ local function initItemRow(row, item)
         row.Detail:SetWordWrap(false)
         row:SetScript("OnClick", function(self, button)
             if button == "RightButton" then
+                local clicked = self.item
                 MenuUtil.CreateContextMenu(self, function(_, root)
-                    root:CreateButton(L["Remove from the list"], function() removeItem(self.item) end)
+                    if canUndo(clicked) then
+                        root:CreateButton(L["Undo the award"], function() undoAward(clicked) end)
+                    end
+                    root:CreateButton(L["Remove from the list"], function() removeItem(clicked) end)
                 end)
             else
                 selectItem(self.item)
@@ -602,7 +623,7 @@ window.Divider = window:CreateTexture(nil, "ARTWORK")
 window.Divider:SetColorTexture(1, 1, 1, 0.15)
 window.Divider:SetWidth(1)
 window.Divider:SetPoint("TOP", window, "TOPLEFT", DIVIDER_X, LIST_TOP + 10)
-window.Divider:SetPoint("BOTTOM", window, "BOTTOMLEFT", DIVIDER_X, AWARD_Y - 16)
+window.Divider:SetPoint("BOTTOM", window, "BOTTOMLEFT", DIVIDER_X, Dialogs.BOTTOM)
 
 -- Candidates -------------------------------------------------------------------------------------
 
@@ -881,7 +902,7 @@ local candidatesInset, _, candidatesBox = Lists.CreateList(window, RANK_WIDTH + 
     COLUMNS, ROW_HEIGHT, "Button", initCandidateRow)
 -- Level with the item list.
 candidatesInset:SetPoint("TOPLEFT", itemsInset, "TOPRIGHT", RIGHT_LEFT - (Dialogs.SIDE + LEFT_WIDTH + 4) - 4, 0)
-candidatesInset:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -Dialogs.SIDE + 4, AWARD_Y + 16)
+candidatesInset:SetPoint("BOTTOMRIGHT", window, "BOTTOMRIGHT", -Dialogs.SIDE + 4, RIGHT_AWARD_Y + 16)
 
 window.NoCandidates = candidatesInset:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 window.NoCandidates:SetPoint("CENTER")
@@ -923,7 +944,7 @@ window.Answers:SetPoint("RIGHT", window.Random, "LEFT", -10, 0)
 -- The award --------------------------------------------------------------------------------------
 
 window.GPLabel = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-window.GPLabel:SetPoint("LEFT", window, "BOTTOMLEFT", RIGHT_LEFT, AWARD_Y)
+window.GPLabel:SetPoint("LEFT", window, "BOTTOMLEFT", RIGHT_LEFT, RIGHT_AWARD_Y)
 window.GPLabel:SetText(L["GP"])
 window.GP = Dialogs.CreateInput(window, 60, GP_LETTERS)
 local function placeGP(inset)
@@ -959,25 +980,33 @@ window.Others = Dialogs.CreateDropdown(window, 170)
 window.Others:SetPoint("LEFT", window.AwardButton, "RIGHT", 8, 0)
 window.Others:SetDefaultText(L["Other award"])
 
--- Your last award in the roster, from this window or elsewhere: its undo; the item comes back without a winner.
-window.LastAward = Dialogs.CreateLastAward(window, function() return roster end, function(undone)
+-- An item's award undone, from its right-click menu, asked first: the item comes back without a winner, chosen.
+undoAward = function(item)
     local guild = Current.Guild()
-    for _, item in ipairs(items) do
-        if item.entry == undone then
-            -- Given already: whoever got it keeps it until the item is awarded again, then trades it.
-            if item.given or item.traded then item.holder, item.traded = guild.entries[undone].players[1], nil end
-            if item.holder and item.holder ~= Current.Player() then
-                Comm.Send(Loot.HandOverMessage(item.drop, nil))
-            end
-            item.toGive, item.giving, item.given, item.toSelf, item.awardPriority = false, nil, false, nil, nil
-            item.frozen = nil
-            selected, chosen, award.edited = item, nil, false
-            break
+    local entry = awardOf(guild, item)
+    if not entry or not canUndo(item) then return end
+    local id = item.entry --[[@as string]]
+    -- The question is shown as a format: its % doubled.
+    local question = L["Undo the award? %s"]:format(Dialogs.AwardText(guild, entry))
+    StaticPopup_ShowGenericConfirmation((question:gsub("%%", "%%%%")), function()
+        -- The same award, still there.
+        if item.entry ~= id or not canUndo(item) then return end
+        guild = Current.Guild()
+        if not ns.Ledger.Revert(guild, id, Current.Now(), Current.Player()) then return end
+        local text = L["Award undone: %s"]:format(Dialogs.AwardText(guild, guild.entries[id]))
+        ns.Print(text)
+        Dialogs.Announce(text)
+        -- Given already: whoever got it keeps it until the item is awarded again, then trades it.
+        if item.given or item.traded then item.holder, item.traded = guild.entries[id].players[1], nil end
+        if item.holder and item.holder ~= Current.Player() then
+            Comm.Send(Loot.HandOverMessage(item.drop, nil))
         end
-    end
-end)
-window.LastAward.UndoButton:SetPoint("BOTTOMRIGHT", -Dialogs.SIDE, Dialogs.BOTTOM)
-window.LastAward:SetPoint("LEFT", window, "BOTTOMLEFT", RIGHT_LEFT, Dialogs.BOTTOM + 11)
+        item.toGive, item.giving, item.given, item.toSelf, item.awardPriority = false, nil, false, nil, nil
+        item.frozen = nil
+        selected, chosen, award.edited = item, nil, false
+        ns.Changed()
+    end)
+end
 
 -- Below the item list, on two lines.
 window.Status = window:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
@@ -1698,7 +1727,6 @@ function window:Refresh()
         self.AwardButton:SetPoint("LEFT", self.GP, "RIGHT", 10, 0)
     end
     Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
-    Dialogs.ShowLastAward(self.LastAward, guild, roster)
 
     if not roster then
         self.Status:SetText(L["Choose the roster."])

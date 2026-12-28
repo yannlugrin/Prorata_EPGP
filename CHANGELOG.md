@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+
+- Loot window: right-click an awarded item to undo its award, whichever item of the list it is, not only your last award. The last award line and its *Undo last award* button are gone, and the award line moves down in their place.
+
 ## [0.6.0] - 2026-12-25
 
 A new way to send an item: a random roll, for an item everyone may want, ranked by the roll alone and given with no GP.
