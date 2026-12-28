@@ -16,6 +16,12 @@ ns.Rulesets = Rulesets
 ---@field by string? GUID of who renamed it
 ---@field priceSettings table<string, Prorata.PriceSetting>? the GP price settings changed from Prices.DEFAULTS
 ---@field itemPrices table<number, Prorata.ItemPrice>? the prices set by hand, by item ID, in place of the formula's
+---@field itemMarks table<number, { mark: Prorata.ItemMark, at: number, by: string }>? by item ID: what happens to the
+---item when it drops, saved for good
+
+-- What happens to an item when it drops, saved in the ruleset: given to the bank, or to disenchant.
+---@alias Prorata.ItemMark "bank"|"disenchant"
+Rulesets.ITEM_MARKS = { bank = true, disenchant = true }
 
 -- The same ID in every player's data, so that sync finds it.
 Rulesets.DEFAULT = "default"
@@ -223,6 +229,36 @@ function Rulesets.SetItemPrice(guild, id, itemID, gp, now, author, temporary)
     return true
 end
 
+---Saves for good what happens to an item when it drops, or nothing: rolled as usual.
+---@param guild Prorata.Guild
+---@param id string
+---@param itemID number
+---@param mark Prorata.ItemMark?
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "ruleset"|"item"|"mark"? error
+function Rulesets.SetItemMark(guild, id, itemID, mark, now, author)
+    local ruleset = Rulesets.All(guild)[id]
+    if not ruleset then return false, "ruleset" end
+    if type(itemID) ~= "number" or itemID <= 0 or itemID ~= math.floor(itemID) then return false, "item" end
+    if mark ~= nil and not Rulesets.ITEM_MARKS[mark] then return false, "mark" end
+    if Rulesets.ItemMark(ruleset, itemID) ~= mark then
+        ns.Ledger.Record(guild, { kind = "ruleset", ruleset = id, change = "mark", itemID = itemID, new = mark }, now,
+            author)
+    end
+    return true
+end
+
+---What happens to an item when it drops, saved in the ruleset; nil: rolled as usual.
+---@param ruleset Prorata.Ruleset
+---@param itemID number
+---@return Prorata.ItemMark?
+function Rulesets.ItemMark(ruleset, itemID)
+    local set = ruleset.itemMarks and ruleset.itemMarks[itemID]
+    return set and set.mark or nil
+end
+
 ---The item's ID in an award's item link.
 ---@param link any
 ---@return number?
@@ -344,6 +380,13 @@ function Rulesets.Apply(guild, _, entry)
             ruleset.itemPrices = ruleset.itemPrices or {}
             ruleset.itemPrices[entry.itemID] = { gp = entry.new, at = entry.time, by = entry.author,
                 temporary = entry.new ~= nil and entry.temporary == true or nil }
+        end
+    elseif change == "mark" then
+        local itemID = entry.itemID
+        if type(itemID) == "number" and itemID > 0 and itemID == math.floor(itemID)
+            and (entry.new == nil or Rulesets.ITEM_MARKS[entry.new]) then
+            ruleset.itemMarks = ruleset.itemMarks or {}
+            ruleset.itemMarks[itemID] = entry.new and { mark = entry.new, at = entry.time, by = entry.author } or nil
         end
     elseif change == "delete" then
         if id == Rulesets.DEFAULT then return end

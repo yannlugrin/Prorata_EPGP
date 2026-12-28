@@ -1783,6 +1783,52 @@ do
     check(Sessions.Recipient(guild, id, "disenchant") == P2, "the ended session still says who it was")
 end
 
+-- When an item drops: this raid's choice, or the ruleset's --------------------------------------
+
+do
+    local Sessions, Rulesets = ns.Sessions, ns.Rulesets
+    local guild, main = fresh()
+    local DEFAULT = Rulesets.DEFAULT
+    local ITEM, OTHER_ITEM = 19019, 18814
+    local function ruleset() return Rulesets.All(guild)[DEFAULT] end
+    check(Rulesets.ItemMark(ruleset(), ITEM) == nil, "an item rolls as usual at first")
+    check(Rulesets.SetItemMark(guild, DEFAULT, ITEM, "bank", T0, OFFICER)
+        and Rulesets.ItemMark(ruleset(), ITEM) == "bank", "saved for good: to the bank")
+    check(select(2, Rulesets.SetItemMark(guild, DEFAULT, ITEM, "roll", T0, OFFICER)) == "mark",
+        "the ruleset takes no \"roll\": nothing saved is that")
+    check(select(2, Rulesets.SetItemMark(guild, DEFAULT, 1.5, "bank", T0, OFFICER)) == "item", "a bad item is refused")
+    local before = 0
+    for _ in pairs(guild.entries) do before = before + 1 end
+    Rulesets.SetItemMark(guild, DEFAULT, ITEM, "bank", T0 + 1, OFFICER)
+    local after = 0
+    for _ in pairs(guild.entries) do after = after + 1 end
+    check(after == before, "the same mark again writes nothing")
+
+    local id = Sessions.Start(guild, main, here(P1, P2), T0 + 1, OFFICER, 0, true)
+    check(Sessions.Mark(guild, id, ITEM) == nil, "a new raid has no choice of its own")
+    check(Sessions.SetMark(guild, id, ITEM, "[Item]", "roll", T0 + 2, OFFICER)
+        and Sessions.Mark(guild, id, ITEM) == "roll", "this raid only: rolled as usual")
+    check(Sessions.SetMark(guild, id, OTHER_ITEM, nil, "disenchant", T0 + 3, OFFICER)
+        and Sessions.Mark(guild, id, OTHER_ITEM) == "disenchant", "another item to disenchant, this raid")
+    check(select(2, Sessions.SetMark(guild, id, OTHER_ITEM, nil, "disenchant", T0 + 4, OFFICER)) == "same",
+        "the same again is refused")
+    check(select(2, Sessions.SetMark(guild, id, OTHER_ITEM, nil, "ignore", T0 + 4, OFFICER)) == "mark",
+        "an unknown mark is refused")
+    check(Sessions.SetMark(guild, id, ITEM, "[Item]", nil, T0 + 5, OFFICER)
+        and Sessions.Mark(guild, id, ITEM) == nil, "this raid's choice taken off")
+    for _, entry in pairs(guild.entries) do
+        if entry.change == "mark" and entry.kind == "session" then
+            check(entry.roster == main and entry.outcome == nil and entry.item == nil,
+                "written in the roster's chain, neither an award nor an item for History")
+        end
+    end
+    ns.State.Rebuild(guild)
+    check(Rulesets.ItemMark(ruleset(), ITEM) == "bank" and Sessions.Mark(guild, id, ITEM) == nil
+        and Sessions.Mark(guild, id, OTHER_ITEM) == "disenchant", "the same rebuilt from the ledger")
+    check(Rulesets.SetItemMark(guild, DEFAULT, ITEM, nil, T0 + 6, OFFICER)
+        and Rulesets.ItemMark(ruleset(), ITEM) == nil, "the saved mark taken off: rolled as usual")
+end
+
 -- Sync ------------------------------------------------------------------------------------------
 
 do

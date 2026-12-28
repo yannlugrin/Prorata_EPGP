@@ -59,6 +59,7 @@ Sessions.WITNESSES = 2
 ---@field sandbox string? a sandbox's session (Sandbox): its sandbox's ID
 ---@field recipients table<Prorata.RecipientRole, string>? who gets the items given to the bank and those to disenchant, by
 ---GUID, as its leader, master looter or an officer set them
+---@field marks table<number, Prorata.RaidMark>? by item ID: what happens to that item when it drops, for this raid
 
 ---A player's part in a session, from their entry and its amends.
 ---@class Prorata.SessionPlayer
@@ -229,8 +230,13 @@ end
 ---@alias Prorata.RecipientRole "bank"|"disenchant"
 Sessions.RECIPIENT_ROLES = { bank = true, disenchant = true }
 
----Applies a session's start, lead, master looter, bank and disenchanter, or end (State). A start, a lead or a looter
----without its witnesses changes nothing.
+-- What happens to an item when it drops, for one raid: given to the bank or to disenchant, or rolled as usual whatever
+-- its ruleset says.
+---@alias Prorata.RaidMark "bank"|"disenchant"|"roll"
+Sessions.RAID_MARKS = { bank = true, disenchant = true, roll = true }
+
+---Applies a session's start, lead, master looter, bank and disenchanter, item marks, or end (State). A start, a lead
+---or a looter without its witnesses changes nothing.
 ---@param guild Prorata.Guild
 ---@param entryId string the entry's ID
 ---@param entry Prorata.Entry
@@ -263,6 +269,14 @@ function Sessions.Apply(guild, entryId, entry)
         if Sessions.RECIPIENT_ROLES[entry.role] and (entry.player == nil or type(entry.player) == "string") then
             session.recipients = session.recipients or {}
             session.recipients[entry.role] = entry.player
+        end
+    elseif entry.change == "mark" then
+        -- Without a mark: back to the ruleset's.
+        local itemID = entry.itemID
+        if type(itemID) == "number" and itemID > 0 and itemID == math.floor(itemID)
+            and (entry.mark == nil or Sessions.RAID_MARKS[entry.mark]) then
+            session.marks = session.marks or {}
+            session.marks[itemID] = entry.mark
         end
     elseif entry.change == "end" then
         session.ended = entry.time
@@ -790,6 +804,37 @@ end
 function Sessions.Recipient(guild, id, role)
     local session = guild.sessions[id]
     return session and session.recipients and session.recipients[role] or nil
+end
+
+---Sets what happens to an item when it drops, for the rest of an open session; without a mark, the ruleset's again.
+---@param guild Prorata.Guild
+---@param id string
+---@param itemID number
+---@param link string? the item, for History
+---@param mark Prorata.RaidMark?
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "session"|"ended"|"mark"|"same"? error
+function Sessions.SetMark(guild, id, itemID, link, mark, now, author)
+    local session = guild.sessions[id]
+    if not session then return false, "session" end
+    if session.ended then return false, "ended" end
+    if mark ~= nil and not Sessions.RAID_MARKS[mark] then return false, "mark" end
+    if Sessions.Mark(guild, id, itemID) == mark then return false, "same" end
+    ns.Ledger.Record(guild, { roster = session.roster, kind = "session", change = "mark", session = id,
+        itemID = itemID, link = link, mark = mark }, now, author)
+    return true
+end
+
+---What happens to an item when it drops in the session, nil for what its ruleset says.
+---@param guild Prorata.Guild
+---@param id string
+---@param itemID number
+---@return Prorata.RaidMark?
+function Sessions.Mark(guild, id, itemID)
+    local session = guild.sessions[id]
+    return session and session.marks and session.marks[itemID] or nil
 end
 
 ---The open session in which the player leads or is master looter, on the roster when given.

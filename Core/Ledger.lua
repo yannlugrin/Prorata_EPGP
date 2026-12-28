@@ -21,8 +21,8 @@ ns.Ledger = Ledger
 ---@alias Prorata.Outcome "need"|"offSpec"|"greed"|"disenchant"|"bank"|"given"|"random"
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"|"standby"|"unstandby"
----@alias Prorata.RulesetChange "create"|"rename"|"delete"|"setting"|"reset"|"price"
----@alias Prorata.SessionChange "start"|"lead"|"looter"|"recipient"|"end"
+---@alias Prorata.RulesetChange "create"|"rename"|"delete"|"setting"|"reset"|"price"|"mark"
+---@alias Prorata.SessionChange "start"|"lead"|"looter"|"recipient"|"mark"|"end"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
 ---@class Prorata.Entry
@@ -64,9 +64,11 @@ ns.Ledger = Ledger
 ---@field old any? a renamed roster's or ruleset's name, a setting's or a permission's value before, for the record
 ---@field new any? its value after; nil for a price setting back to its default
 ---@field settings Prorata.RosterSettings? a roster's creation: its settings
----@field itemID number? a ruleset's item price: the item
+---@field itemID number? a ruleset's item price or mark, a session's item mark: the item
 ---@field role Prorata.RecipientRole? a session's bank or disenchanter set: which
 ---@field player string? a session's bank or disenchanter set: who, by GUID; none for nobody
+---@field mark Prorata.RaidMark? a session's item mark: what happens to the item when it drops; none for its ruleset's
+---@field link string? a session's item mark: the item's link, for History
 ---@field note string? the author's words
 ---@field guild string? a key entry: the guild's key, "club:<ID>", which its endorsements sign
 ---@field rank integer? a key entry: its author's guild rank index when writing it

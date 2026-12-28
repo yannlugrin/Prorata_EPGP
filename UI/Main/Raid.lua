@@ -319,7 +319,7 @@ panel.StartButton:SetScript("OnClick", function()
             end
             ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
                 guild.rosters[roster].name, rewarded, whole(sessionEP), whole(startBonusEP)))
-            Current.TakeRecipients(guild)
+            Current.TakeAhead(guild)
             -- The Standings tab shows the raid's roster; the player can still choose another one there.
             Current.SetRoster(roster)
             resetChoices()

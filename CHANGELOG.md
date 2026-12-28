@@ -7,6 +7,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 ### Added
 
 - The bank and the disenchanter are shared: written in the session, everyone sees them in the Raid and Raids tabs, on a line over the players and as a tag on their row, and a new master looter keeps them. Right-click a player in the Raid tab to make them the bank or the disenchanter, also before the session starts: the start keeps them. The session's leader, its master looter and the ranks that handle EP and GP can set them. History shows each change; players on an older version see it as "Session ended" until they update.
+- *When it drops*, in the loot window under the award line: what happens to the chosen item each time it drops. *Roll as usual*, or given at once to the bank or to disenchant, with no click. *This raid only* is ticked by default, and again for each item: the choice is written in the session, so a new master looter keeps it. Unticked, by the ranks that change the prices, it's saved for good in the ruleset. Picking *Bank* or *Disenchant* also gives the item now; with nobody yet, it asks who first. An item given this way is announced like any award, can be undone like any award, and isn't given again on its own once undone; a body holding only such items doesn't open the loot window. Players on an older version see each choice of a raid as "Session ended" in History until they update.
 
 ### Changed
 

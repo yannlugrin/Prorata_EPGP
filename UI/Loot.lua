@@ -33,8 +33,10 @@ local RIGHT_LEFT = Dialogs.SIDE + LEFT_WIDTH + 24
 local DIVIDER_X = Dialogs.SIDE + LEFT_WIDTH + 12
 -- The left side's last lines: the field for an item, then the status.
 local AWARD_Y = 54
--- The right side's last line: the award, level with the status.
-local RIGHT_AWARD_Y = Dialogs.BOTTOM + 11
+-- The right side's last lines: the award, level with the item field, then what happens to the item when it drops,
+-- level with the status.
+local RIGHT_AWARD_Y = AWARD_Y
+local WHEN_Y = Dialogs.BOTTOM + 11
 -- The seconds after sending before everyone can have answered: the players' "received" come within this time.
 local RECEIVED_WAIT = 2
 
@@ -270,17 +272,17 @@ end
 ---@param key string
 ---@param source string? the body it was looted from
 ---@param slot integer? its slot in that body's loot
----@return boolean added
+---@return Prorata.LootItem? added
 local function addItem(link, key, source, slot)
     for _, item in ipairs(items) do
-        if item.key == key then return false end
+        if item.key == key then return nil end
     end
     local item = { link = link, key = key, candidates = {}, source = source, slot = slot,
         drop = ns.Ids.New(Current.Player(), Current.Now()), bagBase = source and bagCount(link) or nil,
         added = Current.Now() }
     items[#items + 1] = item
     if not selected or awardOf(Current.Guild(), selected) then selected, chosen, award.edited = item, nil, false end
-    return true
+    return item
 end
 
 ---The time left to answer for an item, "0:18".
@@ -1514,15 +1516,16 @@ local function leaveLoot(item)
     end
 end
 
----Awards the chosen item, says it, and goes on to the next item without a winner.
+---Awards the chosen item, or another one, says it, and goes on to the next item without a winner.
 ---@param guid string
 ---@param outcome Prorata.Outcome
 ---@param amount number? nil for disenchant and bank
 ---@param use Prorata.Use?
 ---@param temporary boolean? at a temporary price: its GP follows the item's price until it is confirmed
-local function awardItem(guid, outcome, amount, use, temporary)
+---@param target Prorata.LootItem? the item, the chosen one by default
+local function awardItem(guid, outcome, amount, use, temporary, target)
     local guild = Current.Guild()
-    local item = selected
+    local item = target or selected
     if not item or not roster then return end
     local candidate = candidateOf(item, guid)
     -- Its ranking as it is before the award: kept, so that the award doesn't change it.
@@ -1553,11 +1556,14 @@ local function awardItem(guid, outcome, amount, use, temporary)
     Dialogs.Announce(text)
     -- Out of the loot already: by trade.
     if item.left or item.holder then sayHandOver(item) end
-    selected, chosen, award.edited = nil, nil, false
-    for _, other in ipairs(items) do
-        if not awardOf(guild, other) then
-            selected = other
-            break
+    -- Another item given (automatically): the one chosen stays, unless awarded.
+    if item == selected or not selected or awardOf(guild, selected) then
+        selected, chosen, award.edited = nil, nil, false
+        for _, other in ipairs(items) do
+            if not awardOf(guild, other) then
+                selected = other
+                break
+            end
         end
     end
     ns.Changed()
@@ -1632,6 +1638,102 @@ window.Others:SetupMenu(function(_, root)
     end
 end)
 
+-- When it drops ----------------------------------------------------------------------------------
+
+-- What happens to the chosen item each time it drops: rolled as usual, or given at once to the bank or to disenchant;
+-- for this raid only (ticked again for each item chosen, so that nobody saves a choice for good by mistake), or saved
+-- in the ruleset by those who may change the prices.
+local ROLE_LABELS = { bank = L["Bank"], disenchant = L["Disenchant"] }
+local raidOnly = true
+---@type Prorata.LootItem? the item the box was ticked again for
+local raidOnlyItem
+
+---What happens to an item when it drops (Current.ItemMark), in the window's roster.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+---@return Prorata.ItemMark? mark
+---@return boolean raid this raid's choice decides
+local function markOf(guild, item)
+    local id = Current.ItemID(item.link)
+    if not id or not roster then return nil, false end
+    return Current.ItemMark(guild, Current.SessionOf(guild, roster), rulesetOf(guild), id)
+end
+
+---Gives an item just looted to the bank or to disenchant, as it is set to when it drops; once only, when it is
+---added: an award undone isn't made again.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+---@return boolean awarded
+local function autoAward(guild, item)
+    if not roster or not isMasterLooter() or awardOf(guild, item) then return false end
+    local mark = markOf(guild, item)
+    local recipient = mark and recipientOf(guild, mark)
+    if not recipient then return false end
+    awardItem(recipient, mark --[[@as Prorata.Outcome]], nil, nil, nil, item)
+    return awardOf(guild, item) ~= nil
+end
+
+---Sets what happens to the chosen item when it drops, to its bank or disenchant player (chosen now when a member is
+---given), then gives it to them now when it has no winner yet.
+---@param mark Prorata.ItemMark? nil: rolled as usual
+---@param member Prorata.GroupMember? who gets the bank's items, or those to disenchant, from now on
+local function setWhen(mark, member)
+    local guild, item = Current.Guild(), selected
+    local id = item and Current.ItemID(item.link)
+    if not item or not id or not roster then return end
+    local session = Current.SessionOf(guild, roster)
+    if mark and member then
+        Current.Record(guild, { member })
+        Current.SetRecipient(guild, session, mark, member.guid)
+    end
+    local _, rulesetId = ns.Rulesets.OfRoster(guild, roster)
+    Current.SetItemMark(guild, session, rulesetId, id, item.link, mark, raidOnly or not Current.Can("config"))
+    local recipient = mark and recipientOf(guild, mark)
+    if recipient and not awardOf(guild, item) then
+        awardItem(recipient, mark --[[@as Prorata.Outcome]])
+    else
+        ns.Changed()
+    end
+end
+
+window.WhenLabel = window:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+window.WhenLabel:SetPoint("LEFT", window, "BOTTOMLEFT", RIGHT_LEFT, WHEN_Y)
+window.WhenLabel:SetText(L["When it drops"])
+window.When = Dialogs.CreateDropdown(window, 220)
+window.When:SetPoint("LEFT", window.WhenLabel, "RIGHT", 10, 0)
+window.When:SetSelectionText(function()
+    local guild = Current.Guild()
+    local mark = selected and markOf(guild, selected)
+    if not mark then return L["Roll as usual"] end
+    local recipient = recipientOf(guild, mark)
+    return recipient and L["%s: %s"]:format(ROLE_LABELS[mark], ns.Characters.Name(guild, recipient)) or ROLE_LABELS[mark]
+end)
+window.When:SetupMenu(function(_, root)
+    if not ns.data then return end
+    local guild = Current.Guild()
+    if not selected or not roster then return end
+    local current = markOf(guild, selected)
+    root:CreateRadio(L["Roll as usual"], function() return current == nil end, function() setWhen(nil) end)
+    for _, mark in ipairs({ "bank", "disenchant" }) do
+        ---@cast mark Prorata.ItemMark
+        local recipient = recipientOf(guild, mark)
+        local function isCurrent() return current == mark end
+        if recipient then
+            root:CreateRadio(L["%s: %s"]:format(ROLE_LABELS[mark], ns.Characters.Name(guild, recipient)), isCurrent,
+                function() setWhen(mark) end)
+        else
+            -- Nobody yet: chosen first, for the raid.
+            local who = root:CreateRadio(ROLE_LABELS[mark], isCurrent, function() end)
+            who:CreateTitle(mark == "bank" and L["Who gets the bank's items?"] or L["Who disenchants?"])
+            for _, member in ipairs(Current.GroupMembers()) do
+                who:CreateButton(Lists.ClassColoredName(member.name, member.class), function() setWhen(mark, member) end)
+            end
+        end
+    end
+end)
+window.RaidOnly = Dialogs.CreateCheckbox(window, L["This raid only"], window.When, "RIGHT", 12, 0)
+window.RaidOnly:SetScript("OnClick", function(self) raidOnly = self:GetChecked() == true end)
+
 -- Refresh ----------------------------------------------------------------------------------------
 
 ---Shows the items, the chosen one's candidates ranked, the GP for the chosen candidate.
@@ -1642,7 +1744,7 @@ function window:Refresh()
     -- gone until someone takes it over.
     local session = ns.Sessions.RoleOf(guild, Current.Player())
     if session and Current.Refuses(guild, session) then session = nil end
-    if session then Current.TakeRecipients(guild) end
+    if session then Current.TakeAhead(guild) end
     local mine = session ~= nil
     session = session or Current.GroupRaid(guild)
     local sessionRoster = session and guild.sessions[session].roster
@@ -1724,6 +1826,22 @@ function window:Refresh()
         self.AwardButton:SetPoint("LEFT", self.GP, "RIGHT", 10, 0)
     end
     Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
+    -- When it drops: this raid only, ticked again for each item, unless its choice is saved for good; always without
+    -- the right to change the prices.
+    if item ~= raidOnlyItem then
+        local mark, raid = nil, false
+        if item then mark, raid = markOf(guild, item) end
+        raidOnly, raidOnlyItem = mark == nil or raid, item
+    end
+    local canSave = Current.Can("config")
+    local whenShown = Lists.SetAllowed(self.When, "epgp", item ~= nil and roster ~= nil and Current.ItemID(item.link) ~= nil,
+        nil, role)
+    self.WhenLabel:SetShown(whenShown)
+    self.RaidOnly:SetShown(whenShown)
+    self.RaidOnly:SetChecked(raidOnly or not canSave)
+    self.RaidOnly:SetEnabled(canSave and self.When:IsEnabled())
+    self.RaidOnly.Text:SetFontObject(canSave and "GameFontHighlight" or "GameFontDisable")
+    self.When:GenerateMenu()
 
     if not roster then
         self.Status:SetText(L["Choose the roster."])
@@ -1779,9 +1897,10 @@ function LootWindow.Toggle()
 end
 
 ---Reads the game's loot window: the items already listed are found again in it (their slot may have moved), or have
----left it; with `add`, the new items of the threshold's quality and better are added.
+---left it; with `add`, the new items of the threshold's quality and better are added, those set to go to the bank or
+---to disenchant given to them at once.
 ---@param add boolean
----@return boolean added
+---@return boolean added items added that wait for a decision
 local function takeLoot(add)
     local threshold, found = lootThreshold(), {}
     lootSources = {}
@@ -1817,8 +1936,19 @@ local function takeLoot(add)
     if not add or not new[1] then return false end
     -- A new body's loot: the awarded items before it go.
     dropItems(false)
-    for _, loot in ipairs(new) do addItem(loot.link, loot.key, loot.source, loot.slot) end
-    return true
+    local guild, undecided = Current.Guild(), false
+    -- The roster they go to, as Refresh finds it, the window maybe not opened yet: your session's, else your group's
+    -- raid's; its choices made ahead taken into it.
+    local session = ns.Sessions.RoleOf(guild, Current.Player())
+    if session and Current.Refuses(guild, session) then session = nil end
+    if session then Current.TakeAhead(guild) end
+    session = session or Current.GroupRaid(guild)
+    roster = session and guild.sessions[session].roster or roster or Current.AwardRoster(guild)
+    for _, loot in ipairs(new) do
+        local item = addItem(loot.link, loot.key, loot.source, loot.slot)
+        if item and not autoAward(guild, item) then undecided = true end
+    end
+    return undecided
 end
 
 ns.OnChange(function()

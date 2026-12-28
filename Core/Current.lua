@@ -533,6 +533,9 @@ end
 -- tab before the start), until logout: the session you lead or are master looter of takes them once open.
 ---@type table<Prorata.RecipientRole, string>
 local pendingRecipients = {}
+-- The same for what happens to an item when it drops, for this raid only: by item ID.
+---@type table<number, { mark: Prorata.RaidMark, link: string? }>
+local pendingMarks = {}
 
 ---Who gets the items given to the bank, or those to disenchant: the session's, else those chosen ahead.
 ---@param guild Prorata.Guild
@@ -569,10 +572,57 @@ function Current.CanSetRecipients(guild, session)
     return Current.Can("epgp") or s.leader == me or s.looter == me
 end
 
----Those chosen ahead go into the session you lead or are master looter of, once open, where it has none yet.
+---What happens to an item when it drops: this raid's choice (the session's, or chosen ahead without one), else the
+---one saved in the ruleset; nil: rolled as usual.
 ---@param guild Prorata.Guild
-function Current.TakeRecipients(guild)
-    if not next(pendingRecipients) then return end
+---@param session string?
+---@param ruleset Prorata.Ruleset
+---@param itemID number
+---@return Prorata.ItemMark? mark
+---@return boolean raid this raid's choice decides
+function Current.ItemMark(guild, session, ruleset, itemID)
+    local raid
+    if session then
+        raid = ns.Sessions.Mark(guild, session, itemID)
+    else
+        raid = pendingMarks[itemID] and pendingMarks[itemID].mark
+    end
+    if raid then return raid ~= "roll" and raid --[[@as Prorata.ItemMark]] or nil, true end
+    return ns.Rulesets.ItemMark(ruleset, itemID), false
+end
+
+---Sets what happens to an item when it drops, nil to roll it as usual: for this raid only, in the session (ahead
+---without one), or saved for good in the ruleset, which takes this raid's choice off.
+---@param guild Prorata.Guild
+---@param session string?
+---@param rulesetId string
+---@param itemID number
+---@param link string?
+---@param mark Prorata.ItemMark?
+---@param raidOnly boolean
+function Current.SetItemMark(guild, session, rulesetId, itemID, link, mark, raidOnly)
+    local ruleset = ns.Rulesets.All(guild)[rulesetId]
+    if not ruleset then return end
+    local raid
+    if raidOnly then
+        -- The ruleset's already: no choice of the raid's needed.
+        raid = mark or "roll"
+        if raid == (ns.Rulesets.ItemMark(ruleset, itemID) or "roll") then raid = nil end
+    else
+        ns.Rulesets.SetItemMark(guild, rulesetId, itemID, mark, Current.Now(), Current.Player())
+    end
+    if session then
+        ns.Sessions.SetMark(guild, session, itemID, link, raid, Current.Now(), Current.Player())
+    else
+        pendingMarks[itemID] = raid and { mark = raid, link = link } or nil
+    end
+end
+
+---Those chosen ahead (the bank, the disenchanter, the items' marks) go into the session you lead or are master looter
+---of, once open, where it has none yet.
+---@param guild Prorata.Guild
+function Current.TakeAhead(guild)
+    if not next(pendingRecipients) and not next(pendingMarks) then return end
     local session = ns.Sessions.RoleOf(guild, Current.Player())
     if not session or Current.Refuses(guild, session) then return end
     for role, guid in pairs(pendingRecipients) do
@@ -580,7 +630,12 @@ function Current.TakeRecipients(guild)
             ns.Sessions.SetRecipient(guild, session, role, guid, Current.Now(), Current.Player())
         end
     end
-    pendingRecipients = {}
+    for itemID, set in pairs(pendingMarks) do
+        if not ns.Sessions.Mark(guild, session, itemID) then
+            ns.Sessions.SetMark(guild, session, itemID, set.link, set.mark, Current.Now(), Current.Player())
+        end
+    end
+    pendingRecipients, pendingMarks = {}, {}
 end
 
 ---The formula's price as text, with the uses' prices in brackets: "94 GP (hunter or tank: 31, off-hand: 47)"; nil

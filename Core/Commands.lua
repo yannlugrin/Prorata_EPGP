@@ -157,6 +157,14 @@ local function describe(guild, entry)
             return (bank and L["Bank of the session: %s"] or L["Disenchanter of the session: %s"]):format(
                 ns.Characters.Name(guild, entry.player))
         end
+        if entry.change == "mark" then
+            local item = type(entry.link) == "string" and entry.link or L["Item %d"]:format(tonumber(entry.itemID) or 0)
+            local text = entry.mark == "bank" and L["This raid, %s: to the bank"]
+                or entry.mark == "disenchant" and L["This raid, %s: to disenchant"]
+                or entry.mark == "roll" and L["This raid, %s: rolled as usual"]
+                or L["This raid, %s: as its ruleset says"]
+            return text:format(item)
+        end
         return entry.change == "lead" and L["Session taken over"] or L["Session ended"]
     end
     local target = guild.entries[entry.target]
