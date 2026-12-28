@@ -22,7 +22,7 @@ ns.Ledger = Ledger
 ---@alias Prorata.Use "hunter"|"tank"|"offHand"
 ---@alias Prorata.RosterChange "create"|"rename"|"setting"|"ruleset"|"add"|"remove"|"archive"|"unarchive"|"delete"|"standby"|"unstandby"
 ---@alias Prorata.RulesetChange "create"|"rename"|"delete"|"setting"|"reset"|"price"
----@alias Prorata.SessionChange "start"|"lead"|"looter"|"end"
+---@alias Prorata.SessionChange "start"|"lead"|"looter"|"recipient"|"end"
 ---@alias Prorata.EntryReason "session"|"bonus"|"starting"|"loot"|"correction"|"decay"
 
 ---@class Prorata.Entry
@@ -65,6 +65,8 @@ ns.Ledger = Ledger
 ---@field new any? its value after; nil for a price setting back to its default
 ---@field settings Prorata.RosterSettings? a roster's creation: its settings
 ---@field itemID number? a ruleset's item price: the item
+---@field role Prorata.RecipientRole? a session's bank or disenchanter set: which
+---@field player string? a session's bank or disenchanter set: who, by GUID; none for nobody
 ---@field note string? the author's words
 ---@field guild string? a key entry: the guild's key, "club:<ID>", which its endorsements sign
 ---@field rank integer? a key entry: its author's guild rank index when writing it

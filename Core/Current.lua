@@ -529,6 +529,60 @@ function Current.SessionOf(guild, roster)
     if raid and guild.sessions[raid].roster == roster then return raid end
 end
 
+-- Who gets the items given to the bank and those to disenchant, chosen outside a session (the loot window, the Raid
+-- tab before the start), until logout: the session you lead or are master looter of takes them once open.
+---@type table<Prorata.RecipientRole, string>
+local pendingRecipients = {}
+
+---Who gets the items given to the bank, or those to disenchant: the session's, else those chosen ahead.
+---@param guild Prorata.Guild
+---@param session string?
+---@param role Prorata.RecipientRole
+---@return string? guid
+function Current.Recipient(guild, session, role)
+    if session then return ns.Sessions.Recipient(guild, session, role) end
+    return pendingRecipients[role]
+end
+
+---Sets who gets them, or nobody: in the session, for everyone; outside one, ahead, until a session of yours opens.
+---@param guild Prorata.Guild
+---@param session string?
+---@param role Prorata.RecipientRole
+---@param guid string?
+function Current.SetRecipient(guild, session, role, guid)
+    if session then
+        ns.Sessions.SetRecipient(guild, session, role, guid, Current.Now(), Current.Player())
+    else
+        pendingRecipients[role] = guid
+    end
+end
+
+---Whether the player may set the session's bank and disenchanter: open, and they lead it, are its master looter, or
+---their guild rank handles EP and GP.
+---@param guild Prorata.Guild
+---@param session string
+---@return boolean
+function Current.CanSetRecipients(guild, session)
+    local s = guild.sessions[session]
+    if not s or s.ended or ns.Ledger.RevertedSet(guild, s.roster)[s.start] then return false end
+    local me = Current.Player()
+    return Current.Can("epgp") or s.leader == me or s.looter == me
+end
+
+---Those chosen ahead go into the session you lead or are master looter of, once open, where it has none yet.
+---@param guild Prorata.Guild
+function Current.TakeRecipients(guild)
+    if not next(pendingRecipients) then return end
+    local session = ns.Sessions.RoleOf(guild, Current.Player())
+    if not session or Current.Refuses(guild, session) then return end
+    for role, guid in pairs(pendingRecipients) do
+        if not ns.Sessions.Recipient(guild, session, role) then
+            ns.Sessions.SetRecipient(guild, session, role, guid, Current.Now(), Current.Player())
+        end
+    end
+    pendingRecipients = {}
+end
+
 ---The formula's price as text, with the uses' prices in brackets: "94 GP (hunter or tank: 31, off-hand: 47)"; nil
 ---without one.
 ---@param ruleset Prorata.Ruleset

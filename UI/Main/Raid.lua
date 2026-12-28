@@ -178,6 +178,9 @@ local function initStartRow(row, entry)
         Lists.AddHoverHighlight(row, { row.Amount })
         row.Me = Lists.CreateRowMark(row)
         Lists.OpenCardOnClick(row, function(self) return self.entry.member.guid end)
+        -- Chosen ahead: the start writes them in the session.
+        SessionView.AddRoleMenu(row, function(self) return self.entry.member.guid, self.entry.member end,
+            function() return nil, canStart or Current.Can("epgp") end)
     end
     row.entry = entry
     local guild, roster = Current.Guild(), Current.Roster()
@@ -189,7 +192,8 @@ local function initStartRow(row, entry)
     local changed = entry.changed and (entry.ticked and L["Given"] or L["Held back"]) or nil
     -- Held back twice says it once.
     if changed == reason then changed = nil end
-    row.State:SetText(state(guild, roster, member.guid, reason, changed))
+    row.State:SetText(state(guild, roster, member.guid, reason, changed,
+        SessionView.RoleTags(guild, nil, member.guid)))
     row.Version:SetText(ns.Live.VersionText(member.guid))
     local sessionEP, startBonusEP = startAmounts(guild, roster)
     local tooltip = canStart and (entry.ticked and L["Click: no EP for this player."] or L["Click: give the EP to this player."])
@@ -315,6 +319,7 @@ panel.StartButton:SetScript("OnClick", function()
             end
             ns.Print(L["Session started on %s: %d players get %s EP, and %s EP of start bonus."]:format(
                 guild.rosters[roster].name, rewarded, whole(sessionEP), whole(startBonusEP)))
+            Current.TakeRecipients(guild)
             -- The Standings tab shows the raid's roster; the player can still choose another one there.
             Current.SetRoster(roster)
             resetChoices()

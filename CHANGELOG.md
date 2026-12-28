@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+
+- The bank and the disenchanter are shared: written in the session, everyone sees them in the Raid and Raids tabs, on a line over the players and as a tag on their row, and a new master looter keeps them. Right-click a player in the Raid tab to make them the bank or the disenchanter, also before the session starts: the start keeps them. The session's leader, its master looter and the ranks that handle EP and GP can set them. History shows each change; players on an older version see it as "Session ended" until they update.
+
 ### Changed
 
 - Loot window: right-click an awarded item to undo its award, whichever item of the list it is, not only your last award. The last award line and its *Undo last award* button are gone, and the award line moves down in their place.

@@ -1740,6 +1740,49 @@ do
     ns.Sessions.Witnessed = function() return true end
 end
 
+-- The session's bank and disenchanter -----------------------------------------------------------
+
+do
+    local Sessions = ns.Sessions
+    local guild, main = fresh()
+    local id = Sessions.Start(guild, main, here(P1, P2), T0 + 1, OFFICER, 0, true)
+    check(Sessions.Recipient(guild, id, "bank") == nil, "a new session has no bank")
+    check(Sessions.SetRecipient(guild, id, "bank", P1, T0 + 2, OFFICER)
+        and Sessions.Recipient(guild, id, "bank") == P1, "the bank set to P1")
+    check(Sessions.Recipient(guild, id, "disenchant") == nil, "the disenchanter stays unset")
+    check(select(2, Sessions.SetRecipient(guild, id, "bank", P1, T0 + 3, OFFICER)) == "same", "the same again is refused")
+    check(select(2, Sessions.SetRecipient(guild, id, "loot", P1, T0 + 3, OFFICER)) == "role", "an unknown role is refused")
+    check(Sessions.SetRecipient(guild, id, "disenchant", P2, T0 + 4, OFFICER)
+        and Sessions.SetRecipient(guild, id, "bank", P2, T0 + 5, OFFICER)
+        and Sessions.Recipient(guild, id, "bank") == P2 and Sessions.Recipient(guild, id, "disenchant") == P2,
+        "one player can be both")
+    check(Sessions.SetRecipient(guild, id, "bank", nil, T0 + 6, OFFICER)
+        and Sessions.Recipient(guild, id, "bank") == nil, "the bank back to nobody")
+    local recorded
+    for _, entry in pairs(guild.entries) do
+        if entry.change == "recipient" then
+            recorded = entry
+            check(entry.roster == main and entry.kind == "session", "written in the roster's chain, as a session's")
+            check(entry.outcome == nil, "not taken for an award")
+        end
+    end
+    check(recorded ~= nil, "written in the ledger")
+    -- One an older version can't make: an unknown role, or a player that isn't a GUID, changes nothing.
+    ns.Ledger.Record(guild, { roster = main, kind = "session", change = "recipient", session = id, role = "loot",
+        player = P3 }, T0 + 7, OFFICER)
+    ns.Ledger.Record(guild, { roster = main, kind = "session", change = "recipient", session = id, role = "bank",
+        player = 3 }, T0 + 8, OFFICER)
+    check(Sessions.Recipient(guild, id, "bank") == nil and guild.sessions[id].recipients.loot == nil,
+        "an unknown role or a bad player changes nothing")
+    ns.State.Rebuild(guild)
+    check(Sessions.Recipient(guild, id, "bank") == nil and Sessions.Recipient(guild, id, "disenchant") == P2,
+        "the same rebuilt from the ledger")
+    check(Sessions.End(guild, id, T0 + 9, OFFICER), "ended")
+    check(select(2, Sessions.SetRecipient(guild, id, "bank", P1, T0 + 10, OFFICER)) == "ended",
+        "an ended session's are kept as they were")
+    check(Sessions.Recipient(guild, id, "disenchant") == P2, "the ended session still says who it was")
+end
+
 -- Sync ------------------------------------------------------------------------------------------
 
 do

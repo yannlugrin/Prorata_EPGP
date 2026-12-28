@@ -208,6 +208,8 @@ L["Back to the real data"] = true
 L["Back to their answer: %s"] = true
 L["bank"] = true
 L["Bank"] = true
+L["Bank of the session: %s"] = true
+L["Bank of the session: nobody"] = true
 L["Base"] = true
 L["Base GP"] = true
 L["Batches received: %d (%s KB), %d entries, %d of them new"] = true
@@ -292,6 +294,8 @@ L["Deleting %s removes its %d members, %d ledger entries and %d sessions, and ca
 L["Diagnostic"] = true
 L["disenchant"] = true
 L["Disenchant"] = true
+L["Disenchanter of the session: %s"] = true
+L["Disenchanter of the session: nobody"] = true
 L["Each permission goes to a guild rank and every rank above it. The guild master always has them all. Outside a guild, everything is allowed."] = true
 L["End session"] = true
 L["End the session on %s led by %s, started %s? Its players keep their EP."] = true

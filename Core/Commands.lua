@@ -149,6 +149,14 @@ local function describe(guild, entry)
             return entry.onceADay and text or (text .. ", " .. L["no daily limit"])
         end
         if entry.change == "looter" then return L["Master looter of the session taken over"] end
+        if entry.change == "recipient" then
+            local bank = entry.role == "bank"
+            if type(entry.player) ~= "string" then
+                return bank and L["Bank of the session: nobody"] or L["Disenchanter of the session: nobody"]
+            end
+            return (bank and L["Bank of the session: %s"] or L["Disenchanter of the session: %s"]):format(
+                ns.Characters.Name(guild, entry.player))
+        end
         return entry.change == "lead" and L["Session taken over"] or L["Session ended"]
     end
     local target = guild.entries[entry.target]

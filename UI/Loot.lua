@@ -101,18 +101,13 @@ local function rulesetOf(guild)
 end
 ---@type { gp: number?, edited: boolean } the GP for the chosen candidate, typed or not
 local award = { edited = false }
----@type { disenchant: string?, bank: string? } who gets disenchant and bank outside a session, until logout
-local recipientsOutside = {}
-
----Who gets disenchant and bank: kept with the roster's session, else until logout.
+---Who gets the items given to the bank, or those to disenchant: the roster's session's, shared with everyone, else
+---those chosen ahead (Current.Recipient).
 ---@param guild Prorata.Guild
----@return { disenchant: string?, bank: string? }
-local function recipients(guild)
-    local session = Current.SessionOf(guild, roster)
-    if not session then return recipientsOutside end
-    guild.recipients = guild.recipients or {}
-    guild.recipients[session] = guild.recipients[session] or {}
-    return guild.recipients[session]
+---@param role Prorata.RecipientRole
+---@return string? guid
+local function recipientOf(guild, role)
+    return Current.Recipient(guild, Current.SessionOf(guild, roster), role)
 end
 
 ---An item's candidates ranked: as they were at its award once awarded, else now.
@@ -1609,10 +1604,11 @@ window.Others:SetupMenu(function(_, root)
     local members = Current.GroupMembers()
     for _, outcome in ipairs({ "disenchant", "bank" }) do
         local label = outcome == "disenchant" and L["Disenchant"] or L["Bank"]
-        local recipient = recipients(guild)[outcome]
+        local recipient = recipientOf(guild, outcome --[[@as Prorata.RecipientRole]])
         local function giveTo(member)
             Current.Record(guild, { member })
-            recipients(guild)[outcome] = member.guid
+            Current.SetRecipient(guild, Current.SessionOf(guild, roster), outcome --[[@as Prorata.RecipientRole]],
+                member.guid)
             awardItem(member.guid, outcome --[[@as Prorata.Outcome]])
         end
         if recipient then
@@ -1646,6 +1642,7 @@ function window:Refresh()
     -- gone until someone takes it over.
     local session = ns.Sessions.RoleOf(guild, Current.Player())
     if session and Current.Refuses(guild, session) then session = nil end
+    if session then Current.TakeRecipients(guild) end
     local mine = session ~= nil
     session = session or Current.GroupRaid(guild)
     local sessionRoster = session and guild.sessions[session].roster

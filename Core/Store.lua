@@ -27,8 +27,6 @@ ns.Store = Store
 ---@field characters table<string, Prorata.Character> by GUID
 ---@field entries table<string, Prorata.Entry> the ledger, by entry ID: append-only
 ---@field sessions table<string, Prorata.Session> by session ID, its start's; made from the ledger
----@field recipients table<string, { disenchant: string?, bank: string? }>? by session ID: who gets the items
----disenchanted and banked, chosen in this player's loot window; not shared
 ---@field rosters table<string, Prorata.Roster> by roster ID; made from the ledger
 ---@field deletedRosters table<string, { at: number, by: string }> by roster ID: when and by whom; made from the ledger
 ---@field rulesets table<string, Prorata.Ruleset> by ruleset ID, the default one under Rulesets.DEFAULT; made from the
@@ -38,6 +36,7 @@ ns.Store = Store
 ---changed from Permissions.DEFAULT_RANK; made from the ledger
 ---@field checked table<string, true>? by entry ID: the entries whose signature checked (Ledger.Confirm), and this account's
 ---own once signed
+---@field recipients table? dropped: who got bank and disenchant, kept here before sessions shared them
 ---@field sandboxEntries table<string, Prorata.Entry>? by entry ID: the sandboxes' entries, kept apart from the ledger
 ---(Sandbox)
 ---@field sandbox string? a sandbox's view (Sandbox.View): the sandbox's ID; not saved
@@ -150,6 +149,8 @@ function Store.Init()
         ns.data.format = Store.DATA_VERSION
     end
     for _, guild in pairs(ns.data.guilds) do
+        -- Who got bank and disenchant, kept by each loot window before sessions shared them: gone.
+        guild.recipients = nil
         ns.Sandbox.Prune(guild, GetServerTime())
         ns.State.Rebuild(guild)
     end

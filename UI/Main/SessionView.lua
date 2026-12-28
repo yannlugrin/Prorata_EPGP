@@ -156,6 +156,63 @@ function SessionView.InfoText(guild, id, today)
     return info
 end
 
+-- Bank and disenchant: who gets those items, set by a right-click on a player.
+local ROLES = { "bank", "disenchant" }
+local ROLE_LABELS = { bank = L["Bank"], disenchant = L["Disenchant"] }
+
+---The roles the player has, in the session or, without one, chosen ahead: "Bank", "Disenchant", or nil.
+---@param guild Prorata.Guild
+---@param session string?
+---@param guid string
+---@return string? bank
+---@return string? disenchant
+function SessionView.RoleTags(guild, session, guid)
+    return Current.Recipient(guild, session, "bank") == guid and ROLE_LABELS.bank or nil,
+        Current.Recipient(guild, session, "disenchant") == guid and ROLE_LABELS.disenchant or nil
+end
+
+---Who gets the bank's items and those to disenchant: "Bank: X · Disenchant: Y"; nil with neither.
+---@param guild Prorata.Guild
+---@param session string?
+---@return string?
+function SessionView.RecipientsText(guild, session)
+    local parts = {}
+    for _, role in ipairs(ROLES) do
+        local guid = Current.Recipient(guild, session, role --[[@as Prorata.RecipientRole]])
+        if guid then parts[#parts + 1] = L["%s: %s"]:format(ROLE_LABELS[role], ns.Characters.Name(guild, guid)) end
+    end
+    return parts[1] and table.concat(parts, " · ") or nil
+end
+
+---A right-click on a player's row: Bank and Disenchant, ticked when they are it; ticking gives them the role,
+---unticking takes it off. Only for whoever may set them.
+---@param row Frame
+---@param memberOf fun(row: Frame): string?, Prorata.GroupMember? their GUID, and the group member to record
+---@param sessionOf fun(): string?, boolean the session, nil to choose ahead; whether the player may set them
+function SessionView.AddRoleMenu(row, memberOf, sessionOf)
+    row:HookScript("OnMouseUp", function(self, button)
+        if button ~= "RightButton" or not self:IsMouseOver() then return end
+        local guid, member = memberOf(self)
+        local session, allowed = sessionOf()
+        if not guid or not allowed then return end
+        local guild = Current.Guild()
+        MenuUtil.CreateContextMenu(self, function(_, root)
+            root:CreateTitle(member and member.name or ns.Characters.Name(guild, guid))
+            for _, role in ipairs(ROLES) do
+                ---@cast role Prorata.RecipientRole
+                root:CreateCheckbox(ROLE_LABELS[role], function()
+                    return Current.Recipient(guild, session, role) == guid
+                end, function()
+                    if member then Current.Record(guild, { member }) end
+                    local taken = Current.Recipient(guild, session, role) == guid
+                    Current.SetRecipient(guild, session, role, (not taken) and guid or nil)
+                    ns.Changed()
+                end)
+            end
+        end)
+    end)
+end
+
 ---Whether the player may end the session: still open (not ended, not undone), and they are an officer (Handle EP
 ---and GP) or its leader. For a raid nobody ended before going to bed.
 ---@param guild Prorata.Guild
@@ -294,6 +351,7 @@ end
 ---@field Players Frame the players' inset
 ---@field Items Frame the items' inset
 ---@field ItemsLabel FontString
+---@field Recipients FontString who gets the bank's items and those to disenchant, over the players
 ---@field NoItems FontString
 ---@field playersBox table
 ---@field itemsBox table
@@ -339,6 +397,9 @@ function SessionView.Create(panel, top, interactive)
             Lists.AddHoverHighlight(row, { row.Amount })
             row.Me = Lists.CreateRowMark(row)
             Lists.OpenCardOnClick(row, function(self) return self.entry.guid end)
+            SessionView.AddRoleMenu(row, function(self) return self.entry.guid end, function()
+                return view.id, view.id ~= nil and Current.CanSetRecipients(Current.Guild(), view.id)
+            end)
         end
         row.entry = entry
         local guild = Current.Guild()
@@ -359,7 +420,8 @@ function SessionView.Create(panel, top, interactive)
         elseif not entry.rewarded then
             waiting = entry.inGroup and (entry.reason and SKIP_REASONS[entry.reason] or L["Waiting"]) or L["Absent"]
         end
-        row.State:SetText(state(guild, session.roster, entry.guid, entry.standby and L["Standby"] or nil, waiting))
+        row.State:SetText(state(guild, session.roster, entry.guid, entry.standby and L["Standby"] or nil, waiting,
+            SessionView.RoleTags(guild, view.id, entry.guid)))
         row.Version:SetText(live and entry.inGroup and ns.Live.VersionText(entry.guid) or "")
         if entry.atStart then
             row.Joined:SetText(L["At start"])
@@ -395,6 +457,13 @@ function SessionView.Create(panel, top, interactive)
     timeLabel:SetPoint("LEFT", 4, 0)
     timeLabel:SetText(L["Time"])
 
+    -- On the line over the players' list.
+    view.Recipients = panel:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    view.Recipients:SetPoint("TOPLEFT", 16, top + 16)
+    view.Recipients:SetPoint("RIGHT", panel, "RIGHT", -16, 0)
+    view.Recipients:SetJustifyH("LEFT")
+    view.Recipients:SetWordWrap(false)
+
     view.ItemsLabel = panel:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     view.ItemsLabel:SetPoint("BOTTOMLEFT", items, "TOPLEFT", 6, 6)
     view.NoItems = items:CreateFontString(nil, "OVERLAY", "GameFontDisable")
@@ -407,6 +476,7 @@ end
 ---@param shown boolean
 function View:SetShown(shown)
     for _, region in ipairs({ self.Players, self.Items, self.ItemsLabel }) do region:SetShown(shown) end
+    self.Recipients:SetShown(shown and self.Recipients:GetText() ~= nil and self.Recipients:GetText() ~= "")
 end
 
 ---Shows the session's players and items.
@@ -447,6 +517,9 @@ function View:Show(guild, id)
         entries[#entries + 1] = entry
     end
     table.sort(entries, function(a, b) return a.name < b.name end)
+    local recipients = SessionView.RecipientsText(guild, id)
+    self.Recipients:SetText(recipients or "")
+    self.Recipients:SetShown(recipients ~= nil and self.Players:IsShown())
     self.playersBox:SetDataProvider(CreateDataProvider(entries), ScrollBoxConstants.RetainScrollPosition)
 
     local loot, given = Sessions.Loot(guild, id), 0

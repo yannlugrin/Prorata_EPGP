@@ -57,6 +57,8 @@ Sessions.WITNESSES = 2
 ---@field standbyEP number? the EP a standby player gets; none in a session started before standby existed
 ---@field standbyConfirm boolean a standby player gets it once they confirm they are there
 ---@field sandbox string? a sandbox's session (Sandbox): its sandbox's ID
+---@field recipients table<Prorata.RecipientRole, string>? who gets the items given to the bank and those to disenchant, by
+---GUID, as its leader, master looter or an officer set them
 
 ---A player's part in a session, from their entry and its amends.
 ---@class Prorata.SessionPlayer
@@ -223,8 +225,12 @@ local function wouldCount(guild, author, witnesses)
         witnesses = witnesses })
 end
 
----Applies a session's start, lead, master looter or end (State). A start, a lead or a looter without its witnesses
----changes nothing.
+-- The roles a session gives a player for the loot: who gets the items given to the bank, and those to disenchant.
+---@alias Prorata.RecipientRole "bank"|"disenchant"
+Sessions.RECIPIENT_ROLES = { bank = true, disenchant = true }
+
+---Applies a session's start, lead, master looter, bank and disenchanter, or end (State). A start, a lead or a looter
+---without its witnesses changes nothing.
 ---@param guild Prorata.Guild
 ---@param entryId string the entry's ID
 ---@param entry Prorata.Entry
@@ -252,6 +258,12 @@ function Sessions.Apply(guild, entryId, entry)
         if session.leader ~= entry.author and Sessions.Witnessed(guild, entry) then session.leader = entry.author end
     elseif entry.change == "looter" then
         if session.looter ~= entry.author and Sessions.Witnessed(guild, entry) then session.looter = entry.author end
+    elseif entry.change == "recipient" then
+        -- Without a player: nobody any more.
+        if Sessions.RECIPIENT_ROLES[entry.role] and (entry.player == nil or type(entry.player) == "string") then
+            session.recipients = session.recipients or {}
+            session.recipients[entry.role] = entry.player
+        end
     elseif entry.change == "end" then
         session.ended = entry.time
     end
@@ -748,6 +760,36 @@ function Sessions.SetLooter(guild, id, now, author, witnesses)
         witnesses = copied(witnesses) }, now, author)
     if session.looter ~= author then return false, "witnesses" end
     return true
+end
+
+---Sets who gets the items given to the bank, or those to disenchant, in an open session; nobody without a player.
+---@param guild Prorata.Guild
+---@param id string
+---@param role Prorata.RecipientRole
+---@param player string? GUID
+---@param now number
+---@param author string
+---@return boolean ok
+---@return "session"|"ended"|"role"|"same"? error
+function Sessions.SetRecipient(guild, id, role, player, now, author)
+    local session = guild.sessions[id]
+    if not session then return false, "session" end
+    if session.ended then return false, "ended" end
+    if not Sessions.RECIPIENT_ROLES[role] then return false, "role" end
+    if Sessions.Recipient(guild, id, role) == player then return false, "same" end
+    ns.Ledger.Record(guild, { roster = session.roster, kind = "session", change = "recipient", session = id,
+        role = role, player = player }, now, author)
+    return true
+end
+
+---Who gets the items given to the bank, or those to disenchant, in the session: by GUID, nil for nobody.
+---@param guild Prorata.Guild
+---@param id string
+---@param role Prorata.RecipientRole
+---@return string?
+function Sessions.Recipient(guild, id, role)
+    local session = guild.sessions[id]
+    return session and session.recipients and session.recipients[role] or nil
 end
 
 ---The open session in which the player leads or is master looter, on the roster when given.
