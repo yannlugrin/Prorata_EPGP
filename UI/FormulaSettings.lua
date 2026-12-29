@@ -592,8 +592,37 @@ for i, outcome in ipairs(OUTCOME_SWITCHES) do
     }
 end
 
+-- Disenchant ----------------------------------------------------------------------------------------------------
+
+local disenchantY = outcomesY + 2 + GAP
+addSection(L["Disenchant"], disenchantY)
+local disenchantLabel = addLabel(L["Disenchant automatically"], COLUMNS[1].label, disenchantY + 1)
+page.Disenchant = Dialogs.CreateDropdown(body, 200)
+page.Disenchant:SetPoint("LEFT", disenchantLabel, "RIGHT", LABEL_GAP, 0)
+page.Disenchant:SetupMenu(function(_, root)
+    -- Off, then a quality and those below it, by the game's names.
+    for _, quality in ipairs({ 0, 2, 3, 4 }) do
+        local text = quality == 0 and L["Off"] or L["%s and below"]:format(_G["ITEM_QUALITY" .. quality .. "_DESC"])
+        root:CreateRadio(text, function()
+            return ns.data ~= nil and Prices.Settings(shownRuleset()).disenchantQuality == quality
+        end, function()
+            if not ns.Current.Can("config") then return end
+            setSetting("disenchantQuality", quality)
+            ns.Changed()
+        end)
+    end
+end)
+addTooltip(page.Disenchant, L["Disenchant automatically"],
+    L["Armor and weapons of this quality or below go to the raid's disenchanter as they drop. An item set otherwise in the loot window keeps its choice."])
+fields[#fields + 1] = {
+    Refresh = function(_, enabled)
+        page.Disenchant:GenerateMenu()
+        page.Disenchant:SetEnabled(enabled)
+    end,
+}
+
 -- The body's height, down to its last line; then it scrolls.
-body:SetHeight(-y(outcomesY + 2) + ROW)
+body:SetHeight(-y(disenchantY + 1) + ROW)
 local view = CreateScrollBoxLinearView()
 -- A line per notch of the wheel.
 view:SetPanExtent(ROW)

@@ -19,9 +19,10 @@ ns.Rulesets = Rulesets
 ---@field itemMarks table<number, { mark: Prorata.ItemMark, at: number, by: string }>? by item ID: what happens to the
 ---item when it drops, saved for good
 
--- What happens to an item when it drops, saved in the ruleset: given to the bank, or to disenchant.
----@alias Prorata.ItemMark "bank"|"disenchant"
-Rulesets.ITEM_MARKS = { bank = true, disenchant = true }
+-- What happens to an item when it drops, saved in the ruleset: given to the bank, or to disenchant, or rolled as usual
+-- even when the disenchant rule takes it.
+---@alias Prorata.ItemMark "bank"|"disenchant"|"roll"
+Rulesets.ITEM_MARKS = { bank = true, disenchant = true, roll = true }
 
 -- The same ID in every player's data, so that sync finds it.
 Rulesets.DEFAULT = "default"
@@ -229,7 +230,7 @@ function Rulesets.SetItemPrice(guild, id, itemID, gp, now, author, temporary)
     return true
 end
 
----Saves for good what happens to an item when it drops, or nothing: rolled as usual.
+---Saves for good what happens to an item when it drops, or nothing: as the disenchant rule says, else rolled as usual.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@param itemID number
@@ -250,7 +251,7 @@ function Rulesets.SetItemMark(guild, id, itemID, mark, now, author)
     return true
 end
 
----What happens to an item when it drops, saved in the ruleset; nil: rolled as usual.
+---What happens to an item when it drops, saved in the ruleset; nil: nothing saved.
 ---@param ruleset Prorata.Ruleset
 ---@param itemID number
 ---@return Prorata.ItemMark?

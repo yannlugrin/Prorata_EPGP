@@ -1642,7 +1642,7 @@ end)
 
 -- What happens to the chosen item each time it drops: rolled as usual, or given at once to the bank or to disenchant;
 -- for this raid only (ticked again for each item chosen, so that nobody saves a choice for good by mistake), or saved
--- in the ruleset by those who may change the prices.
+-- in the ruleset by those who may change the prices; else as the ruleset's disenchant rule says.
 local ROLE_LABELS = { bank = L["Bank"], disenchant = L["Disenchant"] }
 local raidOnly = true
 ---@type Prorata.LootItem? the item the box was ticked again for
@@ -1651,12 +1651,12 @@ local raidOnlyItem
 ---What happens to an item when it drops (Current.ItemMark), in the window's roster.
 ---@param guild Prorata.Guild
 ---@param item Prorata.LootItem
----@return Prorata.ItemMark? mark
----@return boolean raid this raid's choice decides
+---@return "bank"|"disenchant"|nil mark
+---@return "raid"|"saved"|"rule"|nil source
 local function markOf(guild, item)
     local id = Current.ItemID(item.link)
-    if not id or not roster then return nil, false end
-    return Current.ItemMark(guild, Current.SessionOf(guild, roster), rulesetOf(guild), id)
+    if not id or not roster then return nil, nil end
+    return Current.ItemMark(guild, Current.SessionOf(guild, roster), rulesetOf(guild), id, item.link)
 end
 
 ---Gives an item just looted to the bank or to disenchant, as it is set to when it drops; once only, when it is
@@ -1703,10 +1703,13 @@ window.When = Dialogs.CreateDropdown(window, 220)
 window.When:SetPoint("LEFT", window.WhenLabel, "RIGHT", 10, 0)
 window.When:SetSelectionText(function()
     local guild = Current.Guild()
-    local mark = selected and markOf(guild, selected)
+    local mark, source
+    if selected then mark, source = markOf(guild, selected) end
     if not mark then return L["Roll as usual"] end
     local recipient = recipientOf(guild, mark)
-    return recipient and L["%s: %s"]:format(ROLE_LABELS[mark], ns.Characters.Name(guild, recipient)) or ROLE_LABELS[mark]
+    local text = recipient and L["%s: %s"]:format(ROLE_LABELS[mark], ns.Characters.Name(guild, recipient))
+        or ROLE_LABELS[mark]
+    return source == "rule" and L["%s (rule)"]:format(text) or text
 end)
 window.When:SetupMenu(function(_, root)
     if not ns.data then return end
@@ -1829,9 +1832,9 @@ function window:Refresh()
     -- When it drops: this raid only, ticked again for each item, unless its choice is saved for good; always without
     -- the right to change the prices.
     if item ~= raidOnlyItem then
-        local mark, raid = nil, false
-        if item then mark, raid = markOf(guild, item) end
-        raidOnly, raidOnlyItem = mark == nil or raid, item
+        local source
+        if item then source = select(2, markOf(guild, item)) end
+        raidOnly, raidOnlyItem = source ~= "saved", item
     end
     local canSave = Current.Can("config")
     local whenShown = Lists.SetAllowed(self.When, "epgp", item ~= nil and roster ~= nil and Current.ItemID(item.link) ~= nil,

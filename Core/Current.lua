@@ -572,27 +572,59 @@ function Current.CanSetRecipients(guild, session)
     return Current.Can("epgp") or s.leader == me or s.looter == me
 end
 
+---Whether the ruleset's disenchant rule gives the item to disenchant as it drops; not while its data isn't loaded.
+---@param ruleset Prorata.Ruleset
+---@param link string?
+---@return boolean
+function Current.RuleDisenchants(ruleset, link)
+    if not link or issecretvalue(link) then return false end
+    local _, _, quality, _, _, _, _, _, equipLoc, _, _, classID, subclassID = C_Item.GetItemInfo(link)
+    if not quality then return false end
+    return ns.Prices.Disenchants(ns.Prices.Settings(ruleset), quality, ns.Prices.Slot(equipLoc, classID, subclassID))
+end
+
+---What happens to an item when it drops without this raid's choice: the ruleset's, saved for the item, else its
+---disenchant rule's, else rolled as usual.
+---@param ruleset Prorata.Ruleset
+---@param itemID number
+---@param link string?
+---@return Prorata.ItemMark mark
+---@return "saved"|"rule"? source
+local function standingMark(ruleset, itemID, link)
+    local saved = ns.Rulesets.ItemMark(ruleset, itemID)
+    if saved then return saved, "saved" end
+    if Current.RuleDisenchants(ruleset, link) then return "disenchant", "rule" end
+    return "roll", nil
+end
+
 ---What happens to an item when it drops: this raid's choice (the session's, or chosen ahead without one), else the
----one saved in the ruleset; nil: rolled as usual.
+---one saved in the ruleset, else the ruleset's disenchant rule; nil: rolled as usual.
 ---@param guild Prorata.Guild
 ---@param session string?
 ---@param ruleset Prorata.Ruleset
 ---@param itemID number
----@return Prorata.ItemMark? mark
----@return boolean raid this raid's choice decides
-function Current.ItemMark(guild, session, ruleset, itemID)
-    local raid
+---@param link string?
+---@return "bank"|"disenchant"|nil mark
+---@return "raid"|"saved"|"rule"|nil source what decides: this raid's choice, the ruleset's for the item, or its rule
+function Current.ItemMark(guild, session, ruleset, itemID, link)
+    local mark, source
     if session then
-        raid = ns.Sessions.Mark(guild, session, itemID)
+        mark = ns.Sessions.Mark(guild, session, itemID)
     else
-        raid = pendingMarks[itemID] and pendingMarks[itemID].mark
+        mark = pendingMarks[itemID] and pendingMarks[itemID].mark
     end
-    if raid then return raid ~= "roll" and raid --[[@as Prorata.ItemMark]] or nil, true end
-    return ns.Rulesets.ItemMark(ruleset, itemID), false
+    if mark then
+        source = "raid"
+    else
+        mark, source = standingMark(ruleset, itemID, link)
+    end
+    if mark == "roll" then return nil, source end
+    return mark --[[@as "bank"|"disenchant"]], source
 end
 
 ---Sets what happens to an item when it drops, nil to roll it as usual: for this raid only, in the session (ahead
----without one), or saved for good in the ruleset, which takes this raid's choice off.
+---without one), or saved for good in the ruleset, which takes this raid's choice off. Saved, rolled as usual is
+---kept only against the disenchant rule.
 ---@param guild Prorata.Guild
 ---@param session string?
 ---@param rulesetId string
@@ -607,9 +639,11 @@ function Current.SetItemMark(guild, session, rulesetId, itemID, link, mark, raid
     if raidOnly then
         -- The ruleset's already: no choice of the raid's needed.
         raid = mark or "roll"
-        if raid == (ns.Rulesets.ItemMark(ruleset, itemID) or "roll") then raid = nil end
+        if raid == standingMark(ruleset, itemID, link) then raid = nil end
     else
-        ns.Rulesets.SetItemMark(guild, rulesetId, itemID, mark, Current.Now(), Current.Player())
+        local saved = mark
+        if not saved and Current.RuleDisenchants(ruleset, link) then saved = "roll" end
+        ns.Rulesets.SetItemMark(guild, rulesetId, itemID, saved, Current.Now(), Current.Player())
     end
     if session then
         ns.Sessions.SetMark(guild, session, itemID, link, raid, Current.Now(), Current.Player())

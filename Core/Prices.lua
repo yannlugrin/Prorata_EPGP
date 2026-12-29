@@ -24,6 +24,8 @@ ns.Prices = Prices
 ---@field offSpecPercent number the share of the price an off-spec win costs
 ---@field greedPercent number the share of the price a greed win costs
 ---@field mods table<string, number> the slot modifiers, and those by use in their place
+---@field disenchantQuality integer the highest item quality whose armor and weapons go to disenchant as they drop:
+---2 uncommon, 3 rare, 4 epic; 0 none
 
 Prices.DEFAULTS = {
     base = 100,
@@ -37,6 +39,7 @@ Prices.DEFAULTS = {
     greedRoll = true,
     offSpecPercent = 0,
     greedPercent = 0,
+    disenchantQuality = 0,
     mods = {
         twoHand = 2,
         oneHand = 1.5,
@@ -145,6 +148,7 @@ local LIMITS = {
     decimals = { 0, 2, whole = true },
     offSpecPercent = { 0, 100 },
     greedPercent = { 0, 100 },
+    disenchantQuality = { 0, 4, whole = true },
     offsets = { -10, 10 },
     mods = { 0, 100 },
 }
@@ -171,6 +175,16 @@ function Prices.CheckSetting(key, value)
         if value == default then value = nil end
     end
     return true, value
+end
+
+---Whether the ruleset's rule gives an item to disenchant as it drops: armor or a weapon (an item with a slot) of an
+---uncommon quality or better, up to the rule's.
+---@param settings Prorata.PriceSettings
+---@param quality number? the game's item quality
+---@param slot string? Prices.Slot's
+---@return boolean
+function Prices.Disenchants(settings, quality, slot)
+    return slot ~= nil and quality ~= nil and quality >= LOWEST_QUALITY and quality <= settings.disenchantQuality
 end
 
 ---A value rounded to the ruleset's decimals: to the nearest, or down.

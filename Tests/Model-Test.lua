@@ -1835,8 +1835,10 @@ do
     check(Rulesets.ItemMark(ruleset(), ITEM) == nil, "an item rolls as usual at first")
     check(Rulesets.SetItemMark(guild, DEFAULT, ITEM, "bank", T0, OFFICER)
         and Rulesets.ItemMark(ruleset(), ITEM) == "bank", "saved for good: to the bank")
-    check(select(2, Rulesets.SetItemMark(guild, DEFAULT, ITEM, "roll", T0, OFFICER)) == "mark",
-        "the ruleset takes no \"roll\": nothing saved is that")
+    check(Rulesets.SetItemMark(guild, DEFAULT, OTHER_ITEM, "roll", T0, OFFICER)
+        and Rulesets.ItemMark(ruleset(), OTHER_ITEM) == "roll", "saved for good: rolled as usual, against the rule")
+    check(select(2, Rulesets.SetItemMark(guild, DEFAULT, ITEM, "ignore", T0, OFFICER)) == "mark",
+        "an unknown mark is refused in the ruleset")
     check(select(2, Rulesets.SetItemMark(guild, DEFAULT, 1.5, "bank", T0, OFFICER)) == "item", "a bad item is refused")
     local before = 0
     for _ in pairs(guild.entries) do before = before + 1 end
@@ -1868,6 +1870,27 @@ do
         and Sessions.Mark(guild, id, OTHER_ITEM) == "disenchant", "the same rebuilt from the ledger")
     check(Rulesets.SetItemMark(guild, DEFAULT, ITEM, nil, T0 + 6, OFFICER)
         and Rulesets.ItemMark(ruleset(), ITEM) == nil, "the saved mark taken off: rolled as usual")
+
+    -- The disenchant rule: armor and weapons up to a quality.
+    local Prices = ns.Prices
+    local off = Prices.Settings(ruleset())
+    check(off.disenchantQuality == 0 and not Prices.Disenchants(off, 2, "minor"), "the rule is off by default")
+    check(Rulesets.SetPriceSetting(guild, DEFAULT, "disenchantQuality", 3, T0 + 7, OFFICER),
+        "the rule set to rare and below")
+    local rare = Prices.Settings(ruleset())
+    check(Prices.Disenchants(rare, 2, "minor") and Prices.Disenchants(rare, 3, "twoHand"),
+        "an uncommon or rare armor or weapon goes to disenchant")
+    check(not Prices.Disenchants(rare, 4, "major"), "an epic doesn't, above the rule")
+    check(not Prices.Disenchants(rare, 1, "major") and not Prices.Disenchants(rare, 0, "major"),
+        "a common or poor item can't be disenchanted")
+    check(not Prices.Disenchants(rare, 3, nil) and not Prices.Disenchants(rare, nil, "minor"),
+        "neither an item without a slot nor one not loaded")
+    check(select(2, Rulesets.SetPriceSetting(guild, DEFAULT, "disenchantQuality", 5, T0 + 8, OFFICER)) == "value"
+        and select(2, Rulesets.SetPriceSetting(guild, DEFAULT, "disenchantQuality", 2.5, T0 + 8, OFFICER)) == "value",
+        "the rule takes a quality up to epic only")
+    ns.State.Rebuild(guild)
+    check(Prices.Settings(ruleset()).disenchantQuality == 3 and Rulesets.ItemMark(ruleset(), OTHER_ITEM) == "roll",
+        "the rule and the saved roll rebuilt from the ledger")
 end
 
 -- Sync ------------------------------------------------------------------------------------------
