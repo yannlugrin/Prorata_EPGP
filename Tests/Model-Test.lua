@@ -1837,7 +1837,7 @@ do
         and Rulesets.ItemMark(ruleset(), ITEM) == "bank", "saved for good: to the bank")
     check(Rulesets.SetItemMark(guild, DEFAULT, OTHER_ITEM, "roll", T0, OFFICER)
         and Rulesets.ItemMark(ruleset(), OTHER_ITEM) == "roll", "saved for good: rolled as usual, against the rule")
-    check(select(2, Rulesets.SetItemMark(guild, DEFAULT, ITEM, "ignore", T0, OFFICER)) == "mark",
+    check(select(2, Rulesets.SetItemMark(guild, DEFAULT, ITEM, "trash", T0, OFFICER)) == "mark",
         "an unknown mark is refused in the ruleset")
     check(select(2, Rulesets.SetItemMark(guild, DEFAULT, 1.5, "bank", T0, OFFICER)) == "item", "a bad item is refused")
     local before = 0
@@ -1855,8 +1855,13 @@ do
         and Sessions.Mark(guild, id, OTHER_ITEM) == "disenchant", "another item to disenchant, this raid")
     check(select(2, Sessions.SetMark(guild, id, OTHER_ITEM, nil, "disenchant", T0 + 4, OFFICER)) == "same",
         "the same again is refused")
-    check(select(2, Sessions.SetMark(guild, id, OTHER_ITEM, nil, "ignore", T0 + 4, OFFICER)) == "mark",
+    check(select(2, Sessions.SetMark(guild, id, OTHER_ITEM, nil, "trash", T0 + 4, OFFICER)) == "mark",
         "an unknown mark is refused")
+    local IGNORED_ITEM = 20644
+    check(Sessions.SetMark(guild, id, IGNORED_ITEM, nil, "ignore", T0 + 4, OFFICER)
+        and Sessions.Mark(guild, id, IGNORED_ITEM) == "ignore", "an item ignored, this raid")
+    check(Rulesets.SetItemMark(guild, DEFAULT, IGNORED_ITEM, "ignore", T0 + 4, OFFICER)
+        and Rulesets.ItemMark(ruleset(), IGNORED_ITEM) == "ignore", "an item ignored for good")
     check(Sessions.SetMark(guild, id, ITEM, "[Item]", nil, T0 + 5, OFFICER)
         and Sessions.Mark(guild, id, ITEM) == nil, "this raid's choice taken off")
     for _, entry in pairs(guild.entries) do

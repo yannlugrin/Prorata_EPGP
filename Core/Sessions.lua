@@ -251,8 +251,8 @@ Sessions.RECIPIENT_ROLES = { bank = true, disenchant = true }
 
 -- What happens to an item when it drops, for one raid: given to the bank or to disenchant, or rolled as usual whatever
 -- its ruleset says.
----@alias Prorata.RaidMark "bank"|"disenchant"|"roll"
-Sessions.RAID_MARKS = { bank = true, disenchant = true, roll = true }
+---@alias Prorata.RaidMark "bank"|"disenchant"|"roll"|"ignore"
+Sessions.RAID_MARKS = { bank = true, disenchant = true, roll = true, ignore = true }
 
 ---Applies a session's start, lead, master looter, bank and disenchanter, item marks, or end (State). A start, a lead
 ---or a looter without its witnesses changes nothing.

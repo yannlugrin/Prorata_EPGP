@@ -20,9 +20,9 @@ ns.Rulesets = Rulesets
 ---item when it drops, saved for good
 
 -- What happens to an item when it drops, saved in the ruleset: given to the bank, or to disenchant, or rolled as usual
--- even when the disenchant rule takes it.
----@alias Prorata.ItemMark "bank"|"disenchant"|"roll"
-Rulesets.ITEM_MARKS = { bank = true, disenchant = true, roll = true }
+-- even when the disenchant rule takes it, or ignored: left in the loot, neither sent nor awarded.
+---@alias Prorata.ItemMark "bank"|"disenchant"|"roll"|"ignore"
+Rulesets.ITEM_MARKS = { bank = true, disenchant = true, roll = true, ignore = true }
 
 -- The same ID in every player's data, so that sync finds it.
 Rulesets.DEFAULT = "default"

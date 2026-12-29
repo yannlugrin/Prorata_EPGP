@@ -154,6 +154,25 @@ local function awardOf(guild, item)
     return entry
 end
 
+---What happens to an item when it drops (Current.ItemMark), in the window's roster.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+---@return "bank"|"disenchant"|"ignore"|nil mark
+---@return "raid"|"saved"|"rule"|nil source
+local function markOf(guild, item)
+    local id = Current.ItemID(item.link)
+    if not id or not roster then return nil, nil end
+    return Current.ItemMark(guild, Current.SessionOf(guild, roster), rulesetOf(guild), id, item.link)
+end
+
+---Whether an item is ignored: left on its body, never sent nor awarded; not once awarded.
+---@param guild Prorata.Guild
+---@param item Prorata.LootItem
+---@return boolean
+local function isIgnored(guild, item)
+    return not awardOf(guild, item) and markOf(guild, item) == "ignore"
+end
+
 ---The group's member, by GUID.
 ---@param guid string
 ---@return Prorata.GroupMember?
@@ -365,15 +384,15 @@ local function removeItem(item)
     window:Refresh()
 end
 
----Takes off the awarded items (not those you still have to hand over), or every item: those sent have their answers
----and popups closed. The first item left without a winner is chosen.
+---Takes off the awarded items (not those you still have to hand over) and the ignored ones, or every item: those sent
+---have their answers and popups closed. The first item left without a winner is chosen.
 ---@param all boolean
 local function dropItems(all)
     local guild = Current.Guild()
     for i = #items, 1, -1 do
         local item = items[i]
         local entry = awardOf(guild, item)
-        if all or (entry and not handing(item, entry)) then
+        if all or (entry and not handing(item, entry)) or isIgnored(guild, item) then
             withdraw(item)
             table.remove(items, i)
             if selected == item then selected, chosen = nil, nil end
@@ -381,7 +400,7 @@ local function dropItems(all)
     end
     if not selected then
         for _, item in ipairs(items) do
-            if not awardOf(guild, item) then
+            if not awardOf(guild, item) and not isIgnored(guild, item) then
                 selected = item
                 break
             end
@@ -418,14 +437,20 @@ window.Clear:SetDefaultText(L["Clear"])
 window.Clear:SetupMenu(function(_, root)
     if not ns.data then return end
     local guild = Current.Guild()
-    local awarded = 0
+    local awarded, ignored = 0, 0
     for _, item in ipairs(items) do
         local entry = awardOf(guild, item)
-        if entry and not handing(item, entry) then awarded = awarded + 1 end
+        if entry and not handing(item, entry) then
+            awarded = awarded + 1
+        elseif isIgnored(guild, item) then
+            ignored = ignored + 1
+        end
     end
-    local open = #items - awarded
-    local button = root:CreateButton(L["Remove the awarded items (%d)"]:format(awarded), function() clearItems(false) end)
-    button:SetEnabled(awarded > 0)
+    local open = #items - awarded - ignored
+    local done = awarded + ignored
+    local button = root:CreateButton((ignored > 0 and L["Remove the awarded and ignored items (%d)"]
+        or L["Remove the awarded items (%d)"]):format(done), function() clearItems(false) end)
+    button:SetEnabled(done > 0)
     root:CreateButton(L["Remove every item (%d)"]:format(#items), function()
         if open == 0 then
             clearItems(true)
@@ -483,6 +508,7 @@ local function itemStatus(guild, item)
         return inBags(item) and NORMAL_FONT_COLOR:WrapTextInColorCode(L["In your bags"])
             or GRAY_FONT_COLOR:WrapTextInColorCode(L["Left the loot"])
     end
+    if isIgnored(guild, item) then return GRAY_FONT_COLOR:WrapTextInColorCode(L["Ignored"]) end
     if item.id then return L["Answers closed"] end
     return GRAY_FONT_COLOR:WrapTextInColorCode(L["Not sent"])
 end
@@ -553,7 +579,7 @@ local function initItemRow(row, item)
     row.Detail:SetText(table.concat(parts, " · "))
     local entry = awardOf(guild, item)
     row.Status:SetText(itemStatus(guild, item))
-    row:SetAlpha(entry and 0.6 or 1)
+    row:SetAlpha((entry or isIgnored(guild, item)) and 0.6 or 1)
     row.Selected:SetShown(item == selected)
 end
 
@@ -1133,12 +1159,12 @@ local function send(list)
     window:Refresh()
 end
 
----The items that can be sent: without a winner, not sent yet.
+---The items that can be sent: without a winner, not sent yet, not ignored.
 ---@return Prorata.LootItem[]
 local function unsent()
     local guild, list = Current.Guild(), {}
     for _, item in ipairs(items) do
-        if not item.id and not awardOf(guild, item) then list[#list + 1] = item end
+        if not item.id and not awardOf(guild, item) and not isIgnored(guild, item) then list[#list + 1] = item end
     end
     return list
 end
@@ -1560,7 +1586,7 @@ local function awardItem(guid, outcome, amount, use, temporary, target)
     if item == selected or not selected or awardOf(guild, selected) then
         selected, chosen, award.edited = nil, nil, false
         for _, other in ipairs(items) do
-            if not awardOf(guild, other) then
+            if not awardOf(guild, other) and not isIgnored(guild, other) then
                 selected = other
                 break
             end
@@ -1640,24 +1666,11 @@ end)
 
 -- When it drops ----------------------------------------------------------------------------------
 
--- What happens to the chosen item each time it drops: rolled as usual, or given at once to the bank or to disenchant;
--- for this raid only (ticked again for each item chosen, so that nobody saves a choice for good by mistake), or saved
--- in the ruleset by those who may change the prices; else as the ruleset's disenchant rule says.
+-- What happens to the chosen item each time it drops: rolled as usual, given at once to the bank or to disenchant, or
+-- ignored. Each choice in the menu is for this raid only; unticking the box saves it for every raid in the ruleset,
+-- asked first, by those who may change the prices. The box shows what decides: unticked, and greyed, for the choice
+-- saved; it can't be ticked again, a saved choice changed only for this raid in the menu, or in the Prices tab.
 local ROLE_LABELS = { bank = L["Bank"], disenchant = L["Disenchant"] }
-local raidOnly = true
----@type Prorata.LootItem? the item the box was ticked again for
-local raidOnlyItem
-
----What happens to an item when it drops (Current.ItemMark), in the window's roster.
----@param guild Prorata.Guild
----@param item Prorata.LootItem
----@return "bank"|"disenchant"|nil mark
----@return "raid"|"saved"|"rule"|nil source
-local function markOf(guild, item)
-    local id = Current.ItemID(item.link)
-    if not id or not roster then return nil, nil end
-    return Current.ItemMark(guild, Current.SessionOf(guild, roster), rulesetOf(guild), id, item.link)
-end
 
 ---Gives an item just looted to the bank or to disenchant, as it is set to when it drops; once only, when it is
 ---added: an award undone isn't made again.
@@ -1667,15 +1680,15 @@ end
 local function autoAward(guild, item)
     if not roster or not isMasterLooter() or awardOf(guild, item) then return false end
     local mark = markOf(guild, item)
-    local recipient = mark and recipientOf(guild, mark)
+    local recipient = mark and mark ~= "ignore" and recipientOf(guild, mark)
     if not recipient then return false end
     awardItem(recipient, mark --[[@as Prorata.Outcome]], nil, nil, nil, item)
     return awardOf(guild, item) ~= nil
 end
 
 ---Sets what happens to the chosen item when it drops, to its bank or disenchant player (chosen now when a member is
----given), then gives it to them now when it has no winner yet.
----@param mark Prorata.ItemMark? nil: rolled as usual
+---given), then gives it to them now when it has no winner yet; ignored, its answers close if sent.
+---@param mark "bank"|"disenchant"|"ignore"|nil nil: rolled as usual
 ---@param member Prorata.GroupMember? who gets the bank's items, or those to disenchant, from now on
 local function setWhen(mark, member)
     local guild, item = Current.Guild(), selected
@@ -1687,7 +1700,12 @@ local function setWhen(mark, member)
         Current.SetRecipient(guild, session, mark, member.guid)
     end
     local _, rulesetId = ns.Rulesets.OfRoster(guild, roster)
-    Current.SetItemMark(guild, session, rulesetId, id, item.link, mark, raidOnly or not Current.Can("config"))
+    Current.SetItemMark(guild, session, rulesetId, id, item.link, mark, true)
+    if mark == "ignore" then
+        withdraw(item)
+        ns.Changed()
+        return
+    end
     local recipient = mark and recipientOf(guild, mark)
     if recipient and not awardOf(guild, item) then
         awardItem(recipient, mark --[[@as Prorata.Outcome]])
@@ -1706,6 +1724,7 @@ window.When:SetSelectionText(function()
     local mark, source
     if selected then mark, source = markOf(guild, selected) end
     if not mark then return L["Roll as usual"] end
+    if mark == "ignore" then return L["Ignore"] end
     local recipient = recipientOf(guild, mark)
     local text = recipient and L["%s: %s"]:format(ROLE_LABELS[mark], ns.Characters.Name(guild, recipient))
         or ROLE_LABELS[mark]
@@ -1733,9 +1752,45 @@ window.When:SetupMenu(function(_, root)
             end
         end
     end
+    root:CreateRadio(L["Ignore"], function() return current == "ignore" end, function() setWhen("ignore") end)
 end)
 window.RaidOnly = Dialogs.CreateCheckbox(window, L["This raid only"], window.When, "RIGHT", 12, 0)
-window.RaidOnly:SetScript("OnClick", function(self) raidOnly = self:GetChecked() == true end)
+-- Asking before saving for good, by the choice and with the ruleset named once the guild has several.
+local SAVE_QUESTIONS = {
+    ignore = { L["From now on, ignore %s in every raid?"], L["From now on, ignore %s in every raid of the ruleset %s?"] },
+    bank = { L["From now on, give %s to the bank in every raid?"],
+        L["From now on, give %s to the bank in every raid of the ruleset %s?"] },
+    disenchant = { L["From now on, give %s to disenchant in every raid?"],
+        L["From now on, give %s to disenchant in every raid of the ruleset %s?"] },
+    roll = { L["From now on, roll %s as usual in every raid?"],
+        L["From now on, roll %s as usual in every raid of the ruleset %s?"] },
+}
+
+---Saves this raid's choice for the chosen item in the ruleset, for every raid, once confirmed.
+local function saveWhen()
+    local guild, item = Current.Guild(), selected
+    local id = item and Current.ItemID(item.link)
+    if not item or not id or not roster or not Current.Can("config") then return end
+    local mark, source = markOf(guild, item)
+    if source ~= "raid" then return end
+    local _, rulesetId = ns.Rulesets.OfRoster(guild, roster)
+    local questions = SAVE_QUESTIONS[mark or "roll"]
+    local text = #ns.Rulesets.List(guild) > 1
+        and questions[2]:format(item.link, Current.RulesetName(guild, rulesetId)) or questions[1]:format(item.link)
+    StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
+        if not ns.data or not Current.Can("config") or selected ~= item or not roster then return end
+        local now, nowSource = markOf(guild, item)
+        if nowSource ~= "raid" or now ~= mark then return end
+        Current.SetItemMark(guild, Current.SessionOf(guild, roster), rulesetId, id, item.link, mark, false)
+        ns.Changed()
+    end)
+end
+
+window.RaidOnly:SetScript("OnClick", function()
+    -- The box shows what decides until the question is answered.
+    window:Refresh()
+    saveWhen()
+end)
 
 -- Refresh ----------------------------------------------------------------------------------------
 
@@ -1778,6 +1833,8 @@ function window:Refresh()
     for _, other in ipairs(items) do fillCandidates(guild, other) end
     local item = selected
     local entry = item and awardOf(guild, item)
+    -- Ignored: neither sent nor awarded, until set otherwise.
+    local ignored = item ~= nil and isIgnored(guild, item)
     local ranked = item and rankingOf(guild, item) or {}
     -- The first who can win, by default.
     if chosen and not (item and candidateOf(item, chosen) and Loot.CanWin(candidateOf(item, chosen).response)) then
@@ -1791,10 +1848,10 @@ function window:Refresh()
     self.SendButton:SetText(item and item.open and L["Close answers now"]
         or item and item.id and L["Send again"] or L["Send to the group"])
     Dialogs.FitButton(self.SendButton)
-    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
+    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry and not ignored, nil, role)
     -- A random roll: chosen before sending, or before sending again.
     self.Random:SetChecked(item ~= nil and item.random == true)
-    Lists.SetAllowed(self.Random, "epgp", item ~= nil and not item.open and not entry, nil, role)
+    Lists.SetAllowed(self.Random, "epgp", item ~= nil and not item.open and not entry and not ignored, nil, role)
     self:ShowTimes()
 
     -- The GP for the chosen candidate: their response, as they use it.
@@ -1807,15 +1864,16 @@ function window:Refresh()
         end
         self.GP:SetText(award.gp and ns.Prices.Show(award.gp) or "")
     end
-    local canAward = candidate ~= nil and not entry and roster ~= nil and (award.gp ~= nil or item.random == true)
+    local canAward = candidate ~= nil and not entry and not ignored and roster ~= nil
+        and (award.gp ~= nil or item.random == true)
     self.AwardButton:SetText(candidate and L["Award to %s"]:format(ns.Characters.Name(guild, candidate.guid))
         or L["Award"])
     Dialogs.FitButton(self.AwardButton)
     Lists.SetAllowed(self.AwardButton, "epgp", canAward, nil, role)
-    self.GP:SetEnabled(candidate ~= nil and not entry and not item.random)
+    self.GP:SetEnabled(candidate ~= nil and not entry and not ignored and not item.random)
     -- Keeping the GP as the price: for an item without one, ticked again for each item; not for an outcome at 0%.
     if item ~= temporaryPriceItem then temporaryPrice, temporaryPriceItem = true, item end
-    local noPrice = item ~= nil and not entry and roster ~= nil and not item.random
+    local noPrice = item ~= nil and not entry and not ignored and roster ~= nil and not item.random
         and Current.Price(rulesetOf(guild), item.link) == nil
     self.KeepPrice:SetChecked(temporaryPrice)
     local outcome = candidate and Loot.CanWin(candidate.response) and candidate.response --[[@as Prorata.Outcome]]
@@ -1828,20 +1886,17 @@ function window:Refresh()
     else
         self.AwardButton:SetPoint("LEFT", self.GP, "RIGHT", 10, 0)
     end
-    Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry, nil, role)
-    -- When it drops: this raid only, ticked again for each item, unless its choice is saved for good; always without
-    -- the right to change the prices.
-    if item ~= raidOnlyItem then
-        local source
-        if item then source = select(2, markOf(guild, item)) end
-        raidOnly, raidOnlyItem = source ~= "saved", item
-    end
-    local canSave = Current.Can("config")
+    Lists.SetAllowed(self.Others, "epgp", item ~= nil and roster ~= nil and not entry and not ignored, nil, role)
+    -- When it drops: the box unticked for the choice saved; it can be unticked only for this raid's choice, by those who
+    -- may change the prices.
+    local source
+    if item then source = select(2, markOf(guild, item)) end
+    local canSave = Current.Can("config") and source == "raid"
     local whenShown = Lists.SetAllowed(self.When, "epgp", item ~= nil and roster ~= nil and Current.ItemID(item.link) ~= nil,
         nil, role)
     self.WhenLabel:SetShown(whenShown)
     self.RaidOnly:SetShown(whenShown)
-    self.RaidOnly:SetChecked(raidOnly or not canSave)
+    self.RaidOnly:SetChecked(source ~= "saved")
     self.RaidOnly:SetEnabled(canSave and self.When:IsEnabled())
     self.RaidOnly.Text:SetFontObject(canSave and "GameFontHighlight" or "GameFontDisable")
     self.When:GenerateMenu()
@@ -1858,6 +1913,8 @@ function window:Refresh()
             .. L["In your bags: trade it to its winner."])
     elseif entry then
         self.Status:SetText(L["Awarded: %s"]:format(Dialogs.AwardText(guild, entry)))
+    elseif ignored then
+        self.Status:SetText(L["Ignored: it stays in the loot."])
     elseif item.random then
         self.Status:SetText(L["Random roll, no GP"])
     elseif candidate and not award.gp then
@@ -1949,7 +2006,7 @@ local function takeLoot(add)
     roster = session and guild.sessions[session].roster or roster or Current.AwardRoster(guild)
     for _, loot in ipairs(new) do
         local item = addItem(loot.link, loot.key, loot.source, loot.slot)
-        if item and not autoAward(guild, item) then undecided = true end
+        if item and not autoAward(guild, item) and not isIgnored(guild, item) then undecided = true end
     end
     return undecided
 end

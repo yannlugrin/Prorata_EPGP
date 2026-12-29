@@ -162,6 +162,7 @@ local function describe(guild, entry)
             local text = entry.mark == "bank" and L["This raid, %s: to the bank"]
                 or entry.mark == "disenchant" and L["This raid, %s: to disenchant"]
                 or entry.mark == "roll" and L["This raid, %s: rolled as usual"]
+                or entry.mark == "ignore" and L["This raid, %s: ignored"]
                 or L["This raid, %s: as its ruleset says"]
             return text:format(item)
         end
