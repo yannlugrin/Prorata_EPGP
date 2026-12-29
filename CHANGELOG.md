@@ -4,6 +4,12 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-29
+
+A fix for the raid of 28 December, moved out of a sandbox: it shows on the day and at the time it began.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Fixed
 
 - A raid whose start was written after the raid, as the raid of 28 December moved out of a sandbox, shows and sorts by when it began, in the Raids tab, the raid's page and History.
@@ -276,7 +282,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.6.0...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.6.1...HEAD
+[0.6.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.6.1
 [0.6.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.6.0
 [0.5.2]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.2
 [0.5.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.1
