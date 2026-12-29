@@ -15,7 +15,7 @@ ns.Rulesets = Rulesets
 ---@field at number? when it was last renamed
 ---@field by string? GUID of who renamed it
 ---@field priceSettings table<string, Prorata.PriceSetting>? the GP price settings changed from Prices.DEFAULTS
----@field itemPrices table<number, Prorata.ItemPrice>? the prices set by hand, by item ID, in place of the formula's
+---@field itemItems table<number, Prorata.ItemPrice>? the prices set by hand, by item ID, in place of the formula's
 ---@field itemMarks table<number, { mark: Prorata.ItemMark, at: number, by: string }>? by item ID: what happens to the
 ---item when it drops, saved for good
 

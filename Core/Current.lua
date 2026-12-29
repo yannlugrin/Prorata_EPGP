@@ -623,7 +623,8 @@ function Current.ItemMark(guild, session, ruleset, itemID, link)
 end
 
 ---Sets what happens to an item when it drops, nil to roll it as usual: for this raid only, in the session (ahead
----without one), or saved for good in the ruleset, which takes this raid's choice off.
+---without one), or saved for good in the ruleset, which takes this raid's choice off. Saved, the item's choice is taken
+---off when it is what happens without one: the disenchant rule's, else rolled as usual.
 ---@param guild Prorata.Guild
 ---@param session string?
 ---@param rulesetId string
@@ -640,7 +641,10 @@ function Current.SetItemMark(guild, session, rulesetId, itemID, link, mark, raid
         raid = mark or "roll"
         if raid == standingMark(ruleset, itemID, link) then raid = nil end
     else
-        ns.Rulesets.SetItemMark(guild, rulesetId, itemID, mark or "roll", Current.Now(), Current.Player())
+        local without = Current.RuleDisenchants(ruleset, link) and "disenchant" or "roll"
+        local saved = mark or "roll"
+        if saved == without then saved = nil end
+        ns.Rulesets.SetItemMark(guild, rulesetId, itemID, saved, Current.Now(), Current.Player())
     end
     if session then
         ns.Sessions.SetMark(guild, session, itemID, link, raid, Current.Now(), Current.Player())

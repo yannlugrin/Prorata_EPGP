@@ -983,14 +983,14 @@ window.GP:SetScript("OnTextChanged", function(self, userInput)
 end)
 
 -- An item without a price: the GP typed for its award kept as its price, as /prorata item does; temporary while
--- ticked (ticked again for each item), confirmed later in the Prices tab. Right of the GP it is about.
+-- ticked (ticked again for each item), confirmed later in the Items tab. Right of the GP it is about.
 local temporaryPrice, temporaryPriceItem = true, nil
 window.KeepPrice = Dialogs.CreateCheckbox(window, L["Temporary price"], window.GP, "RIGHT", 12, 0)
 window.KeepPrice:SetScript("OnClick", function(self) temporaryPrice = self:GetChecked() == true end)
 window.KeepPrice:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(L["Temporary price"], 1, 1, 1)
-    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Prices tab, and the awards made at it get the confirmed price."],
+    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Items tab, and the awards made at it get the confirmed price."],
         nil, nil, nil, true)
     GameTooltip:Show()
 end)
@@ -1669,7 +1669,7 @@ end)
 -- What happens to the chosen item each time it drops: rolled as usual, given at once to the bank or to disenchant, or
 -- ignored. Each choice in the menu is for this raid only; unticking the box saves it for every raid in the ruleset,
 -- asked first, by those who may change the prices. The box shows what decides: unticked, and greyed, for the choice
--- saved; it can't be ticked again, a saved choice changed only for this raid in the menu, or in the Prices tab.
+-- saved; it can't be ticked again, a saved choice changed only for this raid in the menu, or in the Items tab.
 local ROLE_LABELS = { bank = L["Bank"], disenchant = L["Disenchant"] }
 
 ---Gives an item just looted to the bank or to disenchant, as it is set to when it drops; once only, when it is

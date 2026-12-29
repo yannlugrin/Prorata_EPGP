@@ -6,8 +6,8 @@ local Dialogs = ns.Dialogs
 local Current = ns.Current
 
 -- Checking prices: items shift-clicked, dropped or typed by ID, listed as in the loot window with their type, their price
--- in the chosen roster's ruleset and where it comes from (set by hand, temporary, the formula, or none). It changes
--- nothing; the list stays until logout.
+-- in the chosen roster's ruleset and where it comes from (set by hand, temporary, the formula, or none), and its choice
+-- when it drops, saved or by the disenchant rule. It changes nothing; the list stays until logout.
 ---@class Prorata.PriceCheckDialog
 local PriceCheck = {}
 ns.PriceCheckDialog = PriceCheck
@@ -20,7 +20,7 @@ local ROW_HEIGHT = 36
 local ICON_SIZE = 28
 local SCROLL_BAR_WIDTH = 16
 local USES = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-hand"] }
--- A temporary price, as the Prices tab shows it.
+-- A temporary price, as the Items tab shows it.
 local TEMPORARY_COLOR = CreateColor(1, 0.5, 0.25)
 
 ---@type string[] the items checked, the newest first, by link
@@ -117,6 +117,26 @@ local function priceOf(ruleset, link)
     return L["%s GP"]:format(ns.Prices.Format(settings, price)), note
 end
 
+-- An item's choice when it drops, saved in the ruleset.
+local MARK_NOTES = {
+    bank = L["To the bank when it drops"],
+    disenchant = L["Disenchant when it drops"],
+    ignore = L["Ignored when it drops"],
+    roll = L["Rolled as usual when it drops"],
+}
+
+---An item's choice when it drops, as a note: the one saved in the ruleset, else the disenchant rule's; nil for none.
+---@param ruleset Prorata.Ruleset
+---@param link string
+---@return string?
+local function markOf(ruleset, link)
+    local id = Current.ItemID(link)
+    local mark = id and ns.Rulesets.ItemMark(ruleset, id)
+    if mark then return MARK_NOTES[mark] end
+    if Current.RuleDisenchants(ruleset, link) then return L["Disenchant by the rule"] end
+    return nil
+end
+
 ---@class Prorata.PriceCheckRow: Button
 ---@field link string
 ---@field Icon Texture
@@ -180,10 +200,19 @@ local function initRow(row, link)
     row.Type:SetText(table.concat(parts, " · "))
     row.Link:SetText(link)
     local ruleset = ns.Rulesets.All(Current.Guild())[rulesetId]
-    local price, note = "", ""
-    if ruleset then price, note = priceOf(ruleset, link) end
-    row.Price:SetText(price)
-    row.Note:SetText(note)
+    local price, note, mark = "", "", nil
+    if ruleset then
+        price, note = priceOf(ruleset, link)
+        mark = markOf(ruleset, link)
+    end
+    -- With a choice when it drops: the price and its source on the first line, the choice under them.
+    if mark then
+        row.Price:SetText(note ~= "" and ("%s · %s"):format(price, note) or price)
+        row.Note:SetText(mark)
+    else
+        row.Price:SetText(price)
+        row.Note:SetText(note)
+    end
 end
 
 local view = CreateScrollBoxListLinearView()

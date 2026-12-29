@@ -9,7 +9,7 @@ local window = Main.Window
 
 -- The Audit tab, shown to officers (a rank that manages the rosters): what needs their eye in the guild's ledger
 -- (Registry.Audit), and the temporary prices with their awards, newest first. A conflict or an award leads to its entry
--- in History, a temporary price to the Prices tab.
+-- in History, a temporary price to the Items tab.
 
 local INTRO_TOP, LIST_TOP = -32, -62
 local ROW_HEIGHT = 20
@@ -44,7 +44,7 @@ panel.Intro:SetPoint("TOPRIGHT", -14, INTRO_TOP)
 panel.Intro:SetJustifyH("LEFT")
 panel.Intro:SetJustifyV("TOP")
 panel.Intro:SetWordWrap(true)
-panel.Intro:SetText(L["What needs an officer's eye in the ledger. Click a conflict to see it in History, and undo it there; a temporary price to confirm it in the Prices tab."])
+panel.Intro:SetText(L["What needs an officer's eye in the ledger. Click a conflict to see it in History, and undo it there; a temporary price to confirm it in the Items tab."])
 
 -- List -------------------------------------------------------------------------------------------
 
@@ -136,10 +136,10 @@ local function showTooltip(row)
         GameTooltip:AddLine(text, 1, 1, 1, true)
     end
     if line.kind == "price" then
-        add(L["A price not sure yet. Confirm it in the Prices tab once you are sure: its awards then get the confirmed price."])
-        add(L["Click to see it in the Prices tab."])
+        add(L["A price not sure yet. Confirm it in the Items tab once you are sure: its awards then get the confirmed price."])
+        add(L["Click to see it in the Items tab."])
     elseif line.kind == "temporary" then
-        add(L["Awarded at a temporary price: its GP follows the item's price until it is confirmed in the Prices tab."])
+        add(L["Awarded at a temporary price: its GP follows the item's price until it is confirmed in the Items tab."])
         add(L["Click to see it in History."])
     elseif line.kind == "conflict" then
         add(L["Conflict: signed with a key not endorsed for %s, while another of their keys is. An officer should check it; it clears once that key is endorsed."]

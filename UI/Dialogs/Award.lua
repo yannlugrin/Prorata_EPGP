@@ -311,13 +311,13 @@ end)
 dialog.GPSource = dialog:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 dialog.GPSource:SetPoint("LEFT", dialog.GP, "RIGHT", 10, 0)
 -- An item without a price: the GP typed for its award kept as its price, temporary while ticked, confirmed later in
--- the Prices tab. Right of the GP it is about.
+-- the Items tab. Right of the GP it is about.
 dialog.KeepPrice = Dialogs.CreateCheckbox(dialog, L["Temporary price"], dialog.GPSource, "RIGHT", 12, 0)
 dialog.KeepPrice:SetScript("OnClick", function(self) state.temporaryPrice = self:GetChecked() == true end)
 dialog.KeepPrice:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     GameTooltip:SetText(L["Temporary price"], 1, 1, 1)
-    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Prices tab, and the awards made at it get the confirmed price."],
+    GameTooltip:AddLine(L["The GP typed becomes the item's price. Ticked, it's temporary: confirm it later in the Items tab, and the awards made at it get the confirmed price."],
         nil, nil, nil, true)
     GameTooltip:Show()
 end)

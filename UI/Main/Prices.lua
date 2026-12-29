@@ -8,10 +8,11 @@ local Current = ns.Current
 local Dialogs = ns.Dialogs
 local window = Main.Window
 
--- The Prices tab: the items whose price is set by hand in a ruleset, in place of the formula's, found by name or ID,
--- the temporary ones marked, shown to every player, with Check other items' prices for any other. A rank that changes
--- the GP formula changes a price, confirms a temporary one, or puts the
--- item back to the formula; the awards at a temporary price follow it.
+-- The Items tab: the items whose price is set by hand in a ruleset, in place of the formula's, and those with a choice
+-- saved for when they drop, found by name or ID, the temporary prices marked, shown to every player, with Check other
+-- items' prices for any other. A rank that changes the GP formula changes a price, confirms a temporary one, or puts
+-- the item back to the formula, the awards at a temporary price following it; or takes an item's choice off, asked
+-- first. A choice is set in the loot window.
 
 local TOP_Y = -38
 local LIST_TOP = -62
@@ -28,10 +29,14 @@ local TEMPORARY_COLOR = CreateColor(1, 0.5, 0.25)
 -- From right to left.
 local COLUMNS = {
     { key = "when", width = 90, label = L["Set on"] },
-    { key = "by", width = 140, label = L["Set by"], gap = 12 },
-    { key = "formula", width = 80, label = L["Formula"], justify = "RIGHT", gap = 12 },
-    { key = "gp", width = 70, label = L["GP"], justify = "RIGHT" },
+    -- Wider apart: the numbers end on the right, the name starts on the left.
+    { key = "by", width = 140, label = L["Set by"], gap = 24 },
+    { key = "formula", width = 90, label = L["Formula GP"], justify = "RIGHT", gap = 12 },
+    { key = "gp", width = 90, label = L["Manual GP"], justify = "RIGHT", gap = 12 },
+    { key = "drop", width = 110, label = L["When it drops"] },
 }
+-- What happens to an item when it drops, saved in the ruleset, as the column says it.
+local MARK_TEXTS = { bank = L["Bank"], disenchant = L["Disenchant"], ignore = L["Ignore"], roll = L["Roll as usual"] }
 local columnsWidth = Lists.LayOut(COLUMNS)
 local columnByKey = {}
 for _, column in ipairs(COLUMNS) do columnByKey[column.key] = column end
@@ -39,7 +44,7 @@ for _, column in ipairs(COLUMNS) do columnByKey[column.key] = column end
 ---@class Prorata.PricesTab: Frame
 local panel = CreateFrame("Frame", nil, window)
 panel:SetAllPoints()
-Main.AddTab(L["Prices"], panel)
+Main.AddTab(L["Items"], panel)
 ns.PricesTab = panel
 
 ---@type string? the ruleset shown by the Audit tab, by ID, while no active roster uses it, until the roster changes
@@ -88,12 +93,17 @@ ns.Skin.Apply(function(S) S.EditBox(panel.Search) end)
 
 -- List -------------------------------------------------------------------------------------------
 
----An item with its price set by hand.
+---An item with its price set by hand, or a choice saved for when it drops, or both.
 ---@class Prorata.PriceLine
 ---@field id number the item's ID
----@field gp number
----@field at number? when it was set
+---@field gp number? its price set by hand
+---@field at number? when its price, or else its choice, was set: the latest of the two
 ---@field by string? by whom, by GUID
+---@field priceAt number?
+---@field priceBy string?
+---@field mark Prorata.ItemMark? its choice when it drops
+---@field markAt number?
+---@field markBy string?
 ---@field name string? the item's name, once the game has it
 ---@field link string?
 ---@field icon number|string?
@@ -128,7 +138,7 @@ local function createRow(row)
     row.Name:SetPoint("RIGHT", row, "RIGHT", -columnsWidth - 6, 0)
     row.Name:SetJustifyH("LEFT")
     row.Name:SetWordWrap(false)
-    for _, key in ipairs({ "GP", "Formula", "By", "When" }) do
+    for _, key in ipairs({ "GP", "Formula", "By", "When", "Drop" }) do
         local text = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         Lists.Place(text, row, columnByKey[key:lower()])
         text:SetWordWrap(false)
@@ -146,6 +156,16 @@ local function createRow(row)
         local line = self:GetElementData()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         if line.link then GameTooltip:SetHyperlink(line.link) else GameTooltip:SetText(L["Item %d"]:format(line.id), 1, 1, 1, 1, true) end
+        if line.gp and line.mark then
+            -- Both: each with who and when.
+            local guild = Current.Guild()
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine(L["Price set on %s by %s."]:format(ns.Store.FormatDate(line.priceAt or 0, "noYear"),
+                ns.Characters.Name(guild, line.priceBy or "")), 1, 1, 1, true)
+            GameTooltip:AddLine(L["When it drops: %s, set on %s by %s."]:format(MARK_TEXTS[line.mark],
+                ns.Store.FormatDate(line.markAt or 0, "noYear"), ns.Characters.Name(guild, line.markBy or "")), 1, 1, 1,
+                true)
+        end
         if line.temporary or line.awards > 0 then
             GameTooltip:AddLine(" ")
             if line.temporary then GameTooltip:AddLine(L["Temporary price: confirm it once you are sure."], 1, 0.5, 0.25, true) end
@@ -155,8 +175,8 @@ local function createRow(row)
         end
         if Current.Can("config") then
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine(L["Right-click: change the price, confirm it, or put the item back to the formula."], 1, 1, 1,
-                true)
+            GameTooltip:AddLine(line.gp and L["Right-click: change the price, confirm it, or put the item back to the formula."]
+                or L["Right-click: set a price, or take its choice when it drops off."], 1, 1, 1, true)
         end
         GameTooltip:Show()
     end)
@@ -172,8 +192,9 @@ local function initRow(row, line)
     local name = line.link or L["Item %d"]:format(line.id)
     if line.temporary then name = ("%s  %s"):format(name, TEMPORARY_COLOR:WrapTextInColorCode(L["temporary"])) end
     row.Name:SetText(name)
-    row.GP:SetText(line.temporary and TEMPORARY_COLOR:WrapTextInColorCode(ns.Prices.Show(line.gp))
+    row.GP:SetText(not line.gp and "" or line.temporary and TEMPORARY_COLOR:WrapTextInColorCode(ns.Prices.Show(line.gp))
         or ns.Prices.Show(line.gp))
+    row.Drop:SetText(line.mark and MARK_TEXTS[line.mark] or "")
     row.Formula:SetText(line.formula and ns.Prices.Show(line.formula) or GRAY_FONT_COLOR:WrapTextInColorCode("-"))
     row.By:SetText(line.by and Lists.ClassColoredName(ns.Characters.Name(guild, line.by), Lists.ClassOf(guild, line.by))
         or "")
@@ -285,14 +306,39 @@ local function askPrice(id, link, gp, temporary, confirming)
     end
 end
 
+---Takes an item's choice when it drops off the ruleset shown, asked first: the disenchant rule's again, else rolled
+---as usual.
+---@param line Prorata.PriceLine
+local function removeMark(line)
+    local guild = Current.Guild()
+    local rulesetId = shownRuleset(guild)
+    local item = line.link or L["Item %d"]:format(line.id)
+    local text = #ns.Rulesets.List(guild) > 1
+        and L["From now on, %s follows the disenchant rule, else rolls as usual, in every raid of the ruleset %s?"]:format(
+            item, Current.RulesetName(guild, rulesetId))
+        or L["From now on, %s follows the disenchant rule, else rolls as usual, in every raid?"]:format(item)
+    StaticPopup_ShowGenericConfirmation((text:gsub("%%", "%%%%")), function()
+        if not ns.data or not Current.Can("config") then return end
+        ns.Rulesets.SetItemMark(guild, rulesetId, line.id, nil, Current.Now(), Current.Player())
+        ns.Changed()
+    end)
+end
+
 openMenu = function(row, line)
     MenuUtil.CreateContextMenu(row, function(_, root)
         root:CreateTitle(line.link or L["Item %d"]:format(line.id))
-        root:CreateButton(L["Change price"], function() askPrice(line.id, line.link, line.gp, line.temporary) end)
-        if line.temporary then
-            root:CreateButton(L["Confirm price"], function() askPrice(line.id, line.link, line.gp, false, true) end)
+        if line.gp then
+            root:CreateButton(L["Change price"], function() askPrice(line.id, line.link, line.gp, line.temporary) end)
+            if line.temporary then
+                root:CreateButton(L["Confirm price"], function() askPrice(line.id, line.link, line.gp, false, true) end)
+            end
+            root:CreateButton(L["Back to the formula"], function() resetPrice(line) end)
+        else
+            root:CreateButton(L["Set price"], function() askPrice(line.id, line.link, line.formula) end)
         end
-        root:CreateButton(L["Back to the formula"], function() resetPrice(line) end)
+        if line.mark then
+            root:CreateButton(L["When it drops: take the choice off"], function() removeMark(line) end)
+        end
     end)
 end
 
@@ -378,8 +424,8 @@ end
 
 -- Refresh ----------------------------------------------------------------------------------------
 
----The ruleset's items with a price set by hand, with what the game knows of them and their awards at a temporary
----price, by name.
+---The ruleset's items with a price set by hand or a choice saved for when they drop, with what the game knows of them
+---and their awards at a temporary price, by name.
 ---@param guild Prorata.Guild
 ---@param rulesetId string
 ---@return Prorata.PriceLine[]
@@ -390,16 +436,36 @@ local function linesOf(guild, rulesetId)
     for _, award in ipairs(ns.Rulesets.TemporaryAwards(guild, rulesetId)) do
         awards[award.itemID] = (awards[award.itemID] or 0) + 1
     end
+    local byId = {}
+    ---@return Prorata.PriceLine
+    local function lineOf(id)
+        if byId[id] then return byId[id] end
+        local name, link, _, _, _, _, _, _, _, icon = C_Item.GetItemInfo(id)
+        if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+        local line = { id = id, name = name, link = link, icon = icon or select(5, C_Item.GetItemInfoInstant(id)),
+            awards = awards[id] or 0 }
+        local item = link and Current.Item(link)
+        if item then line.formula = ns.Prices.Price(settings, item.ilvl, item.quality, item.slot) end
+        byId[id] = line
+        lines[#lines + 1] = line
+        return line
+    end
     for id, set in pairs(ruleset.itemPrices or {}) do
         if set.gp then
-            local name, link, _, _, _, _, _, _, _, icon = C_Item.GetItemInfo(id)
-            if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
-            local line = { id = id, gp = set.gp, at = set.at, by = set.by, name = name, link = link,
-                icon = icon or select(5, C_Item.GetItemInfoInstant(id)), temporary = set.temporary,
-                awards = awards[id] or 0 }
-            local item = link and Current.Item(link)
-            if item then line.formula = ns.Prices.Price(settings, item.ilvl, item.quality, item.slot) end
-            lines[#lines + 1] = line
+            local line = lineOf(id)
+            line.gp, line.temporary, line.priceAt, line.priceBy = set.gp, set.temporary, set.at, set.by
+        end
+    end
+    for id, set in pairs(ruleset.itemMarks or {}) do
+        local line = lineOf(id)
+        line.mark, line.markAt, line.markBy = set.mark, set.at, set.by
+    end
+    -- Who changed it last, of its price and its choice.
+    for _, line in ipairs(lines) do
+        if line.priceAt and (not line.markAt or line.priceAt >= line.markAt) then
+            line.at, line.by = line.priceAt, line.priceBy
+        else
+            line.at, line.by = line.markAt, line.markBy
         end
     end
     table.sort(lines, function(a, b)
@@ -436,17 +502,26 @@ function panel:Refresh()
         or Current.Can("config")
         and L["No item has its price set by hand in this ruleset. Set one with /prorata item, or in the loot window."]
         or L["No item has its price set by hand in this ruleset: the formula prices them. Check an item's price with the button below."])
-    local temporary = 0
+    local temporary, priced, marked = 0, 0, 0
     for _, line in ipairs(all) do
         if line.temporary then temporary = temporary + 1 end
+        if line.gp then priced = priced + 1 end
+        if line.mark then marked = marked + 1 end
     end
-    self.Counts:SetText(temporary > 0
-        and L["%d items with their price set by hand, %d temporary"]:format(#all, temporary)
-        or L["%d items with their price set by hand"]:format(#all))
+    if marked == 0 then
+        self.Counts:SetText(temporary > 0
+            and L["%d items with their price set by hand, %d temporary"]:format(priced, temporary)
+            or L["%d items with their price set by hand"]:format(priced))
+    else
+        self.Counts:SetText(temporary > 0
+            and L["%d items: %d with their price set by hand (%d temporary), %d with a choice when it drops"]:format(#all,
+                priced, temporary, marked)
+            or L["%d items: %d with their price set by hand, %d with a choice when it drops"]:format(#all, priced, marked))
+    end
     Lists.SetAllowed(self.NewButton, "config")
 end
 
----Opens the Prices tab on an item of a ruleset (the Audit tab): that ruleset shown, the search cleared, the item chosen.
+---Opens the Items tab on an item of a ruleset (the Audit tab): that ruleset shown, the search cleared, the item chosen.
 ---@param rulesetId string
 ---@param itemID number
 function panel:ShowItem(rulesetId, itemID)
