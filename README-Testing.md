@@ -261,6 +261,7 @@ Any raids in the ledger do: an open one, ended ones, an undone one. A client res
 - Search a leader's name, part of it, or a date (14/12): only the matching raids stay, under their day; no match: "No raid matches the search." Another roster in the dropdown: its raids. A roster without raids: "No raid yet."
 - Click a raid: the roster dropdown, the search and the list give way to its name and day, the line "Started by … on …, …" with what it gave at the right, its players (the EP they got, or why not: Offline, Other zone, Rewarded today, Held back, Not confirmed; nothing clickable) and its items, as in the Raid tab. The footer: *Back*, "N players, M got the session EP.", *Show in History*.
 - *Back*: the list again, the search kept. *Show in History*: History on that raid.
+- A raid whose start was written after the raid (the raid of 28/12 on the guild's main roster, its start written on 29/12 at 11:39): it sits under Monday 28/12/2026 at 20:30, not on 29/12; its line says "Started by Okrag Sorn on 28/12 20:30", ended at 23:49; its 20 players got the session EP, the start bonus included. In History, its start line reads 28/12 20:30, and so does its tooltip. Every other raid keeps its day and time.
 
 ## Main window: Standby
 

@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Fixed
+
+- A raid whose start was written after the raid, as the raid of 28 December moved out of a sandbox, shows and sorts by when it began, in the Raids tab, the raid's page and History.
+
 ## [0.6.0] - 2026-12-25
 
 A new way to send an item: a random roll, for an item everyone may want, ranked by the roll alone and given with no GP.

@@ -930,6 +930,47 @@ do
     check(select(2, ns.Ledger.Revert(guild, endId, T0 + 7, OFFICER)) == "change", "a session's end can't be undone")
 end
 
+-- A session's start written after the raid: it began earlier than its entry ----------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100, startBonusEP = 20 })
+    local function start(session, began, time)
+        return ns.Ledger.Record(guild, { kind = "session", change = "start", session = session, roster = main,
+            sessionEP = 100, startBonusEP = 20, onceADay = true, looter = OFFICER, began = began,
+            witnesses = { { by = P2 }, { by = P3 } } }, time, OFFICER)
+    end
+    -- Its start written at T0 + 100, witnessed then; the raid began at T0 + 1, its players' parts written then.
+    local startId = start("late", T0 + 1, T0 + 100)
+    ns.Ledger.AwardEP(guild, main, { P1 }, 100, "session", T0 + 1, OFFICER,
+        { session = "late", bonus = 20, unique = "session:late" })
+    ns.Ledger.Record(guild, { kind = "session", change = "end", session = "late", roster = main }, T0 + 50, OFFICER)
+    local entry = guild.entries[startId]
+    check(guild.sessions.late and guild.sessions.late.started == T0 + 1, "a start's began: when the session began")
+    check(entry.time == T0 + 100 and ns.Sessions.Claim(entry).time == T0 + 100,
+        "its witnesses' claim: the entry's own time")
+    check(ns.Sessions.When(entry) == T0 + 1, "History shows the start when the raid began")
+    check(ns.Sessions.Players(guild, "late")[P1].atStart, "a part written when it began: at the start")
+    check(guild.sessions.late.ended == T0 + 50, "its end, at its own time")
+    ns.State.Rebuild(guild)
+    check(guild.sessions.late.started == T0 + 1, "the same once rebuilt")
+
+    -- A began later than the entry, or not a time: the entry's time.
+    start("future", T0 + 300, T0 + 200)
+    check(guild.sessions.future.started == T0 + 200, "a began after the entry's time is ignored")
+    ns.Sessions.End(guild, "future", T0 + 201, OFFICER)
+    start("odd", "yesterday", T0 + 210)
+    check(guild.sessions.odd.started == T0 + 210, "a began that isn't a time is ignored")
+    ns.Sessions.End(guild, "odd", T0 + 211, OFFICER)
+
+    -- A session started from the Raid tab: its start's time, as before.
+    local id = ns.Sessions.Start(guild, main, here(P4), T0 + 220, OFFICER, T0, true)
+    assert(id)
+    local startOf = guild.entries[guild.sessions[id].start]
+    check(guild.sessions[id].started == T0 + 220 and ns.Sessions.When(startOf) == T0 + 220, "a start without began")
+    local part = guild.entries[ns.Ledger.LastByAuthor(guild, main, OFFICER)]
+    check(ns.Sessions.When(part) == part.time, "any other entry shows its own time")
+end
+
 -- Standby ---------------------------------------------------------------------------------------
 
 do
