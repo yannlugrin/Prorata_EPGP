@@ -48,6 +48,8 @@ ns.Ledger = Ledger
 ---@field session string? the session it was written in; a session's start, lead, looter or end: the session's ID, chosen
 ---at its start; an amend or a revert: its target's, so that a session's entries are found without following targets
 ---@field looter string? a session's start: the GUID of its master looter, none outside master loot
+---@field began number? a session's start written after the raid: when it began, earlier than its own time, which its
+---witnesses sign; the session shows and sorts by it (Sessions.Began)
 ---@field witnesses Prorata.SessionWitness[]? a session's start, lead or looter: two other players' signatures on what
 ---it claims (Sessions)
 ---@field sessionEP number? a session's start: the session EP it gives

@@ -22,7 +22,7 @@ jobs:
       WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
       GITHUB_OAUTH: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      # Release only a commit whose Checks passed on main.
+      # Release only a commit whose Checks passed on a push of main or a release branch.
       - name: Require passing checks
         env:
           GH_TOKEN: ${{ github.token }}
@@ -30,7 +30,7 @@ jobs:
           conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow checks.yml --commit "$GITHUB_SHA" \
             --event push --json conclusion --jq '.[0].conclusion')
           if [ "$conclusion" != "success" ]; then
-            echo "::error::Checks on $GITHUB_SHA: ${conclusion:-not finished or not run}. Push main and wait for them to pass."
+            echo "::error::Checks on $GITHUB_SHA: ${conclusion:-not finished or not run}. Push the branch and wait for them to pass."
             exit 1
           fi
       - uses: actions/checkout@v7

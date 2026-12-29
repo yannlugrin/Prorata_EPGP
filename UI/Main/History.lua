@@ -385,7 +385,7 @@ local function showTooltip(row)
     local guild, entry = Current.Guild(), line.entry
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetText(ns.Commands.Describe(guild, entry), 1, 1, 1, 1, true)
-    GameTooltip:AddLine(L["%s by %s"]:format(ns.Store.FormatDate(entry.time, "long", true), ns.Characters.Name(guild, entry.author)),
+    GameTooltip:AddLine(L["%s by %s"]:format(ns.Store.FormatDate(ns.Sessions.When(entry), "long", true), ns.Characters.Name(guild, entry.author)),
         NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
     local players = playersOf(guild, entry)
     if players and #players > SHOWN_NAMES then
@@ -471,7 +471,7 @@ local function initRow(row, line)
     row.Selected:SetShown(line.id == selected)
     row.Related:SetShown(line.id ~= selected and related[line.id] == true)
     row.Undoable:SetShown(undoable[line.id] == true)
-    row.Time:SetText(ns.Store.FormatDate(entry.time, "noYear", true))
+    row.Time:SetText(ns.Store.FormatDate(ns.Sessions.When(entry), "noYear", true))
     row.Entry:SetText((STATUS_ICONS[ns.Registry.Status(guild, entry)] or "") .. what(guild, entry))
 
     local players = playersOf(guild, entry)

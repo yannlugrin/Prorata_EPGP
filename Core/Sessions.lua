@@ -45,7 +45,7 @@ Sessions.WITNESSES = 2
 ---A session, as its entries make it.
 ---@class Prorata.Session
 ---@field roster string
----@field started number
+---@field started number when it began: its start's `began` when it has one (Sessions.Began), else its start's time
 ---@field startedBy string GUID: the leader who started it
 ---@field leader string GUID: who leads it now, the one who started it or the last to take it over
 ---@field looter string? GUID: its master looter, as witnessed at the start or since; none outside master loot
@@ -103,6 +103,25 @@ Sessions.MAX_START_BONUS_EP = 999
 ---@return boolean
 local function isAmount(n)
     return type(n) == "number" and n == n and n >= 0 and n ~= math.huge
+end
+
+---When a session began, as its start says: the start's `began`, for a start written after the raid (its witnesses sign
+---the entry's own time, which can't be far from theirs), when it is a time no later than the entry's; else the entry's
+---time, the time its leader clicked Start.
+---@param entry Prorata.Entry a session's start
+---@return number
+function Sessions.Began(entry)
+    local began = entry.began
+    if type(began) == "number" and began == began and began > 0 and began <= entry.time then return began end
+    return entry.time
+end
+
+---When an entry shows as written: a session's start, when its raid began (Sessions.Began); any other, its time.
+---@param entry Prorata.Entry
+---@return number
+function Sessions.When(entry)
+    if entry.kind == "session" and entry.change == "start" then return Sessions.Began(entry) end
+    return entry.time
 end
 
 ---@param value any
@@ -249,7 +268,7 @@ function Sessions.Apply(guild, entryId, entry)
             return
         end
         guild.sessions[id] = {
-            roster = entry.roster, started = entry.time, startedBy = entry.author, leader = entry.author,
+            roster = entry.roster, started = Sessions.Began(entry), startedBy = entry.author, leader = entry.author,
             looter = type(entry.looter) == "string" and entry.looter or nil,
             onceADay = entry.onceADay == true, sessionEP = entry.sessionEP, startBonusEP = entry.startBonusEP,
             start = entryId, standbyEP = isAmount(entry.standbyEP) and entry.standbyEP or nil,

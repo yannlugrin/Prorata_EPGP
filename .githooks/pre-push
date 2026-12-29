@@ -1,5 +1,5 @@
 #!/bin/sh
-# Pushing a release tag: only when the Checks passed on main for the commit it tags.
+# Pushing a release tag: only when the Checks passed on a push of main or a release branch for the commit it tags.
 command -v gh >/dev/null 2>&1 || { echo "pre-push: gh not installed, Checks not verified" >&2; exit 0; }
 
 zero=0000000000000000000000000000000000000000
@@ -10,7 +10,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     conclusion=$(gh run list --workflow checks.yml --commit "$commit" --event push \
         --json conclusion --jq '.[0].conclusion')
     if [ "$conclusion" != "success" ]; then
-        echo "pre-push: Checks on $commit: ${conclusion:-not finished or not run}. Push main and wait for them to pass." >&2
+        echo "pre-push: Checks on $commit: ${conclusion:-not finished or not run}. Push the branch and wait for them to pass." >&2
         exit 1
     fi
 done
