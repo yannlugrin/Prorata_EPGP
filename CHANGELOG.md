@@ -17,6 +17,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - The Prices tab is now *Items*: it holds the items' choices when they drop too. Its GP columns read *Manual GP* (the price set by hand) and *Formula GP*, a little further from *Set by*.
 - Loot window: right-click an awarded item to undo its award, whichever item of the list it is, not only your last award. The last award line and its *Undo last award* button are gone, and the award line moves down in their place.
 
+### Fixed
+
+- Nothing done in a sandbox carries over to the real data any more. The items listed in the loot window during a sandbox leave the list when you leave the sandbox, even after a reload; whoever held one to trade it on is told it no longer is. The bank, the disenchanter and the *This raid only* choices picked in a sandbox before a session go away with it, and never go into a real raid.
+
 ## [0.6.1] - 2026-12-29
 
 A fix for the raid of 28 December, moved out of a sandbox: it shows on the day and at the time it began.

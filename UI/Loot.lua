@@ -49,6 +49,7 @@ local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-ha
 ---@field link string
 ---@field key string where it came from, so that looting the same body again doesn't add it twice
 ---@field drop string its own ID, so that its award counts once even if written twice
+---@field sandbox string? the sandbox it was listed in: it leaves the list with that sandbox
 ---@field candidates Prorata.Candidate[]
 ---@field entry string? its award in the ledger
 ---@field id string? its name in the messages, once sent to the group
@@ -298,7 +299,7 @@ local function addItem(link, key, source, slot)
     end
     local item = { link = link, key = key, candidates = {}, source = source, slot = slot,
         drop = ns.Ids.New(Current.Player(), Current.Now()), bagBase = source and bagCount(link) or nil,
-        added = Current.Now() }
+        added = Current.Now(), sandbox = ns.Sandbox.Mode() }
     items[#items + 1] = item
     if not selected or awardOf(Current.Guild(), selected) then selected, chosen, award.edited = item, nil, false end
     return item
@@ -384,6 +385,21 @@ local function removeItem(item)
     window:Refresh()
 end
 
+---Chooses the first item left without a winner, if none is chosen.
+---@param guild Prorata.Guild
+local function chooseFirst(guild)
+    if not selected then
+        for _, item in ipairs(items) do
+            if not awardOf(guild, item) and not isIgnored(guild, item) then
+                selected = item
+                break
+            end
+        end
+        selected = selected or items[1]
+        award.edited = false
+    end
+end
+
 ---Takes off the awarded items (not those you still have to hand over) and the ignored ones, or every item: those sent
 ---have their answers and popups closed. The first item left without a winner is chosen.
 ---@param all boolean
@@ -398,16 +414,31 @@ local function dropItems(all)
             if selected == item then selected, chosen = nil, nil end
         end
     end
-    if not selected then
-        for _, item in ipairs(items) do
-            if not awardOf(guild, item) and not isIgnored(guild, item) then
-                selected = item
-                break
+    chooseFirst(guild)
+end
+
+---Takes off the items listed in a sandbox that isn't the one played (or in any, out of sandbox mode): what is done in
+---a sandbox stays there. Whoever holds one, to trade it on to its sandbox winner, is told it no longer is. Not before
+---the guild is known, its sandbox mode with it.
+---@return boolean dropped
+local function dropOtherSandboxes()
+    if Current.GuildKey() == "none" then return false end
+    local mode = ns.Sandbox.Mode()
+    local dropped = false
+    for i = #items, 1, -1 do
+        local item = items[i]
+        if item.sandbox and item.sandbox ~= mode then
+            withdraw(item)
+            if item.holder and item.holder ~= Current.Player() then
+                Comm.Send(Loot.HandOverMessage(item.drop, nil))
             end
+            table.remove(items, i)
+            if selected == item then selected, chosen = nil, nil end
+            dropped = true
         end
-        selected = selected or items[1]
-        award.edited = false
     end
+    if dropped then chooseFirst(Current.Guild()) end
+    return dropped
 end
 
 ---Removes the awarded items, or every item, and shows the list.
@@ -1796,6 +1827,7 @@ end)
 
 ---Shows the items, the chosen one's candidates ranked, the GP for the chosen candidate.
 function window:Refresh()
+    dropOtherSandboxes()
     local guild = Current.Guild()
     if roster and (not guild.rosters[roster] or guild.rosters[roster].archived) then roster = nil end
     -- Your open session, as its leader or master looter, decides the roster; else the one your group plays, its leader
@@ -2012,6 +2044,7 @@ local function takeLoot(add)
 end
 
 ns.OnChange(function()
+    dropOtherSandboxes()
     if window:IsShown() then window:Refresh() end
     -- An award written or undone, with the window closed too.
     schedulePublish()

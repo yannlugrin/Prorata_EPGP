@@ -530,12 +530,22 @@ function Current.SessionOf(guild, roster)
 end
 
 -- Who gets the items given to the bank and those to disenchant, chosen outside a session (the loot window, the Raid
--- tab before the start), until logout: the session you lead or are master looter of takes them once open.
----@type table<Prorata.RecipientRole, string>
-local pendingRecipients = {}
--- The same for what happens to an item when it drops, for this raid only: by item ID.
----@type table<number, { mark: Prorata.RaidMark, link: string? }>
-local pendingMarks = {}
+-- tab before the start), until logout: the session you lead or are master looter of takes them once open. And what
+-- happens to an item when it drops, for this raid only, by item ID. Kept apart by the sandbox they were chosen in ("" out
+-- of sandbox mode): a sandbox's go with it, and never into a real raid.
+---@type table<string, { recipients: table<Prorata.RecipientRole, string>, marks: table<number, { mark: Prorata.RaidMark, link: string? }> }>
+local pendings = {}
+
+---Those chosen ahead in the sandbox played, or out of sandbox mode; those of any other sandbox are dropped.
+---@return { recipients: table<Prorata.RecipientRole, string>, marks: table<number, { mark: Prorata.RaidMark, link: string? }> }
+local function pending()
+    local mode = ns.Sandbox.Mode() or ""
+    for key in pairs(pendings) do
+        if key ~= "" and key ~= mode then pendings[key] = nil end
+    end
+    pendings[mode] = pendings[mode] or { recipients = {}, marks = {} }
+    return pendings[mode]
+end
 
 ---Who gets the items given to the bank, or those to disenchant: the session's, else those chosen ahead.
 ---@param guild Prorata.Guild
@@ -544,7 +554,7 @@ local pendingMarks = {}
 ---@return string? guid
 function Current.Recipient(guild, session, role)
     if session then return ns.Sessions.Recipient(guild, session, role) end
-    return pendingRecipients[role]
+    return pending().recipients[role]
 end
 
 ---Sets who gets them, or nobody: in the session, for everyone; outside one, ahead, until a session of yours opens.
@@ -556,7 +566,7 @@ function Current.SetRecipient(guild, session, role, guid)
     if session then
         ns.Sessions.SetRecipient(guild, session, role, guid, Current.Now(), Current.Player())
     else
-        pendingRecipients[role] = guid
+        pending().recipients[role] = guid
     end
 end
 
@@ -611,7 +621,8 @@ function Current.ItemMark(guild, session, ruleset, itemID, link)
     if session then
         mark = ns.Sessions.Mark(guild, session, itemID)
     else
-        mark = pendingMarks[itemID] and pendingMarks[itemID].mark
+        local set = pending().marks[itemID]
+        mark = set and set.mark
     end
     if mark then
         source = "raid"
@@ -649,7 +660,7 @@ function Current.SetItemMark(guild, session, rulesetId, itemID, link, mark, raid
     if session then
         ns.Sessions.SetMark(guild, session, itemID, link, raid, Current.Now(), Current.Player())
     else
-        pendingMarks[itemID] = raid and { mark = raid, link = link } or nil
+        pending().marks[itemID] = raid and { mark = raid, link = link } or nil
     end
 end
 
@@ -657,20 +668,21 @@ end
 ---of, once open, where it has none yet.
 ---@param guild Prorata.Guild
 function Current.TakeAhead(guild)
-    if not next(pendingRecipients) and not next(pendingMarks) then return end
+    local ahead = pending()
+    if not next(ahead.recipients) and not next(ahead.marks) then return end
     local session = ns.Sessions.RoleOf(guild, Current.Player())
     if not session or Current.Refuses(guild, session) then return end
-    for role, guid in pairs(pendingRecipients) do
+    for role, guid in pairs(ahead.recipients) do
         if not ns.Sessions.Recipient(guild, session, role) then
             ns.Sessions.SetRecipient(guild, session, role, guid, Current.Now(), Current.Player())
         end
     end
-    for itemID, set in pairs(pendingMarks) do
+    for itemID, set in pairs(ahead.marks) do
         if not ns.Sessions.Mark(guild, session, itemID) then
             ns.Sessions.SetMark(guild, session, itemID, set.link, set.mark, Current.Now(), Current.Player())
         end
     end
-    pendingRecipients, pendingMarks = {}, {}
+    ahead.recipients, ahead.marks = {}, {}
 end
 
 ---The formula's price as text, with the uses' prices in brackets: "94 GP (hunter or tank: 31, off-hand: 47)"; nil
