@@ -1580,7 +1580,10 @@ end
 ---@param use Prorata.Use?
 ---@param temporary boolean? at a temporary price: its GP follows the item's price until it is confirmed
 ---@param target Prorata.LootItem? the item, the chosen one by default
-local function awardItem(guid, outcome, amount, use, temporary, target)
+---@param carries { mark: true?, recipient: true? }? to the bank or to disenchant, in a session: the award also makes
+---its player the session's (`recipient`), or gives the next ones of the item, this raid, to the same (`mark`); one entry
+---for all, undone with the award (Sessions.ApplyAward)
+local function awardItem(guid, outcome, amount, use, temporary, target, carries)
     local guild = Current.Guild()
     local item = target or selected
     if not item or not roster then return end
@@ -1589,7 +1592,8 @@ local function awardItem(guid, outcome, amount, use, temporary, target)
     item.frozen = Loot.Rank(guild, roster, item.candidates, item.random)
     local id = ns.Ledger.Award(guild, roster, guid, item.link, outcome, amount, Current.Now(), Current.Player(),
         { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll,
-            unique = "drop:" .. item.drop, temporary = amount and temporary or nil })
+            unique = "drop:" .. item.drop, temporary = amount and temporary or nil,
+            mark = carries and carries.mark or nil, recipient = carries and carries.recipient or nil })
     if not id then
         item.frozen = nil
         return
@@ -1668,10 +1672,16 @@ window.Others:SetupMenu(function(_, root)
     for _, outcome in ipairs({ "disenchant", "bank" }) do
         local label = outcome == "disenchant" and L["Disenchant"] or L["Bank"]
         local recipient = recipientOf(guild, outcome --[[@as Prorata.RecipientRole]])
+        -- The player from now on: in a session, carried by the award, one entry for both.
         local function giveTo(member)
             Current.Record(guild, { member })
-            Current.SetRecipient(guild, Current.SessionOf(guild, roster), outcome --[[@as Prorata.RecipientRole]],
-                member.guid)
+            local session = Current.SessionOf(guild, roster)
+            if session then
+                awardItem(member.guid, outcome --[[@as Prorata.Outcome]], nil, nil, nil, nil,
+                    { recipient = member.guid ~= recipient or nil })
+                return
+            end
+            Current.SetRecipient(guild, nil, outcome --[[@as Prorata.RecipientRole]], member.guid)
             awardItem(member.guid, outcome --[[@as Prorata.Outcome]])
         end
         if recipient then
@@ -1718,7 +1728,8 @@ local function autoAward(guild, item)
 end
 
 ---Sets what happens to the chosen item when it drops, to its bank or disenchant player (chosen now when a member is
----given), then gives it to them now when it has no winner yet; ignored, its answers close if sent.
+---given), then gives it to them now when it has no winner yet; ignored, its answers close if sent. Given now in a
+---session, the award carries this raid's choice and the player chosen: one entry.
 ---@param mark "bank"|"disenchant"|"ignore"|nil nil: rolled as usual
 ---@param member Prorata.GroupMember? who gets the bank's items, or those to disenchant, from now on
 local function setWhen(mark, member)
@@ -1726,20 +1737,29 @@ local function setWhen(mark, member)
     local id = item and Current.ItemID(item.link)
     if not item or not id or not roster then return end
     local session = Current.SessionOf(guild, roster)
-    if mark and member then
-        Current.Record(guild, { member })
-        Current.SetRecipient(guild, session, mark, member.guid)
+    local ruleset, rulesetId = ns.Rulesets.OfRoster(guild, roster)
+    if mark and member then Current.Record(guild, { member }) end
+    local current = mark and mark ~= "ignore" and recipientOf(guild, mark)
+    local recipient = mark and mark ~= "ignore" and (member and member.guid or current)
+    if session and recipient and not awardOf(guild, item) then
+        ---@cast mark "bank"|"disenchant"
+        local raid, changes = Current.RaidMarkChange(guild, session, ruleset, id, item.link, mark)
+        -- Back to the ruleset's: this raid's other choice taken off, which no award can carry.
+        if changes and raid == nil then Current.SetItemMark(guild, session, rulesetId, id, item.link, mark, true) end
+        awardItem(recipient, mark --[[@as Prorata.Outcome]], nil, nil, nil, nil,
+            { mark = changes and raid ~= nil or nil, recipient = recipient ~= current or nil })
+        return
     end
-    local _, rulesetId = ns.Rulesets.OfRoster(guild, roster)
+    if mark and member then Current.SetRecipient(guild, session, mark, member.guid) end
     Current.SetItemMark(guild, session, rulesetId, id, item.link, mark, true)
     if mark == "ignore" then
         withdraw(item)
         ns.Changed()
         return
     end
-    local recipient = mark and recipientOf(guild, mark)
-    if recipient and not awardOf(guild, item) then
-        awardItem(recipient, mark --[[@as Prorata.Outcome]])
+    local to = mark and recipientOf(guild, mark)
+    if to and not awardOf(guild, item) then
+        awardItem(to, mark --[[@as Prorata.Outcome]])
     else
         ns.Changed()
     end

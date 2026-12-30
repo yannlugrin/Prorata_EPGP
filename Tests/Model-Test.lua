@@ -1824,6 +1824,56 @@ do
     check(Sessions.Recipient(guild, id, "disenchant") == P2, "the ended session still says who it was")
 end
 
+-- An award carrying the session's bank or disenchanter and this raid's choice: one entry ---------
+
+do
+    local Sessions, Ledger = ns.Sessions, ns.Ledger
+    local guild, main = fresh()
+    local id = Sessions.Start(guild, main, here(P1, P2), T0 + 1, OFFICER, 0, true)
+    local LINK = "|cff1eff00|Hitem:15436::::::::60:::::::|h[Bracers]|h|r"
+    local function count()
+        local n = 0
+        for _ in pairs(guild.entries) do n = n + 1 end
+        return n
+    end
+    local before = count()
+    local award = Ledger.Award(guild, main, P1, LINK, "bank", nil, T0 + 2, OFFICER,
+        { session = id, unique = "drop:1", recipient = true, mark = true })
+    check(award ~= nil and count() == before + 1, "one entry for the award and what it carries")
+    check(Sessions.Recipient(guild, id, "bank") == P1 and Sessions.Mark(guild, id, 15436) == "bank",
+        "its player is the bank, and the next ones go to the bank, this raid")
+    check(Sessions.Recipient(guild, id, "disenchant") == nil, "the disenchanter stays unset")
+    check(not ns.State.IsChange(guild.entries[award]), "still an award, not a change: it can be undone")
+    local plain = Ledger.Award(guild, main, P2, "|cff1eff00|Hitem:18814::::::::60:::::::|h[Other]|h|r", "bank", nil,
+        T0 + 3, OFFICER, { session = id, unique = "drop:2" })
+    check(plain ~= nil and Sessions.Recipient(guild, id, "bank") == P1 and Sessions.Mark(guild, id, 18814) == nil,
+        "an award carrying nothing changes nothing")
+    ns.State.Rebuild(guild)
+    check(Sessions.Recipient(guild, id, "bank") == P1 and Sessions.Mark(guild, id, 15436) == "bank",
+        "the same rebuilt from the ledger")
+    check(Sessions.SetRecipient(guild, id, "bank", P2, T0 + 4, OFFICER) and Sessions.Recipient(guild, id, "bank") == P2,
+        "a later change of the bank wins")
+    check(Ledger.Revert(guild, award, T0 + 5, OFFICER) ~= nil, "the award undone")
+    check(Sessions.Recipient(guild, id, "bank") == P2 and Sessions.Mark(guild, id, 15436) == nil,
+        "undone: this raid's choice goes with it, the later bank stays")
+    check(Sessions.SetRecipient(guild, id, "bank", nil, T0 + 6, OFFICER), "the bank back to nobody")
+    local again = Ledger.Award(guild, main, P1, LINK, "disenchant", nil, T0 + 7, OFFICER,
+        { session = id, unique = "drop:3", recipient = true })
+    check(Sessions.Recipient(guild, id, "disenchant") == P1, "the disenchanter set by an award")
+    Ledger.Revert(guild, again, T0 + 8, OFFICER)
+    check(Sessions.Recipient(guild, id, "disenchant") == nil, "undone: nobody disenchants again")
+    -- Only to the bank or to disenchant, and in an open session.
+    Ledger.Award(guild, main, P1, LINK, "given", nil, T0 + 9, OFFICER,
+        { session = id, unique = "drop:4", recipient = true, mark = true })
+    check(Sessions.Mark(guild, id, 15436) == nil and Sessions.Recipient(guild, id, "bank") == nil,
+        "an award to a player chosen carries nothing")
+    check(Sessions.End(guild, id, T0 + 10, OFFICER), "ended")
+    Ledger.Award(guild, main, P1, LINK, "bank", nil, T0 + 11, OFFICER,
+        { session = id, unique = "drop:5", recipient = true, mark = true })
+    check(Sessions.Recipient(guild, id, "bank") == nil and Sessions.Mark(guild, id, 15436) == nil,
+        "nothing carried once the session is over")
+end
+
 -- When an item drops: this raid's choice, or the ruleset's --------------------------------------
 
 do

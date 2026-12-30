@@ -38,7 +38,14 @@ function State.Rebuild(guild)
     local entries = guild.entries
     for _, id in ipairs(ns.Ledger.Order(guild)) do
         local entry = entries[id]
-        if APPLY[entry.kind] and type(entry.time) == "number" then APPLY[entry.kind](guild, id, entry) end
+        if type(entry.time) == "number" then
+            if APPLY[entry.kind] then
+                APPLY[entry.kind](guild, id, entry)
+            elseif ns.Sessions.Carries(entry) then
+                -- An award carrying its session's bank, disenchanter or item choice: still an award, not a change.
+                ns.Sessions.ApplyAward(guild, id, entry)
+            end
+        end
     end
 end
 
@@ -49,7 +56,7 @@ end
 ---@param entry Prorata.Entry
 ---@param last boolean whether it comes last: written here, after every entry held
 function State.Added(guild, id, entry, last)
-    local apply = APPLY[entry.kind]
+    local apply = APPLY[entry.kind] or (ns.Sessions.Carries(entry) and ns.Sessions.ApplyAward) or nil
     if not apply then return end
     if last then
         apply(guild, id, entry)

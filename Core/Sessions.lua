@@ -57,9 +57,16 @@ Sessions.WITNESSES = 2
 ---@field standbyEP number? the EP a standby player gets; none in a session started before standby existed
 ---@field standbyConfirm boolean a standby player gets it once they confirm they are there
 ---@field sandbox string? a sandbox's session (Sandbox): its sandbox's ID
----@field recipients table<Prorata.RecipientRole, string>? who gets the items given to the bank and those to disenchant, by
----GUID, as its leader, master looter or an officer set them
----@field marks table<number, Prorata.RaidMark>? by item ID: what happens to that item when it drops, for this raid
+---@field recipients table<Prorata.RecipientRole, Prorata.SessionChoice[]>? who gets the items given to the bank and
+---those to disenchant, by GUID: each change in the chain's order, as its leader, master looter or an officer set them
+---@field marks table<number, Prorata.SessionChoice[]>? by item ID: what happens to that item when it drops, for this
+---raid; each change in the chain's order
+
+---A change of a session's bank, disenchanter or item choice: written as a session's change, or carried by an award to
+---the bank or to disenchant (Sessions.ApplyAward), which undoing takes back. The last one standing decides.
+---@class Prorata.SessionChoice
+---@field value string? the player's GUID, or the mark; nil: nobody, or the ruleset's
+---@field award string? the award carrying it
 
 ---A player's part in a session, from their entry and its amends.
 ---@class Prorata.SessionPlayer
@@ -254,6 +261,36 @@ Sessions.RECIPIENT_ROLES = { bank = true, disenchant = true }
 ---@alias Prorata.RaidMark "bank"|"disenchant"|"roll"|"ignore"
 Sessions.RAID_MARKS = { bank = true, disenchant = true, roll = true, ignore = true }
 
+---Adds a change of the session's bank, disenchanter or item choice, after those before it.
+---@param session Prorata.Session
+---@param field "recipients"|"marks"
+---@param key string|number the role, or the item ID
+---@param value string?
+---@param award string? the award carrying it
+local function choose(session, field, key, value, award)
+    session[field] = session[field] or {}
+    local list = session[field][key] or {}
+    session[field][key] = list
+    list[#list + 1] = { value = value, award = award }
+end
+
+---The last change standing of a list (Prorata.SessionChoice): one carried by an award undone doesn't count.
+---@param guild Prorata.Guild
+---@param session Prorata.Session
+---@param list Prorata.SessionChoice[]?
+---@return string?
+local function latest(guild, session, list)
+    if not list then return nil end
+    local reverted
+    for i = #list, 1, -1 do
+        local choice = list[i]
+        if not choice.award then return choice.value end
+        reverted = reverted or ns.Ledger.RevertedSet(guild, session.roster)
+        if not reverted[choice.award] then return choice.value end
+    end
+    return nil
+end
+
 ---Applies a session's start, lead, master looter, bank and disenchanter, item marks, or end (State). A start, a lead
 ---or a looter without its witnesses changes nothing.
 ---@param guild Prorata.Guild
@@ -286,16 +323,14 @@ function Sessions.Apply(guild, entryId, entry)
     elseif entry.change == "recipient" then
         -- Without a player: nobody any more.
         if Sessions.RECIPIENT_ROLES[entry.role] and (entry.player == nil or type(entry.player) == "string") then
-            session.recipients = session.recipients or {}
-            session.recipients[entry.role] = entry.player
+            choose(session, "recipients", entry.role, entry.player)
         end
     elseif entry.change == "mark" then
         -- Without a mark: back to the ruleset's.
         local itemID = entry.itemID
         if type(itemID) == "number" and itemID > 0 and itemID == math.floor(itemID)
             and (entry.mark == nil or Sessions.RAID_MARKS[entry.mark]) then
-            session.marks = session.marks or {}
-            session.marks[itemID] = entry.mark
+            choose(session, "marks", itemID, entry.mark)
         end
     elseif entry.change == "end" then
         session.ended = entry.time
@@ -822,7 +857,7 @@ end
 ---@return string?
 function Sessions.Recipient(guild, id, role)
     local session = guild.sessions[id]
-    return session and session.recipients and session.recipients[role] or nil
+    return session and latest(guild, session, session.recipients and session.recipients[role]) or nil
 end
 
 ---Sets what happens to an item when it drops, for the rest of an open session; without a mark, the ruleset's again.
@@ -853,7 +888,34 @@ end
 ---@return Prorata.RaidMark?
 function Sessions.Mark(guild, id, itemID)
     local session = guild.sessions[id]
-    return session and session.marks and session.marks[itemID] or nil
+    return session and latest(guild, session, session.marks and session.marks[itemID]) or nil
+end
+
+---Whether an entry carries a change of its session's (Sessions.ApplyAward): an award to the bank or to disenchant
+---that makes its player the session's, or gives the next ones of its item to them too, this raid.
+---@param entry Prorata.Entry
+---@return boolean
+function Sessions.Carries(entry)
+    return entry.kind == "loot" and (entry.recipient == true or entry.mark == true)
+end
+
+---Applies what an award to the bank or to disenchant carries for its open session (State): its player as the session's
+---bank or disenchanter (`recipient`), and the next ones of its item, this raid, to the same (`mark`). One entry for the
+---award and the choices made with it; undoing the award takes them back. An older version sees the award only.
+---@param guild Prorata.Guild
+---@param entryId string
+---@param entry Prorata.Entry
+function Sessions.ApplyAward(guild, entryId, entry)
+    local session = type(entry.session) == "string" and guild.sessions[entry.session]
+    if not session or session.ended or session.roster ~= entry.roster then return end
+    local role = entry.outcome
+    if not Sessions.RECIPIENT_ROLES[role] or type(entry.players) ~= "table" then return end
+    local player = entry.players[1]
+    if entry.recipient == true and type(player) == "string" then
+        choose(session, "recipients", role, player, entryId)
+    end
+    local itemID = entry.mark == true and type(entry.item) == "string" and tonumber(entry.item:match("|Hitem:(%d+)"))
+    if itemID then choose(session, "marks", itemID, role, entryId) end
 end
 
 ---The open session in which the player leads or is master looter, on the roster when given.

@@ -607,8 +607,20 @@ local function standingMark(ruleset, itemID, link)
     return "roll", nil
 end
 
+---This raid's choice for an item: the session's, or chosen ahead without one; nil for none.
+---@param guild Prorata.Guild
+---@param session string?
+---@param itemID number
+---@return Prorata.RaidMark?
+local function raidMark(guild, session, itemID)
+    if session then return ns.Sessions.Mark(guild, session, itemID) end
+    local set = pending().marks[itemID]
+    return set and set.mark
+end
+
 ---What happens to an item when it drops: this raid's choice (the session's, or chosen ahead without one), else the
----one saved in the ruleset, else the ruleset's disenchant rule; nil: rolled as usual.
+---one saved in the ruleset, else the ruleset's disenchant rule; nil: rolled as usual. This raid's choice when the same
+---as the ruleset's is the ruleset's: once saved for every raid, it is the saved one that decides.
 ---@param guild Prorata.Guild
 ---@param session string?
 ---@param ruleset Prorata.Ruleset
@@ -617,25 +629,33 @@ end
 ---@return "bank"|"disenchant"|"ignore"|nil mark
 ---@return "raid"|"saved"|"rule"|nil source what decides: this raid's choice, the ruleset's for the item, or its rule
 function Current.ItemMark(guild, session, ruleset, itemID, link)
-    local mark, source
-    if session then
-        mark = ns.Sessions.Mark(guild, session, itemID)
-    else
-        local set = pending().marks[itemID]
-        mark = set and set.mark
-    end
-    if mark then
-        source = "raid"
-    else
-        mark, source = standingMark(ruleset, itemID, link)
-    end
+    local mark, source = raidMark(guild, session, itemID), "raid"
+    local standing, standingSource = standingMark(ruleset, itemID, link)
+    if not mark or mark == standing then mark, source = standing, standingSource end
     if mark == "roll" then return nil, source end
     return mark --[[@as "bank"|"disenchant"|"ignore"]], source
 end
 
+---This raid's choice for an item set to `mark` (nil: rolled as usual): nil when the ruleset's is the same; and whether
+---that changes this raid's choice.
+---@param guild Prorata.Guild
+---@param session string?
+---@param ruleset Prorata.Ruleset
+---@param itemID number
+---@param link string?
+---@param mark Prorata.ItemMark?
+---@return Prorata.RaidMark? raid
+---@return boolean changes
+function Current.RaidMarkChange(guild, session, ruleset, itemID, link, mark)
+    local raid = mark or "roll"
+    if raid == standingMark(ruleset, itemID, link) then raid = nil end
+    return raid, raid ~= raidMark(guild, session, itemID)
+end
+
 ---Sets what happens to an item when it drops, nil to roll it as usual: for this raid only, in the session (ahead
----without one), or saved for good in the ruleset, which takes this raid's choice off. Saved, the item's choice is taken
----off when it is what happens without one: the disenchant rule's, else rolled as usual.
+---without one), or saved for good in the ruleset; this raid's choice is left as it is then, the same as the saved one,
+---which decides (Current.ItemMark): nothing more to write. Saved, the item's choice is taken off when it is what happens
+---without one: the disenchant rule's, else rolled as usual.
 ---@param guild Prorata.Guild
 ---@param session string?
 ---@param rulesetId string
@@ -646,17 +666,16 @@ end
 function Current.SetItemMark(guild, session, rulesetId, itemID, link, mark, raidOnly)
     local ruleset = ns.Rulesets.All(guild)[rulesetId]
     if not ruleset then return end
-    local raid
-    if raidOnly then
-        -- The ruleset's already: no choice of the raid's needed.
-        raid = mark or "roll"
-        if raid == standingMark(ruleset, itemID, link) then raid = nil end
-    else
+    if not raidOnly then
         local without = Current.RuleDisenchants(ruleset, link) and "disenchant" or "roll"
         local saved = mark or "roll"
         if saved == without then saved = nil end
         ns.Rulesets.SetItemMark(guild, rulesetId, itemID, saved, Current.Now(), Current.Player())
+        return
     end
+    -- The ruleset's already: no choice of the raid's needed.
+    local raid, changes = Current.RaidMarkChange(guild, session, ruleset, itemID, link, mark)
+    if not changes then return end
     if session then
         ns.Sessions.SetMark(guild, session, itemID, link, raid, Current.Now(), Current.Player())
     else
