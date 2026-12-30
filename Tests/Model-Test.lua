@@ -1934,15 +1934,15 @@ do
     local guild, main = fresh()
     local id = Sessions.Start(guild, main, here(P1, P2), T0 + 1, OFFICER, 0, true)
     local LINK = "|cff1eff00|Hitem:15436::::::::60:::::::|h[Bracers]|h|r"
-    local function count()
+    local function entryCount()
         local n = 0
         for _ in pairs(guild.entries) do n = n + 1 end
         return n
     end
-    local before = count()
+    local before = entryCount()
     local award = Ledger.Award(guild, main, P1, LINK, "bank", nil, T0 + 2, OFFICER,
         { session = id, unique = "drop:1", recipient = true, mark = true })
-    check(award ~= nil and count() == before + 1, "one entry for the award and what it carries")
+    check(award ~= nil and entryCount() == before + 1, "one entry for the award and what it carries")
     check(Sessions.Recipient(guild, id, "bank") == P1 and Sessions.Mark(guild, id, 15436) == "bank",
         "its player is the bank, and the next ones go to the bank, this raid")
     check(Sessions.Recipient(guild, id, "disenchant") == nil, "the disenchanter stays unset")
