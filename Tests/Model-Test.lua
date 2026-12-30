@@ -1854,14 +1854,16 @@ do
     check(Sessions.SetRecipient(guild, id, "bank", P2, T0 + 4, OFFICER) and Sessions.Recipient(guild, id, "bank") == P2,
         "a later change of the bank wins")
     check(Ledger.Revert(guild, award, T0 + 5, OFFICER) ~= nil, "the award undone")
-    check(Sessions.Recipient(guild, id, "bank") == P2 and Sessions.Mark(guild, id, 15436) == nil,
-        "undone: this raid's choice goes with it, the later bank stays")
-    check(Sessions.SetRecipient(guild, id, "bank", nil, T0 + 6, OFFICER), "the bank back to nobody")
+    check(Sessions.Recipient(guild, id, "bank") == P2 and Sessions.Mark(guild, id, 15436) == "bank",
+        "undone: the award only, this raid's choice and the later bank stay")
     local again = Ledger.Award(guild, main, P1, LINK, "disenchant", nil, T0 + 7, OFFICER,
         { session = id, unique = "drop:3", recipient = true })
     check(Sessions.Recipient(guild, id, "disenchant") == P1, "the disenchanter set by an award")
     Ledger.Revert(guild, again, T0 + 8, OFFICER)
-    check(Sessions.Recipient(guild, id, "disenchant") == nil, "undone: nobody disenchants again")
+    ns.State.Rebuild(guild)
+    check(Sessions.Recipient(guild, id, "disenchant") == P1, "undone and rebuilt: the disenchanter stays")
+    check(Sessions.SetRecipient(guild, id, "bank", nil, T0 + 6, OFFICER)
+        and Sessions.SetMark(guild, id, 15436, LINK, nil, T0 + 9, OFFICER), "the bank and the choice taken off")
     -- Only to the bank or to disenchant, and in an open session.
     Ledger.Award(guild, main, P1, LINK, "given", nil, T0 + 9, OFFICER,
         { session = id, unique = "drop:4", recipient = true, mark = true })

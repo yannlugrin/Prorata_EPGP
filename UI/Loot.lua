@@ -1582,7 +1582,7 @@ end
 ---@param target Prorata.LootItem? the item, the chosen one by default
 ---@param carries { mark: true?, recipient: true? }? to the bank or to disenchant, in a session: the award also makes
 ---its player the session's (`recipient`), or gives the next ones of the item, this raid, to the same (`mark`); one entry
----for all, undone with the award (Sessions.ApplyAward)
+---for all; undoing the award leaves them as they are (Sessions.ApplyAward)
 local function awardItem(guid, outcome, amount, use, temporary, target, carries)
     local guild = Current.Guild()
     local item = target or selected
