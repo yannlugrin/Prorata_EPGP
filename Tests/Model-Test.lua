@@ -2729,6 +2729,30 @@ do
         "no award in an archived roster")
 end
 
+-- An item awarded again in the loot window: in the raid of its first award ---------------------
+
+do
+    local ITEM = "|cffa335ee|Hitem:1:::::::::::::::|h[Sword]|h|r"
+    local guild, main = fresh()
+    local session = ns.Sessions.Start(guild, main, here(P1, P2), T0 + 1, OFFICER, 0, true)
+    local first = ns.Ledger.Award(guild, main, P1, ITEM, "need", 10, T0 + 2, OFFICER,
+        { session = session, unique = "drop:1" })
+    ns.Ledger.Revert(guild, first, T0 + 3, OFFICER)
+    ns.Sessions.End(guild, session, T0 + 4, OFFICER)
+    check(ns.Loot.EarlierSession(guild, main, first) == session,
+        "awarded again after an undo and after the raid's end: its first award's raid")
+    local again = ns.Ledger.Award(guild, main, P2, ITEM, "need", 10, T0 + 5, OFFICER,
+        { session = ns.Loot.EarlierSession(guild, main, first), unique = "drop:1" })
+    local lines = ns.Sessions.Loot(guild, session)
+    check(#lines == 2 and lines[1].id == first and lines[1].undone and lines[2].id == again and not lines[2].undone,
+        "listed in that raid, after the undone one")
+    check(ns.Loot.EarlierSession(guild, main, nil) == nil, "never awarded: the open session decides")
+    local outside = ns.Ledger.Award(guild, main, P1, ITEM, "need", 10, T0 + 6, OFFICER, { unique = "drop:2" })
+    check(ns.Loot.EarlierSession(guild, main, outside) == nil, "first awarded outside a raid: the open session decides")
+    local other = ns.Rosters.Create(guild, "Other", T0 + 7, OFFICER)
+    check(ns.Loot.EarlierSession(guild, other, first) == nil, "on another roster: not that raid")
+end
+
 -- Item prices set by hand --------------------------------------------------------------------------
 
 do

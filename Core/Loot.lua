@@ -179,6 +179,19 @@ function Loot.Owners(guild, link)
     return owners
 end
 
+---The raid an item awarded again goes to: its first award's, in the same roster, even once that raid has ended or that
+---award is undone, so that it stays listed in the raid it dropped in. Nil when it had no award yet, or one outside a
+---raid: then the roster's open session (Current.SessionOf).
+---@param guild Prorata.Guild
+---@param roster string
+---@param first string? the item's first award
+---@return string?
+function Loot.EarlierSession(guild, roster, first)
+    local entry = first and guild.entries[first]
+    if not entry or entry.roster ~= roster or type(entry.session) ~= "string" then return nil end
+    return entry.session
+end
+
 -- Messages ---------------------------------------------------------------------------------------
 -- Between the master looter and the group, each "<kind>;<fields>", at most 255 bytes:
 --   R;<id>;<seconds>;<GPs>;<roster>;<item link>  an item sent: answer within the seconds; among the GPs, "!og"

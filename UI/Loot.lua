@@ -52,6 +52,7 @@ local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-ha
 ---@field sandbox string? the sandbox it was listed in: it leaves the list with that sandbox
 ---@field candidates Prorata.Candidate[]
 ---@field entry string? its award in the ledger
+---@field firstAward string? its first award, kept once undone: an award again goes to that award's raid
 ---@field id string? its name in the messages, once sent to the group
 ---@field ends number? GetTime() when its answers close
 ---@field open boolean? its answers are open
@@ -1588,10 +1589,24 @@ local function awardItem(guid, outcome, amount, use, temporary, target, carries)
     local item = target or selected
     if not item or not roster then return end
     local candidate = candidateOf(item, guid)
+    -- Awarded again after an undo: in the raid it dropped in, even ended.
+    local open = Current.SessionOf(guild, roster)
+    local session = Loot.EarlierSession(guild, roster, item.firstAward) or open
+    if carries and session ~= open then
+        -- The choices are this raid's: on their own entries, as an award for another raid can't carry them.
+        local itemID = Current.ItemID(item.link)
+        local role = outcome --[[@as Prorata.RecipientRole]]
+        if carries.recipient then Current.SetRecipient(guild, open, role, guid) end
+        if carries.mark and itemID then
+            Current.SetItemMark(guild, open, select(2, ns.Rulesets.OfRoster(guild, roster)), itemID, item.link, role,
+                true)
+        end
+        carries = nil
+    end
     -- Its ranking as it is before the award: kept, so that the award doesn't change it.
     item.frozen = Loot.Rank(guild, roster, item.candidates, item.random)
     local id = ns.Ledger.Award(guild, roster, guid, item.link, outcome, amount, Current.Now(), Current.Player(),
-        { use = use, session = Current.SessionOf(guild, roster), roll = candidate and candidate.roll,
+        { use = use, session = session, roll = candidate and candidate.roll,
             unique = "drop:" .. item.drop, temporary = amount and temporary or nil,
             mark = carries and carries.mark or nil, recipient = carries and carries.recipient or nil })
     if not id then
@@ -1599,6 +1614,7 @@ local function awardItem(guid, outcome, amount, use, temporary, target, carries)
         return
     end
     item.entry = id
+    item.firstAward = item.firstAward or id
     withdraw(item)
     if item.holder then
         -- Given already: back to whoever has it, or traded by them to the winner.

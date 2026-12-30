@@ -19,6 +19,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- Loot window: an item awarded again after an undo stays in the raid it dropped in, even once that raid has ended. It went to the raid open at that moment, or to none, and so left the raid's list.
 - Nothing done in a sandbox carries over to the real data any more. The items listed in the loot window during a sandbox leave the list when you leave the sandbox, even after a reload; whoever held one to trade it on is told it no longer is. The bank, the disenchanter and the *This raid only* choices picked in a sandbox before a session go away with it, and never go into a real raid.
 
 ## [0.6.1] - 2026-12-29
