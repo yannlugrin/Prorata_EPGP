@@ -4,6 +4,12 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+The loot window decides what happens to an item when it drops (to the bank, to disenchant, ignored), the raid shares its bank and disenchanter, and an award can be edited after it was given.
+
+Please report what goes wrong, with what you did and what you saw.
+
 ### Added
 
 - The bank and the disenchanter are shared: written in the session, everyone sees them in the Raid and Raids tabs, on a line over the players and as a tag on their row, and a new master looter keeps them. Right-click a player in the Raid tab to make them the bank or the disenchanter, also before the session starts: the start keeps them. The session's leader, its master looter and the ranks that handle EP and GP can set them. History shows each change made in the Raid tab; players on an older version see it as "Session ended" until they update. Chosen in the loot window while awarding an item, the bank or the disenchanter rides on that award, with no entry of its own; undoing the award leaves them as they are.
@@ -22,6 +28,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ### Fixed
 
+- No error any more in battlegrounds and during boss encounters, where the game keeps the guild list hidden: Prorata reads it again once it can.
 - Loot window: an item awarded again after an undo stays in the raid it dropped in, even once that raid has ended. It went to the raid open at that moment, or to none, and so left the raid's list.
 - Nothing done in a sandbox carries over to the real data any more. The items listed in the loot window during a sandbox leave the list when you leave the sandbox, even after a reload; whoever held one to trade it on is told it no longer is. The bank, the disenchanter and the *This raid only* choices picked in a sandbox before a session go away with it, and never go into a real raid.
 - The loot messages (the master looter's items, a popup's answer) wait while the game blocks add-on messages, and go once it allows them again, instead of being lost. A message the game refuses for good is noted in the diagnostics (*Options › Diagnostic*).
@@ -308,7 +315,8 @@ Please report what goes wrong, with what you did and what you saw.
 - The Raid tab: your group and its one session. Start it on the roster you pick there, with its session EP and start bonus, clicking the amounts to give or hold back the EP (those of offline, other-zone and already-rewarded players greyed), then follow its attendees, give the EP to one still waiting, and end it.
 - Settings in Options › AddOns, a minimap button, an add-on compartment entry and the `/prorata` commands.
 
-[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.6.1...HEAD
+[Unreleased]: https://github.com/yannlugrin/Prorata_EPGP/compare/0.7.0...HEAD
+[0.7.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.7.0
 [0.6.1]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.6.1
 [0.6.0]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.6.0
 [0.5.2]: https://github.com/yannlugrin/Prorata_EPGP/releases/tag/0.5.2
