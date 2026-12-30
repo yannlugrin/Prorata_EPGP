@@ -295,12 +295,13 @@ function Rulesets.TemporaryAwards(guild, rulesetId, itemID)
             for _, id in ipairs(ns.Ledger.Entries(guild, roster)) do
                 local entry = guild.entries[id]
                 local item = itemOf(entry.item)
-                if entry.kind == "gp" and ns.Ledger.CanAmend(entry) and item and not reverted[id]
+                if ns.Ledger.IsAward(entry) and entry.temporary == true and item and not reverted[id]
                     and (not itemID or item == itemID) then
-                    local amount, _, _, _, confirmed = ns.Ledger.Values(entry, amends[id])
-                    if not confirmed then
+                    -- As its last amend makes it: an award amended to bank or disenchant follows no price.
+                    local award = ns.Ledger.AwardValues(entry, amends[id])
+                    if award.temporary then
                         list[#list + 1] = { id = id, roster = roster, ruleset = ruleset, itemID = item, item = entry.item,
-                            player = entry.players[1], outcome = entry.outcome, amount = amount, time = entry.time }
+                            player = award.player, outcome = award.outcome, amount = award.amount, time = entry.time }
                     end
                 end
             end

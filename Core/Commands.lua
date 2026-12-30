@@ -172,13 +172,7 @@ local function describe(guild, entry)
     if entry.kind == "amend" then
         if not target then return L["Amended: %s"]:format("?") end
         -- The entry as the amend makes it.
-        local amended = {}
-        for key, value in pairs(target) do amended[key] = value end
-        amended.amount, amended.bonus, amended.skip, amended.standby = entry.amount, entry.bonus, entry.skip,
-            entry.standby
-        -- An award's price confirmed: no longer temporary.
-        if target.kind == "gp" then amended.temporary = not entry.confirmed or nil end
-        return L["Amended: %s"]:format(describe(guild, amended))
+        return L["Amended: %s"]:format(describe(guild, ns.Ledger.Amended(target, entry)))
     end
     return L["Undo: %s"]:format(target and describe(guild, target) or "?")
 end

@@ -34,7 +34,8 @@ ns.Ledger = Ledger
 ---@field pubkey string? the public key of the account that wrote it, in hexadecimal (Keys)
 ---@field sig string? its signature with that key, in hexadecimal, once signed (Signing); not part of its bytes
 ---@field reason Prorata.EntryReason? why: "session" (a player's part in a session), "bonus" (present at a session's start, in a separate entry of earlier test builds), "starting" (the roster's starting EP), "loot", "correction", "decay"
----@field players string[]? the GUIDs it applies to; a decay without players applies to everyone in the roster's ledger
+---@field players string[]? the GUIDs it applies to; a decay without players applies to everyone in the roster's ledger;
+---an award's amend: its winner
 ---@field amount number? EP or GP; negative to take some away. A player's session entry: the session EP, 0 when skipped
 ---@field bonus number? a player's session entry: the start bonus, EP too, besides the amount
 ---@field skip Prorata.SkipReason? a player's session entry of 0: why they got nothing
@@ -56,8 +57,8 @@ ns.Ledger = Ledger
 ---@field startBonusEP number? a session's start: the start bonus it gives
 ---@field onceADay boolean? a session's start: whether its EP goes to a player only once a day in the roster
 ---@field item string? the item link, for loot
----@field outcome Prorata.Outcome? an award's outcome: need, off-spec or greed (a GP entry), disenchant, bank, given or random (a loot entry)
----@field use Prorata.Use? how the winner uses the item, when it changes its price
+---@field outcome Prorata.Outcome? an award's outcome: need, off-spec or greed (a GP entry), disenchant, bank, given or random (a loot entry); an award's amend: its outcome
+---@field use Prorata.Use? how the winner uses the item, when it changes its price; an award's amend too
 ---@field roll integer? the tie-break roll, 1 to 100, for loot
 ---@field target string? a revert or an amend: the ID of the entry it reverts or amends
 ---@field change Prorata.RosterChange|Prorata.RulesetChange|Prorata.SessionChange? a roster's, a ruleset's or a session's change: what changed
@@ -647,14 +648,29 @@ function Ledger.SessionEP(guild, roster, session, player, amount, bonus, skip, n
         amount = amount, bonus = bonus, skip = skip, standby = standby or nil, unique = "session:" .. session }, now, author)
 end
 
----Whether an entry can be amended: a player's part in a session, or an award at a temporary price (its GP follows the
----item's price until it is confirmed).
+---Whether an entry is a player's part in a session: their session EP and start bonus, or 0 and why.
+---@param entry Prorata.Entry
+---@return boolean
+function Ledger.IsSessionPart(entry)
+    return entry.kind == "ep" and entry.reason == "session" and type(entry.players) == "table" and #entry.players == 1
+end
+
+---Whether an entry is an item's award to one player: a GP entry (need, off-spec, greed) or a loot entry (disenchant,
+---bank, given, random).
+---@param entry Prorata.Entry
+---@return boolean
+function Ledger.IsAward(entry)
+    return (entry.kind == "gp" or entry.kind == "loot") and OUTCOMES[entry.outcome] == true
+        and type(entry.item) == "string" and type(entry.players) == "table" and #entry.players == 1
+        and type(entry.players[1]) == "string"
+end
+
+---Whether an entry can be amended: a player's part in a session, or an award (its winner, outcome, GP and use; an
+---award at a temporary price, its GP following the item's price until it is confirmed).
 ---@param entry Prorata.Entry
 ---@return boolean
 function Ledger.CanAmend(entry)
-    if type(entry.players) ~= "table" or #entry.players ~= 1 then return false end
-    if entry.kind == "gp" then return entry.reason == "loot" and entry.temporary == true end
-    return entry.kind == "ep" and entry.reason == "session"
+    return Ledger.IsSessionPart(entry) or Ledger.IsAward(entry)
 end
 
 ---An entry's EP (or an award's GP), start bonus, reason for nothing and standby, as its last amend sets them.
@@ -668,6 +684,53 @@ end
 function Ledger.Values(entry, amend)
     local from = amend or entry
     return from.amount, from.bonus, from.skip, from.standby == true or nil, from.confirmed == true or nil
+end
+
+---An award as its last amend makes it.
+---@class Prorata.AwardValues
+---@field player string the winner, by GUID
+---@field outcome Prorata.Outcome
+---@field amount number? the GP charged; none for disenchant, bank, given and random
+---@field use Prorata.Use?
+---@field temporary boolean? at a temporary price, not confirmed yet: its GP follows the item's price
+
+---An award's winner, outcome, GP and use, as its last amend sets them (Ledger.IsAward). An amend that only brought
+---the GP to the item's price (0.6 and earlier) keeps the award's winner, outcome and use.
+---@param entry Prorata.Entry the award
+---@param amend Prorata.Entry? its last amend, from Ledger.Amends
+---@return Prorata.AwardValues
+function Ledger.AwardValues(entry, amend)
+    local player, outcome, use, amount = entry.players[1], entry.outcome, entry.use, entry.amount
+    if amend then
+        if type(amend.players) == "table" and type(amend.players[1]) == "string" and OUTCOMES[amend.outcome] then
+            player, outcome, use = amend.players[1], amend.outcome, amend.use
+        end
+        amount = amend.amount
+    end
+    if NO_GP[outcome] or not isNumber(amount) then amount = nil end
+    local temporary = entry.temporary == true and not (amend and amend.confirmed == true) and amount ~= nil or nil
+    return { player = player, outcome = outcome, amount = amount, use = use, temporary = temporary }
+end
+
+---An entry as its last amend makes it, to read, never to write: the entry itself without an amend, else a copy with
+---the amend's values in place: an award's winner, outcome, GP and use (a GP or a loot entry, as its outcome is), a
+---session part's EP, start bonus, reason for nothing and standby.
+---@param entry Prorata.Entry
+---@param amend Prorata.Entry? its last amend, from Ledger.Amends
+---@return Prorata.Entry
+function Ledger.Amended(entry, amend)
+    if not amend then return entry end
+    local copy = {}
+    for key, value in pairs(entry) do copy[key] = value end
+    if Ledger.IsAward(entry) then
+        local award = Ledger.AwardValues(entry, amend)
+        copy.players, copy.outcome, copy.use, copy.amount = { award.player }, award.outcome, award.use, award.amount
+        copy.temporary = award.temporary
+        copy.kind = award.amount and "gp" or "loot"
+    else
+        copy.amount, copy.bonus, copy.skip, copy.standby = amend.amount, amend.bonus, amend.skip, amend.standby
+    end
+    return copy
 end
 
 ---The last amend of each of the roster's entries, not reverted, by the amended entry's ID.
@@ -690,16 +753,63 @@ function Ledger.Amends(guild, roster, reverted)
     return amends, ids
 end
 
----Amends a player's part in a session: its new EP, start bonus and reason for nothing; or an award at a temporary
----price: its new GP, and whether its price is confirmed. The replay uses them in its place, as if they had been right
----from the start; the last amend not reverted counts.
+---The values of an award's amend (Ledger.Amend): the whole award as it is to be, its winner and outcome kept when not
+---given; the GP for need, off-spec and greed only.
+---@class Prorata.AwardAmend
+---@field player string? the winner, by GUID; the award's now when not given
+---@field outcome Prorata.Outcome? the award's now when not given, with its use
+---@field amount number? the GP: needed for need, off-spec and greed
+---@field use Prorata.Use?
+---@field confirmed boolean? an award at a temporary price: its price confirmed
+
+---Amends an award: its winner, outcome, GP and use, whether its price is confirmed. Each amend holds the whole award
+---(only the last one counts): what isn't given stays as it is now. The amend keeps the award's session, so the raid
+---still lists it. An outcome without GP is written with 0 GP: 0.6 and earlier read the GP alone.
+---@param guild Prorata.Guild
+---@param id string
+---@param target Prorata.Entry
+---@param values Prorata.AwardAmend
+---@param reverted table<string, true>
+---@param now number
+---@param author string
+---@return string? id
+---@return "outcome"|"player"|"amount"|"unchanged"? error
+local function amendAward(guild, id, target, values, reverted, now, author)
+    local was = Ledger.AwardValues(target, Ledger.Amends(guild, target.roster, reverted)[id])
+    local outcome, use = values.outcome, values.use
+    if outcome == nil then outcome, use = was.outcome, was.use end
+    if not OUTCOMES[outcome] then return nil, "outcome" end
+    local player = values.player or was.player
+    if type(player) ~= "string" or player == "" then return nil, "player" end
+    local amount = values.amount
+    if NO_GP[outcome] then
+        amount, use = nil, nil
+    elseif not isNumber(amount) or amount < 0 then
+        return nil, "amount"
+    end
+    -- Not given: confirmed as it is now.
+    local confirm = values.confirmed
+    if confirm == nil then confirm = was.amount ~= nil and not was.temporary end
+    local confirmed = target.temporary == true and amount ~= nil and confirm == true or nil
+    local temporary = target.temporary == true and amount ~= nil and not confirmed
+    if player == was.player and outcome == was.outcome and amount == was.amount and use == was.use
+        and temporary == (was.temporary == true) then
+        return nil, "unchanged"
+    end
+    return add(guild, { roster = target.roster, kind = "amend", target = id, session = target.session,
+        players = { player }, outcome = outcome, amount = amount or 0, use = use, confirmed = confirmed }, now, author)
+end
+
+---Amends a player's part in a session: its new EP, start bonus and reason for nothing; or an award: its winner,
+---outcome, GP and use (Prorata.AwardAmend). The replay uses them in its place, as if they had been right from the
+---start; the last amend not reverted counts.
 ---@param guild Prorata.Guild
 ---@param id string the entry amended
----@param values { amount: number, bonus: number?, skip: Prorata.SkipReason?, standby: boolean?, confirmed: boolean? }
+---@param values { amount: number, bonus: number?, skip: Prorata.SkipReason?, standby: boolean? }|Prorata.AwardAmend
 ---@param now number
 ---@param author string
 ---@return string? id the amend's ID
----@return "missing"|"kind"|"roster"|"archived"|"reverted"|"amount"|"unchanged"? error
+---@return "missing"|"kind"|"roster"|"archived"|"reverted"|"amount"|"outcome"|"player"|"unchanged"? error
 function Ledger.Amend(guild, id, values, now, author)
     local target = guild.entries[id]
     if not target then return nil, "missing" end
@@ -709,21 +819,18 @@ function Ledger.Amend(guild, id, values, now, author)
     if roster.archived then return nil, "archived" end
     local reverted = Ledger.RevertedSet(guild, target.roster)
     if reverted[id] then return nil, "reverted" end
+    if Ledger.IsAward(target) then return amendAward(guild, id, target, values, reverted, now, author) end
     local amount, bonus, skip, standby = values.amount, values.bonus, values.skip, values.standby or nil
-    local confirmed = values.confirmed or nil
-    -- An award: its GP, and whether its price is confirmed, alone.
-    if target.kind == "gp" then bonus, skip, standby = nil, nil, nil else confirmed = nil end
     if bonus == 0 then bonus = nil end
     if not isNumber(amount) or amount < 0 or (bonus ~= nil and (not isNumber(bonus) or bonus < 0)) then
         return nil, "amount"
     end
-    local was, wasBonus, wasSkip, wasStandby, wasConfirmed =
-        Ledger.Values(target, Ledger.Amends(guild, target.roster, reverted)[id])
-    if amount == was and bonus == wasBonus and skip == wasSkip and standby == wasStandby and confirmed == wasConfirmed then
+    local was, wasBonus, wasSkip, wasStandby = Ledger.Values(target, Ledger.Amends(guild, target.roster, reverted)[id])
+    if amount == was and bonus == wasBonus and skip == wasSkip and standby == wasStandby then
         return nil, "unchanged"
     end
     return add(guild, { roster = target.roster, kind = "amend", target = id, session = target.session, amount = amount,
-        bonus = bonus, skip = skip, standby = standby, confirmed = confirmed }, now, author)
+        bonus = bonus, skip = skip, standby = standby }, now, author)
 end
 
 ---A correction: EP or GP given to the players, or taken away with a negative amount, in one entry with the author's

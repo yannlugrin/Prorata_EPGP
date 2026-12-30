@@ -248,13 +248,7 @@ local function what(guild, entry)
     elseif entry.kind == "amend" then
         local target = guild.entries[entry.target]
         if not target then return L["Amended: %s"]:format("?") end
-        local amended = {}
-        for key, value in pairs(target) do amended[key] = value end
-        amended.amount, amended.bonus, amended.skip, amended.standby = entry.amount, entry.bonus, entry.skip,
-            entry.standby
-        -- An award's price confirmed: no longer temporary.
-        if target.kind == "gp" then amended.temporary = not entry.confirmed or nil end
-        text = L["Amended: %s"]:format(what(guild, amended))
+        text = L["Amended: %s"]:format(what(guild, Ledger.Amended(target, entry)))
     elseif entry.kind == "gp" or entry.kind == "loot" then
         if entry.outcome then
             text = OUTCOMES[entry.outcome] or entry.outcome
@@ -276,13 +270,17 @@ local function what(guild, entry)
     return text
 end
 
----The players an entry is for: an undo's are its entry's; a decay without players is for everyone.
+---The players an entry is for: an undo's are its entry's, an amend's too but an award's amend, its winner; a decay
+---without players is for everyone.
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
 ---@return string[]? players
 local function playersOf(guild, entry)
     if entry.kind == "revert" or entry.kind == "amend" then
         local target = guild.entries[entry.target]
+        if target and entry.kind == "amend" and Ledger.IsAward(target) then
+            return { Ledger.AwardValues(target, entry).player }
+        end
         return target and playersOf(guild, target)
     end
     return entry.players
@@ -323,7 +321,11 @@ local function amountOf(line)
     end
     if entry.kind == "amend" then
         local target = Current.Guild().entries[entry.target]
-        if target and target.kind == "gp" then return L["%s GP"]:format(signed(entry.amount)) end
+        -- An award's: its GP, none for an outcome without.
+        if target and Ledger.IsAward(target) then
+            local amount = Ledger.AwardValues(target, entry).amount
+            return amount and L["%s GP"]:format(signed(amount)) or ""
+        end
         return entry.skip and "" or L["%s EP"]:format(signed(entry.amount + (entry.bonus or 0)))
     end
     if entry.kind == "gp" then return L["%s GP"]:format(signed(entry.amount)) end

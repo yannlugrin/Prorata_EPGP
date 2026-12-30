@@ -364,12 +364,12 @@ end
 ---An item given in a session.
 ---@class Prorata.SessionItem
 ---@field id string the award's entry
----@field entry Prorata.Entry
+---@field entry Prorata.Entry the award as its last amend makes it (Ledger.Amended)
 ---@field amount number? the GP charged; nil for disenchant and bank
 ---@field undone boolean
 
 ---The items given in the session, awarded (need, off-spec, greed) or given (disenchant, bank, given), in the order given;
----undone ones included, marked.
+---undone ones included, marked. An amended award in its place, as its last amend makes it: winner, outcome, GP.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@return Prorata.SessionItem[]
@@ -377,15 +377,15 @@ function Sessions.Loot(guild, id)
     local list, session = {}, guild.sessions[id]
     if not session then return list end
     local reverted = ns.Ledger.RevertedSet(guild, session.roster)
-    -- An award at a temporary price: its GP as its last amend sets it.
     local amends = ns.Ledger.Amends(guild, session.roster, reverted)
     for _, entryId in ipairs(ns.Ledger.Entries(guild, session.roster)) do
         local entry = guild.entries[entryId]
-        if entry.session == id and entry.item and (entry.kind == "gp" or entry.kind == "loot") then
+        if entry.session == id and ns.Ledger.IsAward(entry) then
+            local amended = ns.Ledger.Amended(entry, amends[entryId])
             list[#list + 1] = {
                 id = entryId,
-                entry = entry,
-                amount = entry.kind == "gp" and (ns.Ledger.Values(entry, amends[entryId])) or nil,
+                entry = amended,
+                amount = amended.amount,
                 undone = reverted[entryId] == true,
             }
         end
@@ -440,7 +440,7 @@ function Sessions.Players(guild, id)
     local ids, amendUndone = {}, {}
     for _, entryId in ipairs(ns.Ledger.Entries(guild, roster)) do
         local entry = entries[entryId]
-        if entry.session == id and ns.Ledger.CanAmend(entry) then
+        if entry.session == id and ns.Ledger.IsSessionPart(entry) then
             ids[#ids + 1] = entryId
         elseif entry.kind == "amend" and reverted[entryId] then
             amendUndone[entry.target] = true
@@ -959,7 +959,7 @@ function Sessions.Attending(guild, roster)
     for _, id in ipairs(Sessions.Open(guild, roster)) do open[id] = true end
     if next(open) == nil then return attending end
     for _, entry in pairs(guild.entries) do
-        if entry.session and open[entry.session] and ns.Ledger.CanAmend(entry) then
+        if entry.session and open[entry.session] and ns.Ledger.IsSessionPart(entry) then
             attending[entry.players[1]] = true
         end
     end

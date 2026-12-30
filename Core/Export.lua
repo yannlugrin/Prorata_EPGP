@@ -94,11 +94,13 @@ function Export.Standings(guild, rosters, options)
     return lines(Export.STANDINGS_COLUMNS, rows, options.separator), #rows
 end
 
----The players an entry is for: an undo's or an amend's are its entry's.
+---The players an entry is for: an undo's or an amend's are its entry's, but an award's amend's: its winner.
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
 ---@return string[]?
 local function playersOf(guild, entry)
+    local award = entry.kind == "amend" and guild.entries[entry.target]
+    if award and ns.Ledger.IsAward(award) then return { ns.Ledger.AwardValues(award, entry).player } end
     for _ = 1, 50 do
         if entry.kind ~= "revert" and entry.kind ~= "amend" then break end
         local target = guild.entries[entry.target]
@@ -133,20 +135,20 @@ end
 local function epOf(guild, entry)
     if entry.kind ~= "ep" and entry.kind ~= "amend" then return nil end
     local target = entry.kind == "amend" and guild.entries[entry.target]
-    if target and target.kind == "gp" then return nil end
+    if target and ns.Ledger.IsAward(target) then return nil end
     if entry.skip then return "0" end
     return ns.Prices.Show((entry.amount or 0) + (entry.bonus or 0))
 end
 
----An award's or a GP correction's GP; an amend's of an award at a temporary price.
+---An award's or a GP correction's GP; an award's amend's, none for an outcome without GP.
 ---@param guild Prorata.Guild
 ---@param entry Prorata.Entry
 ---@return string?
 local function gpOf(guild, entry)
     if entry.kind == "gp" then return ns.Prices.Show(entry.amount) end
     local target = entry.kind == "amend" and guild.entries[entry.target]
-    if target and target.kind == "gp" then return ns.Prices.Show(entry.amount) end
-    return nil
+    local amount = target and ns.Ledger.IsAward(target) and ns.Ledger.AwardValues(target, entry).amount
+    return amount and ns.Prices.Show(amount) or nil
 end
 
 ---The rosters' ledgers, in the order given, each in replay order (the oldest first).
@@ -163,7 +165,10 @@ function Export.Ledger(guild, rosters, options)
         local amends = ns.Ledger.Amends(guild, roster, reverted)
         for _, id in ipairs(ns.Ledger.Entries(guild, roster)) do
             local entry = guild.entries[id]
-            local item, players = entry.item, playersOf(guild, entry)
+            -- An award's amend: its award's item.
+            local target = entry.kind == "amend" and guild.entries[entry.target]
+            local item = entry.item or (target and ns.Ledger.IsAward(target) and target.item) or nil
+            local players = playersOf(guild, entry)
             rows[#rows + 1] = {
                 name, roster, options.date(entry.time), id, ns.Characters.Name(guild, entry.author), entry.author,
                 entry.kind, type(entry.change) == "string" and entry.change or nil, entry.reason, names(guild, players),

@@ -225,13 +225,13 @@ local function counts(guild, roster)
         local entry = guild.entries[id]
         local session = entry.session
         if session then
-            if ns.Ledger.CanAmend(entry) then
+            if ns.Ledger.IsSessionPart(entry) then
                 local key = session .. entry.players[1]
                 if not seen[key] then
                     seen[key] = true
                     players[session] = (players[session] or 0) + 1
                 end
-            elseif entry.item and (entry.kind == "gp" or entry.kind == "loot") and not reverted[id] then
+            elseif ns.Ledger.IsAward(entry) and not reverted[id] then
                 items[session] = (items[session] or 0) + 1
             end
         end

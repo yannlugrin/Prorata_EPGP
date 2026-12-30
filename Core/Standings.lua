@@ -49,13 +49,19 @@ function Standings.Balances(guild, roster)
                         b.ep = b.ep + amount + (bonus or 0)
                     end
                 end
+            elseif ns.Ledger.IsAward(entry) then
+                -- Its winner and GP as its last amend sets them: a loot entry amended to need charges GP. Whether it
+                -- counts, once per drop, goes by its first winner.
+                local award = ns.Ledger.AwardValues(entry, amends[id])
+                if award.amount and counts(skipped, id, entry.players[1]) then
+                    local b = balance(award.player)
+                    b.gp = b.gp + award.amount
+                end
             elseif entry.kind == "gp" then
-                -- An award at a temporary price: its GP as its last amend sets it.
-                local amount = ns.Ledger.Values(entry, amends[id])
                 for _, guid in ipairs(entry.players) do
                     if counts(skipped, id, guid) then
                         local b = balance(guid)
-                        b.gp = b.gp + amount
+                        b.gp = b.gp + entry.amount
                     end
                 end
             elseif entry.kind == "decay" then
@@ -171,12 +177,13 @@ end
 ---An item a player got, for their card.
 ---@class Prorata.LootLine
 ---@field id string the award's entry
----@field entry Prorata.Entry
+---@field entry Prorata.Entry the award as its last amend makes it (Ledger.Amended)
 ---@field roster string
 ---@field undone boolean
 
 ---The items the player got in the active rosters, awarded (need, off-spec, greed) or given (disenchant, bank, given), the
----newest first; undone ones included, marked.
+---newest first; undone ones included, marked. An amended award is listed as its last amend makes it (Ledger.Amended):
+---for its winner now.
 ---@param guild Prorata.Guild
 ---@param guid string
 ---@return Prorata.LootLine[]
@@ -184,10 +191,14 @@ function Standings.Loot(guild, guid)
     local list = {}
     for _, roster in ipairs(ns.Rosters.List(guild)) do
         local reverted = ns.Ledger.RevertedSet(guild, roster)
+        local amends = ns.Ledger.Amends(guild, roster, reverted)
         for _, id in ipairs(ns.Ledger.Entries(guild, roster)) do
             local entry = guild.entries[id]
-            if entry.item and (entry.kind == "gp" or entry.kind == "loot") and entry.players and entry.players[1] == guid then
-                list[#list + 1] = { id = id, entry = entry, roster = roster, undone = reverted[id] == true }
+            if ns.Ledger.IsAward(entry) then
+                entry = ns.Ledger.Amended(entry, amends[id])
+                if entry.players[1] == guid then
+                    list[#list + 1] = { id = id, entry = entry, roster = roster, undone = reverted[id] == true }
+                end
             end
         end
     end

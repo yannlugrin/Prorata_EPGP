@@ -1125,8 +1125,7 @@ do
     local greed = ns.Ledger.Award(guild, main, P2, token, "offSpec", offGP, T0 + 3, OFFICER, { temporary = true })
     local plain = ns.Ledger.Award(guild, main, P3, other, "need", 300, T0 + 4, OFFICER)
     assert(need and greed and plain)
-    check(not ns.Ledger.CanAmend(guild.entries[plain]) and select(2, ns.Ledger.Amend(guild, plain, { amount = 1 },
-        T0 + 5, OFFICER)) == "kind", "an award at a price not temporary can't be amended")
+    check(ns.Ledger.CanAmend(guild.entries[plain]), "an award at a price not temporary can be amended too")
     local awards = ns.Rulesets.TemporaryAwards(guild)
     check(#awards == 2 and awards[1].id == need and awards[2].id == greed and awards[1].amount == 120,
         "the awards at a temporary price, oldest first, not the others")
@@ -1338,6 +1337,93 @@ do
     check(select(2, ns.Ledger.Amend(guild, correction, { amount = 20 }, T0 + 9, OFFICER)) == "kind",
         "an entry for several players can't be amended")
     check(select(2, ns.Ledger.Amend(guild, "nope", { amount = 1 }, T0 + 9, OFFICER)) == "missing", "a missing entry can't be amended")
+end
+
+-- An award amended: its winner, outcome, GP and use, still in its raid ---------------------------
+
+do
+    local guild, main = fresh({ sessionEP = 100 })
+    local helm = "|cffa335ee|Hitem:16921::::|h[Halo of Transcendence]|h|r"
+    local cloak = "|cffa335ee|Hitem:17102::::|h[Cloak of the Shrouded Mists]|h|r"
+    local id = ns.Sessions.Start(guild, main, here(P1, P2, P3), T0 + 1, OFFICER, T0, true)
+    assert(id)
+    local award = ns.Ledger.Award(guild, main, P1, helm, "need", 100, T0 + 2, OFFICER, { session = id, use = "tank" })
+    local later = ns.Ledger.Award(guild, main, P3, cloak, "greed", 10, T0 + 3, OFFICER, { session = id })
+    assert(award and later)
+    ns.Sessions.End(guild, id, T0 + 4, OFFICER)
+
+    -- After the raid: to another winner, off-spec.
+    local edit = ns.Ledger.Amend(guild, award, { player = P2, outcome = "offSpec", amount = 50 }, T0 + 5, OFFICER)
+    assert(edit)
+    local b = ns.Standings.Balances(guild, main)
+    check(near(b[P1].gp, 0) and near(b[P2].gp, 50), "the GP goes to the new winner, at the new price")
+    check(guild.entries[edit].session == id and guild.entries[edit].use == nil,
+        "the amend keeps the raid, and holds the use given, none here")
+    local loot = ns.Sessions.Loot(guild, id)
+    check(#loot == 2 and loot[1].id == award and loot[1].entry.players[1] == P2 and loot[1].entry.outcome == "offSpec"
+        and loot[1].amount == 50 and not loot[1].undone and loot[2].id == later,
+        "the raid lists the award as amended, in its place")
+    check(#ns.Standings.Loot(guild, P2) == 1 and #ns.Standings.Loot(guild, P1) == 0,
+        "the item is on the new winner's card, no longer on the first one's")
+    check(ns.Sessions.Players(guild, id)[P2].entry ~= award, "an award is no session part")
+    check(select(2, ns.Ledger.Amend(guild, award, { player = P2, outcome = "offSpec", amount = 50 }, T0 + 6, OFFICER))
+        == "unchanged", "an amend that changes nothing is refused")
+    check(select(2, ns.Ledger.Amend(guild, award, { outcome = "need" }, T0 + 6, OFFICER)) == "amount",
+        "need without GP is refused")
+    check(select(2, ns.Ledger.Amend(guild, award, { outcome = "nope" }, T0 + 6, OFFICER)) == "outcome",
+        "an unknown outcome is refused")
+
+    -- To the bank: no GP, written as 0 for the clients that read the GP alone.
+    local bank = ns.Ledger.Amend(guild, award, { outcome = "bank" }, T0 + 7, OFFICER)
+    assert(bank)
+    check(guild.entries[bank].amount == 0 and guild.entries[bank].players[1] == P2, "the winner kept, 0 GP written")
+    check(near(ns.Standings.Balances(guild, main)[P2].gp, 0) and ns.Sessions.Loot(guild, id)[1].amount == nil,
+        "the bank charges nothing")
+    check(ns.Ledger.Amended(guild.entries[award], guild.entries[bank]).kind == "loot", "read as a loot entry")
+
+    -- Undone: the amend before counts again; then the first award once both are undone.
+    check(select(2, ns.Ledger.Revert(guild, award, T0 + 8, OFFICER)) == "amended", "the award can't be undone under its amends")
+    ns.Ledger.Revert(guild, bank, T0 + 8, OFFICER)
+    check(near(ns.Standings.Balances(guild, main)[P2].gp, 50), "undoing the last amend brings the one before back")
+    ns.Ledger.Revert(guild, edit, T0 + 9, OFFICER)
+    b = ns.Standings.Balances(guild, main)
+    check(near(b[P1].gp, 100) and near(b[P2].gp, 0) and ns.Sessions.Loot(guild, id)[1].entry.use == "tank",
+        "and the award as it was")
+
+    -- A bank award amended to need charges GP.
+    local given = ns.Ledger.Award(guild, main, P3, helm, "bank", nil, T0 + 10, OFFICER, { session = id })
+    assert(given)
+    ns.Ledger.Amend(guild, given, { outcome = "need", amount = 80 }, T0 + 11, OFFICER)
+    check(near(ns.Standings.Balances(guild, main)[P3].gp, 90), "a bank award amended to need charges its GP")
+end
+
+-- An award at a temporary price, amended: it keeps following the price -----------------------------
+
+do
+    local guild, main = fresh()
+    local token = "|cffa335ee|Hitem:12345::::|h[Token]|h|r"
+    local rules = ns.Rulesets.DEFAULT
+    ns.Rulesets.SetItemPrice(guild, rules, 12345, 120, T0 + 1, OFFICER, true)
+    local award = ns.Ledger.Award(guild, main, P1, token, "need", 120, T0 + 2, OFFICER, { temporary = true })
+    assert(award)
+    ns.Ledger.Amend(guild, award, { player = P2, outcome = "need", amount = 120 }, T0 + 3, OFFICER)
+    local awards = ns.Rulesets.TemporaryAwards(guild)
+    check(#awards == 1 and awards[1].player == P2, "still at a temporary price, for its new winner")
+    ns.Rulesets.SetItemPrice(guild, rules, 12345, 200, T0 + 4, OFFICER)
+    check(ns.Rulesets.FixAwards(guild, rules, 12345, T0 + 4, OFFICER) == 1, "confirmed")
+    local b = ns.Standings.Balances(guild, main)
+    check(near(b[P2].gp, 200) and near(b[P1] and b[P1].gp or 0, 0), "the price confirmed keeps the new winner")
+    check(#ns.Rulesets.TemporaryAwards(guild) == 0, "no longer temporary")
+    -- Amended again: still confirmed.
+    ns.Ledger.Amend(guild, award, { outcome = "offSpec", amount = 100 }, T0 + 5, OFFICER)
+    check(#ns.Rulesets.TemporaryAwards(guild) == 0, "an amend keeps the price confirmed")
+
+    -- An amend that only brought the GP to the price (0.6): the award's winner and outcome kept.
+    local old = ns.Ledger.Award(guild, main, P3, token, "need", 120, T0 + 6, OFFICER, { temporary = true })
+    assert(old)
+    local fields = ns.Ledger.AwardValues(guild.entries[old], { amount = 150, confirmed = true })
+    check(fields.player == P3 and fields.outcome == "need" and fields.amount == 150 and not fields.temporary,
+        "an amend of the GP alone keeps the winner and outcome")
 end
 
 -- The chain -------------------------------------------------------------------------------------
