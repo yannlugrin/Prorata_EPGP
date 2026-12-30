@@ -1789,6 +1789,7 @@ window.WhenLabel:SetText(L["When it drops"])
 window.When = Dialogs.CreateDropdown(window, 220)
 window.When:SetPoint("LEFT", window.WhenLabel, "RIGHT", 10, 0)
 window.When:SetSelectionText(function()
+    if not ns.data then return L["Roll as usual"] end
     local guild = Current.Guild()
     local mark, source
     if selected then mark, source = markOf(guild, selected) end
