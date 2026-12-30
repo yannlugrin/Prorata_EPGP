@@ -8,7 +8,8 @@ local Current = ns.Current
 local Prices = ns.Prices
 
 -- The award dialog: an item to a player of the group or of a roster, at its price for the outcome; in a raid, or after
--- it to fix a forgotten award. Disenchant and bank go to the winner too, without GP.
+-- it to fix a forgotten award. Disenchant and bank go to the winner too, without GP. It also edits an award: its
+-- winner, outcome, GP and use, in one amend (Ledger.Amend); its roster and item stay.
 ---@class Prorata.AwardDialog
 local Award = {}
 ns.AwardDialog = Award
@@ -22,15 +23,19 @@ local ROW_HEIGHT = 20
 -- The lines' middles, below the dialog's top.
 local ROSTER_Y, ITEM_Y, INFO_Y, WINNER_Y, STANDING_Y = -44, -76, -102, -134, -158
 local OUTCOMES_TOP = -176
-local USE_Y, GP_Y, PREVIEW_Y, LAST_Y = -330, -360, -392, -428
-local NO_GP = { disenchant = true, bank = true }
+-- Below the outcomes, which are two rows longer when editing an award.
+local USE_Y, GP_Y, PREVIEW_Y, LAST_Y = -26, -56, -88, -124
+local NO_GP = { disenchant = true, bank = true, given = true, random = true }
 
+-- Given and random: only when editing an award made so, or to make it so.
 local OUTCOMES = {
     { key = "need", label = L["Need"] },
     { key = "offSpec", label = L["Off-spec"] },
     { key = "greed", label = L["Greed"] },
     { key = "disenchant", label = L["Disenchant"] },
     { key = "bank", label = L["Bank"] },
+    { key = "given", label = L["Given"], edit = true },
+    { key = "random", label = L["Random"], edit = true },
 }
 
 ---@class Prorata.AwardState
@@ -46,6 +51,7 @@ local OUTCOMES = {
 ---@field temporaryPrice boolean an item without a price: the GP typed kept as its price, temporary; ticked again for
 ---each item
 ---@field temporaryPriceItem string? the item it was ticked again for
+---@field amend string? the award edited, by ID; nil for a new award
 
 ---@type Prorata.AwardState
 local state = { outcome = "need", tank = false, offHand = false, edited = false, locked = false, temporaryPrice = true }
@@ -146,6 +152,9 @@ dialog.LinkInput:SetScript("OnMouseUp", function(self)
     if GetCursorInfo() then receiveDrag(self) end
 end)
 ns.Skin.Apply(function(S) S.EditBox(dialog.LinkInput) end)
+-- Editing an award: its item, which stays, in place of the field.
+dialog.ItemName = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+Dialogs.Place(dialog.ItemName, dialog, ITEM_Y)
 
 -- Shift-clicking an item, the field having the focus, puts its link there.
 local function insertLink(text)
@@ -175,7 +184,9 @@ dialog.ItemDetail:SetWordWrap(false)
 
 ---@param player Prorata.AwardCandidate?
 local function setWinner(player)
-    state.winner, state.edited = player and player.guid, false
+    state.winner = player and player.guid
+    -- Editing an award: a GP typed stays for another winner.
+    if not state.amend then state.edited = false end
     if player and player.member then Current.Record(Current.Guild(), { player.member }) end
     dialog:Refresh()
 end
@@ -251,8 +262,25 @@ local columnsWidth = Lists.LayOut(COLUMNS)
 local outcomesInset = CreateFrame("Frame", nil, dialog, "InsetFrameTemplate")
 outcomesInset:SetPoint("TOPLEFT", Dialogs.SIDE - 4, OUTCOMES_TOP)
 outcomesInset:SetPoint("TOPRIGHT", -Dialogs.SIDE + 4, OUTCOMES_TOP)
-outcomesInset:SetHeight(4 + 18 + 2 + #OUTCOMES * ROW_HEIGHT + 4)
 ns.Skin.Apply(function(S) S.Inset(outcomesInset) end)
+
+---The outcomes' height for that many rows.
+---@param rows integer
+---@return number
+local function outcomesHeight(rows)
+    return 4 + 18 + 2 + rows * ROW_HEIGHT + 4
+end
+local NEW_ROWS = 0
+for _, outcome in ipairs(OUTCOMES) do
+    if not outcome.edit then NEW_ROWS = NEW_ROWS + 1 end
+end
+outcomesInset:SetHeight(outcomesHeight(NEW_ROWS))
+
+-- What is below the outcomes, placed from their bottom, as wide as the dialog.
+local lower = CreateFrame("Frame", nil, dialog)
+lower:SetPoint("TOPLEFT", outcomesInset, "BOTTOMLEFT", -(Dialogs.SIDE - 4), 0)
+lower:SetPoint("TOPRIGHT", outcomesInset, "BOTTOMRIGHT", Dialogs.SIDE - 4, 0)
+lower:SetHeight(1)
 
 local outcomesHeader = Lists.CreateHeader(outcomesInset, { key = "outcome", label = L["Outcome"], left = 8 }, COLUMNS,
     columnsWidth)
@@ -285,24 +313,24 @@ end
 -- Use and GP -------------------------------------------------------------------------------------
 
 -- Hunter from the winner's class; tank and off-hand ticked by hand.
-dialog.UseLabel = Dialogs.AddLabel(dialog, L["Use"], USE_Y)
+dialog.UseLabel = Dialogs.AddLabel(lower, L["Use"], USE_Y)
 dialog.Hunter = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-Dialogs.Place(dialog.Hunter, dialog, USE_Y)
+Dialogs.Place(dialog.Hunter, lower, USE_Y)
 dialog.Hunter:SetText(L["Hunter, by their class"])
-dialog.Tank = Dialogs.CreateCheckbox(dialog, L["Tank"], dialog, "TOPLEFT", Dialogs.CONTROL_LEFT, USE_Y)
+dialog.Tank = Dialogs.CreateCheckbox(dialog, L["Tank"], lower, "TOPLEFT", Dialogs.CONTROL_LEFT, USE_Y)
 dialog.Tank:SetScript("OnClick", function(self)
     state.tank, state.edited = self:GetChecked(), false
     dialog:Refresh()
 end)
-dialog.OffHand = Dialogs.CreateCheckbox(dialog, L["Off-hand"], dialog, "TOPLEFT", Dialogs.CONTROL_LEFT + 110, USE_Y)
+dialog.OffHand = Dialogs.CreateCheckbox(dialog, L["Off-hand"], lower, "TOPLEFT", Dialogs.CONTROL_LEFT + 110, USE_Y)
 dialog.OffHand:SetScript("OnClick", function(self)
     state.offHand, state.edited = self:GetChecked(), false
     dialog:Refresh()
 end)
 
-dialog.GPLabel = Dialogs.AddLabel(dialog, L["GP"], GP_Y)
+dialog.GPLabel = Dialogs.AddLabel(lower, L["GP"], GP_Y)
 dialog.GP = Dialogs.CreateInput(dialog, 70, GP_LETTERS)
-Dialogs.PlaceInput(dialog.GP, dialog, GP_Y)
+Dialogs.PlaceInput(dialog.GP, lower, GP_Y)
 dialog.GP:SetScript("OnTextChanged", function(self, userInput)
     if not userInput then return end
     state.gp, state.edited = ns.Prices.Parse(self:GetText()), true
@@ -331,16 +359,23 @@ end)
 
 -- The line the group will read.
 dialog.Preview = dialog:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-dialog.Preview:SetPoint("LEFT", dialog, "TOPLEFT", Dialogs.SIDE, PREVIEW_Y)
-dialog.Preview:SetPoint("RIGHT", dialog, "TOPRIGHT", -Dialogs.SIDE, PREVIEW_Y)
+dialog.Preview:SetPoint("LEFT", lower, "TOPLEFT", Dialogs.SIDE, PREVIEW_Y)
+dialog.Preview:SetPoint("RIGHT", lower, "TOPRIGHT", -Dialogs.SIDE, PREVIEW_Y)
 dialog.Preview:SetJustifyH("LEFT")
 dialog.Preview:SetWordWrap(false)
 
 -- Last award -------------------------------------------------------------------------------------
 
 dialog.LastAward = Dialogs.CreateLastAward(dialog, function() return state.roster end)
-dialog.LastAward.UndoButton:SetPoint("RIGHT", dialog, "TOPRIGHT", -Dialogs.SIDE, LAST_Y)
-dialog.LastAward:SetPoint("LEFT", dialog, "TOPLEFT", Dialogs.SIDE, LAST_Y)
+dialog.LastAward.UndoButton:SetPoint("RIGHT", lower, "TOPRIGHT", -Dialogs.SIDE, LAST_Y)
+dialog.LastAward:SetPoint("LEFT", lower, "TOPLEFT", Dialogs.SIDE, LAST_Y)
+
+-- Editing: the award as it is, in its place.
+dialog.Was = dialog:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+dialog.Was:SetPoint("LEFT", lower, "TOPLEFT", Dialogs.SIDE, LAST_Y)
+dialog.Was:SetPoint("RIGHT", lower, "TOPRIGHT", -Dialogs.SIDE, LAST_Y)
+dialog.Was:SetJustifyH("LEFT")
+dialog.Was:SetWordWrap(false)
 
 -- Buttons ----------------------------------------------------------------------------------------
 
@@ -401,6 +436,31 @@ local function chosenUse(guild, slot, outcome)
     if uses.offHand and state.offHand then return "offHand" end
 end
 
+---The award edited as it is now (Ledger.AwardNow); nil for a new award, or once it is undone.
+---@param guild Prorata.Guild
+---@return Prorata.Entry?
+local function edited(guild)
+    return state.amend and (ns.Ledger.AwardNow(guild, state.amend)) or nil
+end
+
+---Whether the award as the dialog has it changes the award edited: its winner, outcome, GP or use.
+---@param award Prorata.AwardLine
+---@param now Prorata.Entry
+---@return boolean
+local function changes(award, now)
+    return award.players[1] ~= now.players[1] or award.outcome ~= now.outcome or award.amount ~= now.amount
+        or award.use ~= now.use
+end
+
+---The GP for the outcome and the use, from the item's price; nil without one.
+---@param guild Prorata.Guild
+---@return number?
+local function priceGP(guild)
+    local item = Current.Item(state.link)
+    local price = Current.Price(rulesetOf(guild), state.link, chosenUse(guild, item and item.slot))
+    return price and Prices.ForOutcome(Prices.Settings(rulesetOf(guild)), price, state.outcome) or nil
+end
+
 ---The award the dialog would write, or nil while something is missing.
 ---@param guild Prorata.Guild
 ---@return Prorata.AwardLine?
@@ -416,10 +476,31 @@ local function pending(guild)
         amount = not NO_GP[state.outcome] and state.gp or nil }
 end
 
+---Saves the award edited: one amend with its winner, outcome, GP and use; said in chat and to the group as a change.
+---@param guild Prorata.Guild
+---@param award Prorata.AwardLine
+local function saveEdit(guild, award)
+    local id, before = state.amend, edited(guild)
+    if not id or not before or not changes(award, before) or not Current.CanUndo(guild, guild.entries[id]) then return end
+    if not ns.Ledger.Amend(guild, id, { player = award.players[1], outcome = award.outcome, amount = award.amount,
+            use = award.use }, Current.Now(), Current.Player()) then
+        return
+    end
+    local text = Dialogs.ChangedText(guild, before, award)
+    ns.Print(text)
+    Dialogs.Announce(text)
+    dialog:Hide()
+    ns.Changed()
+end
+
 dialog.AwardButton:SetScript("OnClick", function()
     local guild = Current.Guild()
     local award = pending(guild)
     if not award or not state.roster then return end
+    if state.amend then
+        saveEdit(guild, award)
+        return
+    end
     -- Without a price: the price this GP is the share of, to keep, temporary while ticked.
     local settings = Prices.Settings(rulesetOf(guild))
     local share = Prices.Share(settings, award.outcome)
@@ -453,6 +534,19 @@ end)
 ---Shows the roster, the item, the winner, the outcomes with their GP, the use, the GP and the last award.
 function dialog:Refresh()
     local guild = Current.Guild()
+    -- The award edited, undone since: nothing left to edit.
+    local now = edited(guild)
+    if state.amend and not now then
+        self:Hide()
+        return
+    end
+    -- Editing: its title and button, and every outcome.
+    self:SetTitle(now and L["Edit an award"] or L["Award an item"])
+    self.AwardButton:SetText(now and L["Save"] or L["Award"])
+    Dialogs.FitButton(self.AwardButton)
+    local rows = now and #OUTCOMES or NEW_ROWS
+    outcomesInset:SetHeight(outcomesHeight(rows))
+    self:SetHeight(HEIGHT + (rows - NEW_ROWS) * ROW_HEIGHT)
     if state.roster and (not guild.rosters[state.roster] or guild.rosters[state.roster].archived) then
         -- A roster given and archived since: nothing left to award in.
         if state.locked then
@@ -474,7 +568,10 @@ function dialog:Refresh()
         or session == ns.Sessions.RoleOf(guild, Current.Player()) and L["your session's roster"]
         or L["in an open session"])
 
-    -- The item.
+    -- The item: chosen for a new award, kept for one edited.
+    self.LinkInput:SetShown(not now)
+    self.ItemName:SetShown(now ~= nil)
+    self.ItemName:SetText(state.link or "")
     local item = Current.Item(state.link)
     if state.link then
         local _, _, quality, _, _, _, _, _, equipLoc, texture = C_Item.GetItemInfo(state.link)
@@ -521,6 +618,7 @@ function dialog:Refresh()
     for _, outcome in ipairs(OUTCOMES) do
         local outcomePrice = Current.Price(rulesetOf(guild), state.link, chosenUse(guild, item and item.slot, outcome.key))
         local row = self.OutcomeRows[outcome.key]
+        row:SetShown(now ~= nil or not outcome.edit)
         row.Selected:SetShown(state.outcome == outcome.key)
         if NO_GP[outcome.key] then
             row.share:SetText("–")
@@ -554,23 +652,38 @@ function dialog:Refresh()
     if state.link ~= state.temporaryPriceItem then state.temporaryPrice, state.temporaryPriceItem = true, state.link end
     self.KeepPrice:SetChecked(state.temporaryPrice)
     Lists.SetAllowed(self.KeepPrice, "config", not NO_GP[state.outcome] and Prices.Share(settings, state.outcome) > 0,
-        not noGP and state.link ~= nil and price == nil and not setPrice)
+        not now and not noGP and state.link ~= nil and price == nil and not setPrice)
 
-    -- The line the group will read.
+    -- The line the group will read; editing, once something changes.
     local award = pending(guild)
-    if award and ns.Current.InGroup() then
-        self.Preview:SetText(L["Group chat: %s"]:format("Prorata: " .. Dialogs.AwardedText(guild, award)))
-    elseif award then
+    local changed = award ~= nil and (not now or changes(award, now))
+    local line = award and (now and Dialogs.ChangedText(guild, now, award) or Dialogs.AwardedText(guild, award))
+    if changed and ns.Current.InGroup() then
+        self.Preview:SetText(L["Group chat: %s"]:format("Prorata: " .. line))
+    elseif changed then
         self.Preview:SetText(L["Not in a group: no chat line."])
     else
         self.Preview:SetText("")
     end
 
-    -- The last award, to undo.
-    Dialogs.ShowLastAward(self.LastAward, guild, state.roster)
+    -- The last award, to undo; editing, the award as it is.
+    if now then
+        self.LastAward:Hide()
+        self.LastAward.UndoButton:Hide()
+        self.Was:SetText(L["Was: %s"]:format(Dialogs.AwardText(guild, now)))
+        self.Was:Show()
+    else
+        self.Was:Hide()
+        Dialogs.ShowLastAward(self.LastAward, guild, state.roster)
+    end
 
-    ns.Lists.SetAllowed(self.AwardButton, "epgp", award ~= nil, nil, Current.SessionRole(guild, state.roster) ~= nil)
-    if not state.roster then
+    -- Editing: by whoever may undo the award.
+    local granted = now and Current.CanUndo(guild, guild.entries[state.amend])
+        or not now and Current.SessionRole(guild, state.roster) ~= nil
+    ns.Lists.SetAllowed(self.AwardButton, "epgp", changed, nil, granted)
+    if now and award and not changed then
+        self.Status:SetText(L["Change the winner, the outcome or the GP."])
+    elseif not state.roster then
         self.Status:SetText(L["Choose the roster."])
     elseif not state.link then
         self.Status:SetText(L["Shift-click the item into its field."])
@@ -592,11 +705,30 @@ end
 ---@param winner string? the winner's GUID
 function Award.Open(link, outcome, roster, winner)
     local guild = Current.Guild()
+    state.amend = nil
     state.roster, state.locked = roster or Current.AwardRoster(guild), roster ~= nil
     state.link, state.winner, state.edited, state.outcome = link, winner, false, outcome or "need"
     state.tank, state.offHand = false, false
     dialog.LinkInput:SetText(link or "")
     nameInput:SetText(winner and ns.Characters.Name(guild, winner) or "")
+    dialog:Show()
+    dialog:Refresh()
+end
+
+---Opens the dialog on an award to edit (History, the Raid and Raids tabs): its winner, outcome, GP and use as it is now;
+---its roster and item stay. Its GP is the item's price for them, unless the award's differs: then as typed.
+---@param id string the award
+function Award.Edit(id)
+    local guild = Current.Guild()
+    local now = ns.Ledger.AwardNow(guild, id)
+    if not now then return end
+    state.amend, state.roster, state.locked = id, now.roster, true
+    state.link, state.winner, state.outcome = now.item, now.players[1], now.outcome
+    state.tank, state.offHand = now.use == "tank", now.use == "offHand"
+    state.edited = false
+    if not NO_GP[now.outcome] and now.amount ~= priceGP(guild) then state.gp, state.edited = now.amount, true end
+    dialog.LinkInput:SetText("")
+    nameInput:SetText(ns.Characters.Name(guild, now.players[1]))
     dialog:Show()
     dialog:Refresh()
 end

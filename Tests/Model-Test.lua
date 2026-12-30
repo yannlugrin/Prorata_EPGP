@@ -1380,6 +1380,13 @@ do
     check(near(ns.Standings.Balances(guild, main)[P2].gp, 0) and ns.Sessions.Loot(guild, id)[1].amount == nil,
         "the bank charges nothing")
     check(ns.Ledger.Amended(guild.entries[award], guild.entries[bank]).kind == "loot", "read as a loot entry")
+    local now, step, before = ns.Ledger.AwardNow(guild, award)
+    check(now and now.outcome == "bank" and now.players[1] == P2 and step == bank and before
+        and before.outcome == "offSpec" and before.amount == 50,
+        "as it stands: banked; an undo takes back the bank amend, back to off-spec")
+    check(ns.Ledger.LastAward(guild, main) == later, "an amend isn't the last award")
+    now, step, before = ns.Ledger.AwardNow(guild, later)
+    check(now == guild.entries[later] and step == later and before == nil, "an award never amended: itself")
 
     -- Undone: the amend before counts again; then the first award once both are undone.
     check(select(2, ns.Ledger.Revert(guild, award, T0 + 8, OFFICER)) == "amended", "the award can't be undone under its amends")
@@ -1389,6 +1396,10 @@ do
     b = ns.Standings.Balances(guild, main)
     check(near(b[P1].gp, 100) and near(b[P2].gp, 0) and ns.Sessions.Loot(guild, id)[1].entry.use == "tank",
         "and the award as it was")
+    now, step = ns.Ledger.AwardNow(guild, award)
+    check(now == guild.entries[award] and step == award, "its amends undone: the award itself")
+    ns.Ledger.Revert(guild, award, T0 + 9, OFFICER)
+    check(ns.Ledger.AwardNow(guild, award) == nil, "undone: nothing")
 
     -- A bank award amended to need charges GP.
     local given = ns.Ledger.Award(guild, main, P3, helm, "bank", nil, T0 + 10, OFFICER, { session = id })

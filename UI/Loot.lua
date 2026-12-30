@@ -142,17 +142,14 @@ local function responseLabel(item, response)
     return RESPONSE_TEXTS[response]
 end
 
----The item's award, when written and not undone.
+---The item's award, when written and not undone: as its last change makes it (Ledger.AwardNow), to read.
 ---@param guild Prorata.Guild
 ---@param item Prorata.LootItem
 ---@return Prorata.Entry?
 local function awardOf(guild, item)
-    local entry = item.entry and guild.entries[item.entry]
-    if not entry then return nil end
-    if ns.Ledger.RevertedSet(guild, entry.roster)[item.entry] then
-        item.entry = nil
-        return nil
-    end
+    if not item.entry then return nil end
+    local entry = ns.Ledger.AwardNow(guild, item.entry)
+    if not entry then item.entry = nil end
     return entry
 end
 
@@ -365,8 +362,7 @@ end
 ---@return boolean
 local function canUndo(item)
     local guild = Current.Guild()
-    local entry = awardOf(guild, item)
-    return entry ~= nil and Current.CanUndo(guild, entry) and (ns.Ledger.CanRevert(guild, item.entry))
+    return awardOf(guild, item) ~= nil and Dialogs.CanUndoAward(guild, item.entry --[[@as string]])
 end
 
 -- Defined with the award, which it takes back: undoes an item's award, asked first.
@@ -577,7 +573,10 @@ local function initItemRow(row, item)
                 local clicked = self.item
                 MenuUtil.CreateContextMenu(self, function(_, root)
                     if canUndo(clicked) then
-                        root:CreateButton(L["Undo the award"], function() undoAward(clicked) end)
+                        -- A changed award: its last change first.
+                        local changed = select(3, ns.Ledger.AwardNow(Current.Guild(), clicked.entry)) ~= nil
+                        root:CreateButton(changed and L["Undo the change of the award"] or L["Undo the award"],
+                            function() undoAward(clicked) end)
                     end
                     root:CreateButton(L["Remove from the list"], function() removeItem(clicked) end)
                 end)
@@ -1035,24 +1034,27 @@ window.Others = Dialogs.CreateDropdown(window, 170)
 window.Others:SetPoint("LEFT", window.AwardButton, "RIGHT", 8, 0)
 window.Others:SetDefaultText(L["Other award"])
 
--- An item's award undone, from its right-click menu, asked first: the item comes back without a winner, chosen.
+-- An item's award undone, from its right-click menu, asked first: the item comes back without a winner, chosen. A
+-- changed award: its last change undone, the award as it was before back.
 undoAward = function(item)
     local guild = Current.Guild()
-    local entry = awardOf(guild, item)
-    if not entry or not canUndo(item) then return end
+    if not awardOf(guild, item) or not canUndo(item) then return end
     local id = item.entry --[[@as string]]
+    local question = Dialogs.UndoQuestion(guild, id)
+    if not question then return end
     -- The question is shown as a format: its % doubled.
-    local question = L["Undo the award? %s"]:format(Dialogs.AwardText(guild, entry))
     StaticPopup_ShowGenericConfirmation((question:gsub("%%", "%%%%")), function()
         -- The same award, still there.
         if item.entry ~= id or not canUndo(item) then return end
         guild = Current.Guild()
-        if not ns.Ledger.Revert(guild, id, Current.Now(), Current.Player()) then return end
-        local text = L["Award undone: %s"]:format(Dialogs.AwardText(guild, guild.entries[id]))
-        ns.Print(text)
-        Dialogs.Announce(text)
+        local winner = awardOf(guild, item).players[1]
+        local undone = Dialogs.UndoAward(guild, id)
+        if not undone then
+            ns.Changed()
+            return
+        end
         -- Given already: whoever got it keeps it until the item is awarded again, then trades it.
-        if item.given or item.traded then item.holder, item.traded = guild.entries[id].players[1], nil end
+        if item.given or item.traded then item.holder, item.traded = winner, nil end
         if item.holder and item.holder ~= Current.Player() then
             Comm.Send(Loot.HandOverMessage(item.drop, nil))
         end

@@ -325,6 +325,21 @@ Some items in your bags help; a few players in a group, a hunter among them, are
 - *Undo last award*: the game's Yes/No first, "Undo your last award? [item] to Name (need, 224 GP)"; No changes nothing. Yes: "Award undone: …" in chat (and group chat in a group); the GP is taken back; the lines show the award before it, or "No award of yours in this roster yet." with the button disabled.
 - Choosing another roster in the dialog: the winner's standing, the last award and the award itself follow it.
 
+## Editing an award
+
+In a sandbox (nothing reaches the ledger), two accounts in a group. With the Award dialog, award an item to your friend: *Need*, at its formula GP.
+
+- History: click the award: *Edit* left of *Undo*. Click a session EP or a correction: no *Edit*. On your friend's client (no *Handle EP and GP*): no *Edit*.
+- *Edit*: the dialog is titled "Edit an award", the roster and the item as text, your friend as winner, *Need* lit, the GP "from the formula". The outcomes list *Given* and *Random* too, "No GP", and the dialog is two rows taller. At the bottom: "Was: [item] to <friend> (need, 84 GP)", no *Undo last award*. *Save* disabled, the status "Change the winner, the outcome or the GP."
+- Pick yourself as winner: the preview "Group chat: Prorata: Award changed: [item], need, 84 GP to <friend> → need, 84 GP to <you>". *Save*: the same line in your chat and in group chat (your friend sees it), and the dialog closes. Standings: the GP is off your friend and on you. History: "Amended: …" with you. Your player card lists the item, your friend's doesn't.
+- *Edit* again (on the award or on its "Amended" line), *Bank*: the GP line goes, the preview ends "→ bank to <you>". *Save*: no GP charged any more. *Given* and *Random* the same.
+- *Edit* again, *Need*, type 50: "typed". Pick your friend: 50 stays.
+- *Undo last award* after an edit: its line shows the award as changed; the question "Undo the change of this award? Award changed: …, <now> → <before>". Yes: "Award changed: …" back, in chat and group chat. The award is still there, as before the edit.
+- Loot window: award an item there (*Other award* › *Bank*), edit it in History to your friend. The row shows your friend. Right-click it: *Undo the change of the award*; Yes: the row shows the bank's player again. Right-click: *Undo the award* undoes it whole.
+- With the edit dialog open, undo the award from History: the dialog closes.
+- *Award* in the Standings tab after an edit: "Award an item", the item field, five outcomes, *Award*.
+- Raid and Raids tabs (three accounts, a sandbox raid): right-click an item › *Edit the award*; an undone item: no menu; your friend's client: no menu. End the raid, edit an award: the Raids tab lists it in that raid with its new winner.
+
 ## Loot window
 
 Some items in your bags help; a group of a few players, a hunter among them, is best. Lower *Loot window: items from* (Options › AddOns › Prorata › Loot) to Uncommon to try it on green items.

@@ -324,6 +324,17 @@ local function initItemRow(row, line)
         row:SetScript("OnEnter", showItemTooltip)
         row:SetScript("OnLeave", GameTooltip_Hide)
         Lists.OpenCardOnClick(row, function(self) return self.line.entry.players[1] end)
+        -- Right-click: the award edited (its winner, outcome, GP and use), by whoever may undo it.
+        row:HookScript("OnMouseUp", function(self, button)
+            if button ~= "RightButton" or not self:IsMouseOver() then return end
+            local guild, id = Current.Guild(), self.line.id
+            local award = guild.entries[id]
+            local roster = award and guild.rosters[award.roster]
+            if self.line.undone or not roster or roster.archived or not Current.CanUndo(guild, award) then return end
+            MenuUtil.CreateContextMenu(self, function(_, root)
+                root:CreateButton(L["Edit the award"], function() ns.AwardDialog.Edit(id) end)
+            end)
+        end)
     end
     row.line = line
     local guild, entry = Current.Guild(), line.entry

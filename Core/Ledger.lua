@@ -733,6 +733,27 @@ function Ledger.Amended(entry, amend)
     return copy
 end
 
+---An award as it stands, to read (Ledger.Amended): as its last amend not undone makes it; the step an undo takes
+---back, that amend or the award itself; and the award as it was before that amend. Nil once the award is undone.
+---@param guild Prorata.Guild
+---@param id string the award
+---@return Prorata.Entry? now
+---@return string? step
+---@return Prorata.Entry? before nil when the award has no amend
+function Ledger.AwardNow(guild, id)
+    local entry = guild.entries[id]
+    if not entry then return nil end
+    local reverted = Ledger.RevertedSet(guild, entry.roster)
+    if reverted[id] then return nil end
+    local last, previous
+    for _, other in ipairs(Ledger.Entries(guild, entry.roster)) do
+        local amend = guild.entries[other]
+        if amend.kind == "amend" and amend.target == id and not reverted[other] then previous, last = last, other end
+    end
+    if not last then return entry, id end
+    return Ledger.Amended(entry, guild.entries[last]), last, Ledger.Amended(entry, previous and guild.entries[previous])
+end
+
 ---The last amend of each of the roster's entries, not reverted, by the amended entry's ID.
 ---@param guild Prorata.Guild
 ---@param roster string
@@ -1143,7 +1164,7 @@ function Ledger.LastByAuthor(guild, roster, author)
     end
 end
 
----The roster's last award, not reverted: by the author given, or by anyone.
+---The roster's last award, not reverted, an amend not being one: by the author given, or by anyone.
 ---@param guild Prorata.Guild
 ---@param roster string
 ---@param author string?
@@ -1153,7 +1174,9 @@ function Ledger.LastAward(guild, roster, author)
     local ids = Ledger.Entries(guild, roster)
     for i = #ids, 1, -1 do
         local entry = guild.entries[ids[i]]
-        if entry.outcome and not reverted[ids[i]] and (not author or entry.author == author) then return ids[i] end
+        if Ledger.IsAward(entry) and not reverted[ids[i]] and (not author or entry.author == author) then
+            return ids[i]
+        end
     end
 end
 

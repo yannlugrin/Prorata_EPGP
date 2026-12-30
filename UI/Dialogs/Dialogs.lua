@@ -375,19 +375,65 @@ function Dialogs.AwardedText(guild, award)
     return L["%s awarded to %s (%s)"]:format(award.item, ns.Characters.Name(guild, award.players[1]), awardDetail(award))
 end
 
----Undoes your last award in the roster, and says so in chat and to the group.
+---An award changed, as chat says it: "Award changed: [item], need, 84 GP to Name → off-spec, 42 GP to Other".
+---@param guild Prorata.Guild
+---@param before Prorata.AwardLine|Prorata.Entry
+---@param after Prorata.AwardLine|Prorata.Entry
+---@return string
+function Dialogs.ChangedText(guild, before, after)
+    local function side(award)
+        return L["%s to %s"]:format(awardDetail(award), ns.Characters.Name(guild, award.players[1]))
+    end
+    return L["Award changed: %s, %s → %s"]:format(after.item, side(before), side(after))
+end
+
+---What undoing an award would do, for its question: the award, or its last change, back to how it was before.
+---@param guild Prorata.Guild
+---@param id string the award
+---@param format string? the question for the award itself, "Undo the award? %s" by default
+---@return string? question nil once undone
+function Dialogs.UndoQuestion(guild, id, format)
+    local now, _, before = ns.Ledger.AwardNow(guild, id)
+    if not now then return nil end
+    if before then return L["Undo the change of this award? %s"]:format(Dialogs.ChangedText(guild, now, before)) end
+    return (format or L["Undo the award? %s"]):format(Dialogs.AwardText(guild, now))
+end
+
+---Whether the player may undo an award: its step in effect (Ledger.AwardNow), its last change or itself, by
+---Current.CanUndo and Ledger.CanRevert.
+---@param guild Prorata.Guild
+---@param id string the award
+---@return boolean
+function Dialogs.CanUndoAward(guild, id)
+    local _, step = ns.Ledger.AwardNow(guild, id)
+    return step ~= nil and ns.Current.CanUndo(guild, guild.entries[step]) and (ns.Ledger.CanRevert(guild, step))
+end
+
+---Undoes an award, its last change first: the award as it was before it comes back. Says so in chat and to the
+---group.
+---@param guild Prorata.Guild
+---@param id string the award
+---@return boolean? undone the award itself was undone, not a change of it; nil when nothing was
+function Dialogs.UndoAward(guild, id)
+    local Current = ns.Current
+    local now, step, before = ns.Ledger.AwardNow(guild, id)
+    if not now or not step or not ns.Ledger.Revert(guild, step, Current.Now(), Current.Player()) then return nil end
+    local text = before and Dialogs.ChangedText(guild, now, before) or L["Award undone: %s"]:format(
+        Dialogs.AwardText(guild, now))
+    ns.Print(text)
+    Dialogs.Announce(text)
+    return before == nil
+end
+
+---Undoes your last award in the roster, its last change first, and says so in chat and to the group.
 ---@param guild Prorata.Guild
 ---@param roster string?
 ---@param expected string? the award meant: nothing is undone when the last one is another
----@return string? id the award undone
+---@return string? id the award undone, or changed back
 function Dialogs.UndoLastAward(guild, roster, expected)
-    local Current = ns.Current
-    local last = roster and ns.Ledger.LastAward(guild, roster, Current.Player())
+    local last = roster and ns.Ledger.LastAward(guild, roster, ns.Current.Player())
     if expected and last ~= expected then return nil end
-    if not last or not ns.Ledger.Revert(guild, last, Current.Now(), Current.Player()) then return nil end
-    local text = L["Award undone: %s"]:format(Dialogs.AwardText(guild, guild.entries[last]))
-    ns.Print(text)
-    Dialogs.Announce(text)
+    if not last or Dialogs.UndoAward(guild, last) == nil then return nil end
     return last
 end
 
@@ -408,9 +454,9 @@ function Dialogs.CreateLastAward(parent, getRoster, onUndone)
     last.UndoButton:SetScript("OnClick", function()
         local guild, roster = ns.Current.Guild(), getRoster()
         local id = roster and ns.Ledger.LastAward(guild, roster, ns.Current.Player())
-        if not id then return end
+        local question = id and Dialogs.UndoQuestion(guild, id, L["Undo your last award? %s"])
+        if not question then return end
         -- The question is shown as a format: its % doubled.
-        local question = L["Undo your last award? %s"]:format(Dialogs.AwardText(guild, guild.entries[id]))
         StaticPopup_ShowGenericConfirmation((question:gsub("%%", "%%%%")), function()
             -- The same award, still the last.
             if Dialogs.UndoLastAward(ns.Current.Guild(), roster, id) then
@@ -441,7 +487,8 @@ end
 ---@param roster string?
 function Dialogs.ShowLastAward(last, guild, roster)
     local id = roster and ns.Ledger.LastAward(guild, roster, ns.Current.Player())
-    local entry = id and guild.entries[id]
+    -- As its last change makes it.
+    local entry = id and ns.Ledger.AwardNow(guild, id)
     if entry then
         last.Text:SetText(L["Your last award, at %s:"]:format(date("%H:%M", entry.time)) .. "\n"
             .. Dialogs.AwardText(guild, entry))
@@ -451,7 +498,7 @@ function Dialogs.ShowLastAward(last, guild, roster)
     last.link = entry and entry.item or nil
     -- For a guild rank that handles EP and GP, or in an open session this player leads or is master looter of.
     last:SetShown(ns.Lists.SetAllowed(last.UndoButton, "epgp", entry ~= nil, nil,
-        entry ~= nil and ns.Current.CanUndo(guild, entry)))
+        id ~= nil and Dialogs.CanUndoAward(guild, id)))
 end
 
 ---Says it in raid or party chat, after "Prorata: ", and "[Sandbox]" in sandbox mode; nothing alone.

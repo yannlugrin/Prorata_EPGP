@@ -575,6 +575,24 @@ panel.UndoButton:SetScript("OnClick", function()
     end)
 end)
 
+---The award an entry chosen is or changes, to edit: an award, or an amend of one; nil once the award is undone.
+---@param guild Prorata.Guild
+---@param id string?
+---@return string? award
+local function awardToEdit(guild, id)
+    local entry = id and guild.entries[id]
+    if entry and entry.kind == "amend" then id, entry = entry.target, guild.entries[entry.target] end
+    if not entry or not Ledger.IsAward(entry) or not Ledger.AwardNow(guild, id) then return nil end
+    return id
+end
+
+-- An award chosen, or a change of it: its winner, outcome, GP and use, in the award dialog.
+panel.EditButton = Lists.CreateButton(footer.Content, L["Edit"])
+panel.EditButton:SetScript("OnClick", function()
+    local id = awardToEdit(Current.Guild(), selected)
+    if id then ns.AwardDialog.Edit(id) end
+end)
+
 -- A session left open (its leader gone to bed): an officer, or its leader, ends it from its history.
 panel.EndButton = Lists.CreateButton(footer.Content, L["End session"])
 panel.EndButton:SetScript("OnClick", function()
@@ -718,10 +736,17 @@ function panel:Refresh()
 
     local undoShown = Lists.SetAllowed(self.UndoButton, "epgp", (canUndo(guild, selected)),
         not guild.rosters[roster].archived, selected ~= nil and Current.CanUndo(guild, guild.entries[selected]))
+    -- Left of Undo: Edit, for an award chosen or a change of it, by whoever may undo it.
+    local editing = awardToEdit(guild, selected)
+    local editShown = Lists.SetAllowed(self.EditButton, "epgp", nil, editing ~= nil and not guild.rosters[roster].archived,
+        editing ~= nil and Current.CanUndo(guild, guild.entries[editing]))
+    self.EditButton:ClearAllPoints()
+    self.EditButton:SetPoint("RIGHT", undoShown and self.UndoButton or self.ExportButton, "LEFT", -4, 0)
     -- The session shown, still open: an officer or its leader ends it. Not undone: an undone one is over already.
     self.EndButton:SetShown(ns.SessionView.CanEnd(guild, sessionFilter))
     self.EndButton:ClearAllPoints()
-    self.EndButton:SetPoint("RIGHT", undoShown and self.UndoButton or self.ExportButton, "LEFT", -4, 0)
+    self.EndButton:SetPoint("RIGHT", editShown and self.EditButton or undoShown and self.UndoButton
+        or self.ExportButton, "LEFT", -4, 0)
 end
 
 ---Opens the History tab on an entry (the Audit tab): its roster chosen, every filter cleared, the entry chosen and
