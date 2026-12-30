@@ -400,7 +400,10 @@ function Current.GuildMembers()
     local list = {}
     local clubId = IsInGuild() and C_Club and C_Club.GetGuildClubId and C_Club.GetGuildClubId()
     if not clubId or not C_Club.GetClubMembers then return list end
-    for _, memberId in ipairs(C_Club.GetClubMembers(clubId) or {}) do
+    -- Secret while chat is locked down (battlegrounds, encounters): read as a list not loaded yet.
+    local ids = C_Club.GetClubMembers(clubId)
+    if not ids or issecretvalue(ids) then return list end
+    for _, memberId in ipairs(ids) do
         local info = C_Club.GetMemberInfo(clubId, memberId)
         if info and info.guid and info.name and not issecretvalue(info.guid) then
             local classInfo = info.classID and C_CreatureInfo and C_CreatureInfo.GetClassInfo(info.classID)
