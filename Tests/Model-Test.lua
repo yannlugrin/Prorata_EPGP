@@ -1360,9 +1360,12 @@ do
     check(guild.entries[edit].session == id and guild.entries[edit].use == nil,
         "the amend keeps the raid, and holds the use given, none here")
     local loot = ns.Sessions.Loot(guild, id)
-    check(#loot == 2 and loot[1].id == award and loot[1].entry.players[1] == P2 and loot[1].entry.outcome == "offSpec"
-        and loot[1].amount == 50 and not loot[1].undone and loot[2].id == later,
-        "the raid lists the award as amended, in its place")
+    check(#loot == 3 and loot[1].id == award and loot[1].changed and loot[1].entry.players[1] == P1
+        and loot[1].amount == 100 and not loot[1].undone,
+        "the raid lists the award as it was first, changed")
+    check(loot[2].id == award and not loot[2].changed and loot[2].entry.players[1] == P2
+        and loot[2].entry.outcome == "offSpec" and loot[2].amount == 50 and not loot[2].undone and loot[3].id == later,
+        "then as amended, in its place")
     check(#ns.Standings.Loot(guild, P2) == 1 and #ns.Standings.Loot(guild, P1) == 0,
         "the item is on the new winner's card, no longer on the first one's")
     check(ns.Sessions.Players(guild, id)[P2].entry ~= award, "an award is no session part")
@@ -1377,8 +1380,10 @@ do
     local bank = ns.Ledger.Amend(guild, award, { outcome = "bank" }, T0 + 7, OFFICER)
     assert(bank)
     check(guild.entries[bank].amount == 0 and guild.entries[bank].players[1] == P2, "the winner kept, 0 GP written")
-    check(near(ns.Standings.Balances(guild, main)[P2].gp, 0) and ns.Sessions.Loot(guild, id)[1].amount == nil,
-        "the bank charges nothing")
+    loot = ns.Sessions.Loot(guild, id)
+    check(near(ns.Standings.Balances(guild, main)[P2].gp, 0) and #loot == 4 and loot[1].changed and loot[2].changed
+        and loot[2].entry.outcome == "offSpec" and not loot[3].changed and loot[3].amount == nil,
+        "the bank charges nothing; each version before it listed, changed")
     check(ns.Ledger.Amended(guild.entries[award], guild.entries[bank]).kind == "loot", "read as a loot entry")
     local now, step, before = ns.Ledger.AwardNow(guild, award)
     check(now and now.outcome == "bank" and now.players[1] == P2 and step == bank and before
@@ -1394,8 +1399,9 @@ do
     check(near(ns.Standings.Balances(guild, main)[P2].gp, 50), "undoing the last amend brings the one before back")
     ns.Ledger.Revert(guild, edit, T0 + 9, OFFICER)
     b = ns.Standings.Balances(guild, main)
-    check(near(b[P1].gp, 100) and near(b[P2].gp, 0) and ns.Sessions.Loot(guild, id)[1].entry.use == "tank",
-        "and the award as it was")
+    loot = ns.Sessions.Loot(guild, id)
+    check(near(b[P1].gp, 100) and near(b[P2].gp, 0) and #loot == 2 and loot[1].entry.use == "tank"
+        and not loot[1].changed, "and the award as it was, its undone changes no longer listed")
     now, step = ns.Ledger.AwardNow(guild, award)
     check(now == guild.entries[award] and step == award, "its amends undone: the award itself")
     ns.Ledger.Revert(guild, award, T0 + 9, OFFICER)

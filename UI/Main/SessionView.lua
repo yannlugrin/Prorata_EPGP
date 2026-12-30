@@ -293,12 +293,13 @@ local ITEM_LEFT = 4 + TIME_WIDTH + 6
 ---@field gp FontString
 ---@field line Prorata.SessionItem
 
----The item's tooltip, and when its award was undone.
+---The item's tooltip, and when its award was undone, or changed since.
 ---@param row Prorata.RaidItemRow
 local function showItemTooltip(row)
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     GameTooltip:SetHyperlink(row.line.entry.item)
     if row.line.undone then GameTooltip:AddLine(L["This award was undone."], GRAY_FONT_COLOR:GetRGB()) end
+    if row.line.changed then GameTooltip:AddLine(L["This award was changed since."], GRAY_FONT_COLOR:GetRGB()) end
     GameTooltip:Show()
 end
 
@@ -324,13 +325,17 @@ local function initItemRow(row, line)
         row:SetScript("OnEnter", showItemTooltip)
         row:SetScript("OnLeave", GameTooltip_Hide)
         Lists.OpenCardOnClick(row, function(self) return self.line.entry.players[1] end)
-        -- Right-click: the award edited (its winner, outcome, GP and use), by whoever may undo it.
+        -- Right-click: the award edited (its winner, outcome, GP and use), by whoever may undo it; on its line as it
+        -- stands, not on a version changed since.
         row:HookScript("OnMouseUp", function(self, button)
             if button ~= "RightButton" or not self:IsMouseOver() then return end
             local guild, id = Current.Guild(), self.line.id
             local award = guild.entries[id]
             local roster = award and guild.rosters[award.roster]
-            if self.line.undone or not roster or roster.archived or not Current.CanUndo(guild, award) then return end
+            if self.line.undone or self.line.changed or not roster or roster.archived
+                or not Current.CanUndo(guild, award) then
+                return
+            end
             MenuUtil.CreateContextMenu(self, function(_, root)
                 root:CreateButton(L["Edit the award"], function() ns.AwardDialog.Edit(id) end)
             end)
@@ -344,11 +349,12 @@ local function initItemRow(row, line)
     row.player:SetText(Lists.ClassColoredName(ns.Characters.Name(guild, guid), Lists.ClassOf(guild, guid)))
     local response = OUTCOMES[entry.outcome] or entry.outcome or ""
     if entry.use then response = ("%s, %s"):format(response, USES[entry.use] or entry.use) end
+    if line.changed then response = L["%s, changed"]:format(response) end
     if line.undone then response = L["%s, award undone"]:format(response) end
     row.response:SetText(response)
     row.gp:SetText(line.amount and ns.Prices.Show(line.amount) or "")
     for _, region in ipairs({ row.Time, row.Name, row.player, row.response, row.gp }) do
-        region:SetAlpha(line.undone and DIMMED or 1)
+        region:SetAlpha((line.undone or line.changed) and DIMMED or 1)
     end
 end
 
@@ -535,7 +541,7 @@ function View:Show(guild, id)
 
     local loot, given = Sessions.Loot(guild, id), 0
     for _, line in ipairs(loot) do
-        if not line.undone then given = given + 1 end
+        if not line.undone and not line.changed then given = given + 1 end
     end
     self.itemsBox:SetDataProvider(CreateDataProvider(loot), ScrollBoxConstants.RetainScrollPosition)
     self.ItemsLabel:SetText(L["Items (%d)"]:format(given))

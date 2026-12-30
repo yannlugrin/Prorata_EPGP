@@ -364,12 +364,15 @@ end
 ---An item given in a session.
 ---@class Prorata.SessionItem
 ---@field id string the award's entry
----@field entry Prorata.Entry the award as its last amend makes it (Ledger.Amended)
+---@field entry Prorata.Entry the award as its last amend makes it (Ledger.Amended); a version changed since, as it was
 ---@field amount number? the GP charged; nil for disenchant and bank
 ---@field undone boolean
+---@field changed boolean? a version of the award changed since: the award itself or an amend before its last
+---@field version integer its place among the award's versions, the first written first
 
 ---The items given in the session, awarded (need, off-spec, greed) or given (disenchant, bank, given), in the order given;
----undone ones included, marked. An amended award in its place, as its last amend makes it: winner, outcome, GP.
+---undone ones included, marked. An amended award in its place, as its last amend makes it: winner, outcome, GP; before
+---it, each version it had, marked changed.
 ---@param guild Prorata.Guild
 ---@param id string
 ---@return Prorata.SessionItem[]
@@ -377,22 +380,38 @@ function Sessions.Loot(guild, id)
     local list, session = {}, guild.sessions[id]
     if not session then return list end
     local reverted = ns.Ledger.RevertedSet(guild, session.roster)
-    local amends = ns.Ledger.Amends(guild, session.roster, reverted)
-    for _, entryId in ipairs(ns.Ledger.Entries(guild, session.roster)) do
+    local ids = ns.Ledger.Entries(guild, session.roster)
+    -- Each award's amends in effect, in replay order.
+    local amendsOf = {}
+    for _, entryId in ipairs(ids) do
+        local entry = guild.entries[entryId]
+        if entry.kind == "amend" and entry.session == id and not reverted[entryId] and type(entry.target) == "string" then
+            amendsOf[entry.target] = amendsOf[entry.target] or {}
+            table.insert(amendsOf[entry.target], entry)
+        end
+    end
+    for _, entryId in ipairs(ids) do
         local entry = guild.entries[entryId]
         if entry.session == id and ns.Ledger.IsAward(entry) then
-            local amended = ns.Ledger.Amended(entry, amends[entryId])
-            list[#list + 1] = {
-                id = entryId,
-                entry = amended,
-                amount = amended.amount,
-                undone = reverted[entryId] == true,
-            }
+            local amends = amendsOf[entryId] or {}
+            local undone = reverted[entryId] == true
+            for i = 0, #amends do
+                local version = ns.Ledger.Amended(entry, amends[i])
+                list[#list + 1] = {
+                    id = entryId,
+                    entry = version,
+                    amount = version.amount,
+                    undone = undone,
+                    changed = i < #amends or nil,
+                    version = i,
+                }
+            end
         end
     end
     table.sort(list, function(a, b)
         if a.entry.time ~= b.entry.time then return a.entry.time < b.entry.time end
-        return a.id < b.id
+        if a.id ~= b.id then return a.id < b.id end
+        return a.version < b.version
     end)
     return list
 end

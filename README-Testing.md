@@ -338,7 +338,7 @@ In a sandbox (nothing reaches the ledger), two accounts in a group. With the Awa
 - Loot window: award an item there (*Other award* › *Bank*), edit it in History to your friend. The row shows your friend. Right-click it: *Undo the change of the award*; Yes: the row shows the bank's player again. Right-click: *Undo the award* undoes it whole.
 - With the edit dialog open, undo the award from History: the dialog closes.
 - *Award* in the Standings tab after an edit: "Award an item", the item field, five outcomes, *Award*.
-- Raid and Raids tabs (three accounts, a sandbox raid): right-click an item › *Edit the award*; an undone item: no menu; your friend's client: no menu. End the raid, edit an award: the Raids tab lists it in that raid with its new winner.
+- Raid and Raids tabs (three accounts, a sandbox raid): right-click an item › *Edit the award*; an undone item: no menu; your friend's client: no menu. End the raid, edit an award: the Raids tab lists it in that raid, first as it was, greyed, "…, changed" (hover: "This award was changed since.", no right-click menu), then with its new winner; the items count it once. Undo the edit in History: the greyed line goes.
 
 ## Loot window
 
