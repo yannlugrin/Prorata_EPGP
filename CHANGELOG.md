@@ -11,7 +11,6 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - *Disenchant automatically*, on the GP formula page: off by default, else uncommon, rare or epic and below. Armor and weapons of that quality or below go to the raid's disenchanter as they drop; *When it drops* says "Disenchant (rule)" for them. An item set to *Roll as usual* or *Bank* keeps that choice; *Roll as usual* saved for good (unticking *This raid only*) leaves that item out of the rule for good.
 - *Ignore*, in *When it drops*: the item stays in the loot, shows "Ignored" in the list, and is never sent nor awarded, for a quest item everyone has, say. For this raid only or for good, like the other choices; set it back to *Roll as usual* to send it. Ignored items go with the awarded ones, on the next body or with *Clear*, and a body holding only ignored or automatic items doesn't open the loot window.
 - The Items tab (the Prices tab before) lists the items with a choice saved for every raid too, with a *When it drops* column; right-click › *When it drops: take the choice off*, asked first, and *Set price* for an item without one. *Check other items' prices* names an item's choice under its price, saved or by the disenchant rule.
-
 - Edit an award: *Edit* in History, or right-click an item in the Raid or Raids tab › *Edit the award*. Its winner, outcome (given and random too), GP and use change in one entry, which stays in the award's raid, even once that raid has ended. The raid's items list it as it is now, below each version it had, greyed with ", changed". Group chat says "Award changed: [item], need, 84 GP to Name → off-spec, 42 GP to Other". Whoever may undo the award may edit it. Undoing an award changed this way takes back its last change first, in History, the loot window and *Undo last award*. Players on an older version see a change in part until they update: the new GP on the first winner, and no GP for a bank or disenchant award changed to need, off-spec or greed.
 
 ### Changed
@@ -23,6 +22,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 - Loot window: an item awarded again after an undo stays in the raid it dropped in, even once that raid has ended. It went to the raid open at that moment, or to none, and so left the raid's list.
 - Nothing done in a sandbox carries over to the real data any more. The items listed in the loot window during a sandbox leave the list when you leave the sandbox, even after a reload; whoever held one to trade it on is told it no longer is. The bank, the disenchanter and the *This raid only* choices picked in a sandbox before a session go away with it, and never go into a real raid.
+- The loot messages (the master looter's items, a popup's answer) wait while the game blocks add-on messages, and go once it allows them again, instead of being lost. A message the game refuses for good is noted in the diagnostics (*Options › Diagnostic*).
 
 ## [0.6.1] - 2026-12-29
 

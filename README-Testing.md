@@ -397,6 +397,7 @@ Two accounts in a group, master loot set to the first (no session needed; in a s
 - The minimap button's menu has one *Loot window*: on the second account (in the group, someone else master looter), it opens the master looter's loot, for any rank, even before an item is listed ("No item listed by the master looter."); on the master looter, or solo, it opens your own loot window, for a rank that handles EP and GP. `/prorata loot` does the same.
 - Untick *Show the master looter's loot* (in the window, or *Options › Loot*): looting a new body no longer opens it; tick it again and it does.
 - The master looter alone sees nothing of it: their own loot window is the one they use.
+- A message held back (*Record sync diagnostics* ticked on the master looter): `/console addonChatRestrictionsForced 1` on the master looter, add an item by hand (or loot a body), wait a few seconds, then `/console addonChatRestrictionsForced 0`. The second account's window shows nothing while it's on, then the item within a few seconds after. *Options › Diagnostic*, *Refresh*: "loot messages held back by the lockdown (on before sending), sent once it ends", then "loot messages go again after the lockdown"; the second account gets the item about a second after the lockdown is off, however long it was on. With *Roll all* instead, the popups open on the second account once it's off.
 
 ## Players who can't get an item
 

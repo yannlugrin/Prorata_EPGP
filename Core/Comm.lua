@@ -49,8 +49,49 @@ local function channel()
     if ns.Current.InGroup() then return "PARTY" end
 end
 
+local RESULT = Enum.SendAddonMessageResult
+---@type table<integer, string> the game's results by value, by name
+local resultNames = {}
+for name, value in pairs(RESULT or {}) do resultNames[value] = name end
+
+-- A message kept back without trying it: the game's lockdown on add-on messages is on.
+local LOCKDOWN = "lockdown"
+
+---Whether the game's lockdown on add-on messages is on. Then it says a message is sent, yet it never goes: none is
+---tried until it ends.
+---@return boolean
+local function inLockdown()
+    return C_ChatInfo.InChatMessagingLockdown ~= nil and C_ChatInfo.InChatMessagingLockdown() == true
+end
+
+---Whether a message is kept back for a while only: too many sent, or the lockdown. It waits and goes again.
+---@param sent any
+---@return boolean
+local function heldBack(sent)
+    return sent == LOCKDOWN or (RESULT ~= nil and (sent == RESULT.AddonMessageThrottle
+        or sent == RESULT.ChannelThrottle or sent == RESULT.AddOnMessageLockdown))
+end
+
+---Whether the game took a message: its result is Success, or true on a client that gives a boolean.
+---@param sent any
+---@return boolean
+local function taken(sent)
+    if RESULT then return sent == RESULT.Success end
+    return sent ~= false
+end
+
+---The message's kind and the game's reason, for the diagnostics (the Diagnostic page).
+---@param text string
+---@param sent any
+---@return string
+local function describe(text, sent)
+    return ("loot message %s refused: %s"):format(text:match("^(%a);") or "?", resultNames[sent] or tostring(sent))
+end
+
+-- Held back by the lockdown: noted once until a message goes again.
+local lockedDown = false
+
 local function flush()
-    local result = Enum.SendAddonMessageResult
     -- The others once the queue is empty, still behind any message sent meanwhile.
     if not queue[1] and later[1] then queue[1] = table.remove(later, 1) end
     while queue[1] do
@@ -65,8 +106,13 @@ local function flush()
                 end
             end)
         else
-            local sent = C_ChatInfo.SendAddonMessage(PREFIX, queue[1], chatType)
-            if result and (sent == result.AddonMessageThrottle or sent == result.ChannelThrottle) then
+            local sent = inLockdown() and LOCKDOWN or C_ChatInfo.SendAddonMessage(PREFIX, queue[1], chatType)
+            if heldBack(sent) then
+                if (sent == LOCKDOWN or (RESULT and sent == RESULT.AddOnMessageLockdown)) and not lockedDown then
+                    lockedDown = true
+                    ns.Perf.Log(("loot messages held back by the lockdown (%s), sent once it ends")
+                        :format(sent == LOCKDOWN and "on before sending" or "message refused"))
+                end
                 -- Again in a second.
                 if not waiting then
                     waiting = true
@@ -76,6 +122,15 @@ local function flush()
                     end)
                 end
                 return
+            end
+            if taken(sent) then
+                if lockedDown then
+                    lockedDown = false
+                    ns.Perf.Log("loot messages go again after the lockdown")
+                end
+            else
+                -- Refused for good (not in a group, a message the game doesn't take): lost, noted.
+                ns.Perf.Log(describe(queue[1], sent))
             end
             table.remove(queue, 1)
         end
