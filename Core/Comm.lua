@@ -11,9 +11,14 @@ local PREFIX = "Prorata"
 
 ---@type table<string, fun(body: string, sender: Prorata.GroupMember)[]>
 local handlers = {}
----@type string[] the messages waiting for the game's throttle
+---A message waiting to go: its text, and what to do once it left (Comm.Send).
+---@class Prorata.CommMessage
+---@field text string
+---@field onSent fun()?
+
+---@type Prorata.CommMessage[] the messages waiting for the game's throttle
 local queue = {}
----@type string[] those sent once the queue is empty: the master looter's list, shown to the group
+---@type Prorata.CommMessage[] those sent once the queue is empty: the master looter's list, shown to the group
 local later = {}
 local waiting = false
 
@@ -98,7 +103,9 @@ local function flush()
         local chatType = channel()
         if not chatType then
             -- Alone: back to the player, after this frame, as a message would come.
-            local text = table.remove(queue, 1)
+            local message = table.remove(queue, 1)
+            local text = message.text
+            if message.onSent then message.onSent() end
             C_Timer.After(0, function()
                 local me = ns.Current.Player()
                 for _, member in ipairs(ns.Current.GroupMembers()) do
@@ -106,7 +113,7 @@ local function flush()
                 end
             end)
         else
-            local sent = inLockdown() and LOCKDOWN or C_ChatInfo.SendAddonMessage(PREFIX, queue[1], chatType)
+            local sent = inLockdown() and LOCKDOWN or C_ChatInfo.SendAddonMessage(PREFIX, queue[1].text, chatType)
             if heldBack(sent) then
                 if (sent == LOCKDOWN or (RESULT and sent == RESULT.AddOnMessageLockdown)) and not lockedDown then
                     lockedDown = true
@@ -130,20 +137,42 @@ local function flush()
                 end
             else
                 -- Refused for good (not in a group, a message the game doesn't take): lost, noted.
-                ns.Perf.Log(describe(queue[1], sent))
+                ns.Perf.Log(describe(queue[1].text, sent))
             end
-            table.remove(queue, 1)
+            local message = table.remove(queue, 1)
+            if message.onSent then message.onSent() end
         end
         if not queue[1] and later[1] then queue[1] = table.remove(later, 1) end
     end
 end
 
----Sends a message to the group, in turn with the others; `later`, once the others are sent.
+---Sends a message to the group, in turn with the others; `later`, once the others are sent. `onSent` is called once it
+---left: at once, or after the messages before it and any lockdown; refused for good too. Returns the message, to take
+---it back with Comm.Cancel while it waits.
 ---@param text string at most 255 bytes
 ---@param sendLater boolean?
-function Comm.Send(text, sendLater)
-    if sendLater then later[#later + 1] = text else queue[#queue + 1] = text end
+---@param onSent fun()?
+---@return Prorata.CommMessage
+function Comm.Send(text, sendLater, onSent)
+    local message = { text = text, onSent = onSent }
+    if sendLater then later[#later + 1] = message else queue[#queue + 1] = message end
     if not waiting then flush() end
+    return message
+end
+
+---Takes back a message still waiting to go: it never goes, its `onSent` isn't called. Returns whether it was waiting.
+---@param message Prorata.CommMessage
+---@return boolean
+function Comm.Cancel(message)
+    for _, list in ipairs({ queue, later }) do
+        for i, other in ipairs(list) do
+            if other == message then
+                table.remove(list, i)
+                return true
+            end
+        end
+    end
+    return false
 end
 
 local frame = CreateFrame("Frame")

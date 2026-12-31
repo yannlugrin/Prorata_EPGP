@@ -849,6 +849,7 @@ L["Waiting"] = true
 L["waiting for an officer's and a witness's endorsement"] = true
 L["Waiting for an officer's endorsement and a witness's."] = true
 L["Waiting for two group members to witness the start."] = true
+L["Waiting to send"] = true
 L["Want"] = true
 L["Weekly decay"] = true
 L["What a standby player gets in this raid: the session EP × the roster's Standby %, unless you type another amount."] = true

@@ -54,9 +54,10 @@ local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-ha
 ---@field entry string? its award in the ledger
 ---@field firstAward string? its first award, kept once undone: an award again goes to that award's raid
 ---@field id string? its name in the messages, once sent to the group
----@field ends number? GetTime() when its answers close
----@field open boolean? its answers are open
----@field sentAt number? GetTime() when it was sent
+---@field ends number? GetTime() when its answers close; none while waiting to send
+---@field open boolean? its answers are open, from sending it: waiting to send first
+---@field waiting boolean? sent, its message still waiting to leave (Comm): its time not counting yet
+---@field sentAt number? GetTime() when its message left
 ---@field receivedAll boolean? the "received" have had time to come
 ---@field closed table<Prorata.Response, true>? the answers its ruleset turned off when it was sent
 ---@field source string? the body it was looted from, by GUID; nil for an item added by hand
@@ -311,10 +312,30 @@ local function timeLeft(item)
     return ("%d:%02d"):format(math.floor(math.ceil(left) / 60), math.ceil(left) % 60)
 end
 
----Closes an item's answers: the players without a response pass, with their roll.
+-- The message of each item waiting to send, to take it back (Comm.Cancel); not in the item, which the saved data keeps.
+---@type table<Prorata.LootItem, Prorata.CommMessage>
+local sending = setmetatable({}, { __mode = "k" })
+
+---The state the group is told an item is in: not sent (waiting to send too), answers open, or closed.
+---@param item Prorata.LootItem
+---@return "n"|"o"|"c"
+local function stateOf(item)
+    if item.waiting then return "n" end
+    return item.open and "o" or item.id and "c" or "n"
+end
+
+---Closes an item's answers: the players without a response pass, with their roll. An item waiting to send isn't sent:
+---its message is taken back, and it is as before sending it.
 ---@param item Prorata.LootItem
 local function closeAnswers(item)
     if not item.open then return end
+    if item.waiting then
+        if sending[item] then Comm.Cancel(sending[item]) end
+        sending[item] = nil
+        item.waiting, item.open, item.id, item.ends = nil, nil, nil, nil
+        schedulePublish()
+        return
+    end
     item.open = false
     for _, candidate in ipairs(item.candidates) do
         if candidate.response == nil then
@@ -330,7 +351,7 @@ end
 ---The players without the add-on aren't waited for.
 ---@param item Prorata.LootItem
 local function closeIfAllAnswered(item)
-    if not item.open then return end
+    if not item.open or item.waiting then return end
     local any = false
     for _, candidate in ipairs(item.candidates) do
         ---@cast candidate Prorata.LootCandidate
@@ -531,6 +552,7 @@ local function itemStatus(guild, item)
         return NORMAL_FONT_COLOR:WrapTextInColorCode(L["%s, to trade"]:format(ns.Characters.Name(guild, entry.players[1])))
     end
     if entry then return GREEN_FONT_COLOR:WrapTextInColorCode(ns.Characters.Name(guild, entry.players[1])) end
+    if item.waiting then return NORMAL_FONT_COLOR:WrapTextInColorCode(L["Waiting to send"]) end
     if item.open then return NORMAL_FONT_COLOR:WrapTextInColorCode(L["Rolling %s"]:format(timeLeft(item))) end
     if item.left then
         return inBags(item) and NORMAL_FONT_COLOR:WrapTextInColorCode(L["In your bags"])
@@ -840,6 +862,7 @@ local function responseText(entry)
     local item = selected
     if entry.response then return responseLabel(item, entry.response) end
     local candidate = item and candidateOf(item, entry.guid)
+    if item and item.waiting then return "" end
     if item and item.open then
         if (candidate and candidate.addon) or GetTime() < item.sentAt + RECEIVED_WAIT then return L["Waiting"] end
         return L["No add-on"]
@@ -1139,10 +1162,11 @@ local ticker
 local function tick()
     local open = false
     for _, item in ipairs(items) do
-        if item.open and GetTime() >= item.ends then
+        -- Waiting to send: its time counts once its message left.
+        if item.open and not item.waiting and GetTime() >= item.ends then
             closeAnswers(item)
             if window:IsShown() then window:Refresh() end
-        elseif item.open and not item.receivedAll and GetTime() >= item.sentAt + RECEIVED_WAIT then
+        elseif item.open and not item.waiting and not item.receivedAll and GetTime() >= item.sentAt + RECEIVED_WAIT then
             -- Those who haven't said "received" have no add-on.
             item.receivedAll = true
             if window:IsShown() and item == selected then window:Refresh() end
@@ -1160,8 +1184,9 @@ end
 ---@type fun(guild: Prorata.Guild, item: Prorata.LootItem): table<Prorata.LootIneligible, string[]>
 local markIneligible
 
----Sends items to the group, the group's priorities first; each one's answers open for the answer time. An item sent
----again starts without candidates; those who can't get it pass, and their popup says so.
+---Sends items to the group, the group's priorities first; each one's answers open for the answer time, counted from
+---when its message leaves: it waits to send until then (behind the others, or while the game blocks add-on messages).
+---An item sent again starts without candidates; those who can't get it pass, and their popup says so.
 ---@param list Prorata.LootItem[]
 local function send(list)
     local guild = Current.Guild()
@@ -1177,7 +1202,8 @@ local function send(list)
         sentCount = sentCount + 1
         -- Its drop in its name: the group's windows find it in their list.
         item.id = ("%s#%d"):format(item.drop, sentCount)
-        item.sentAt, item.ends, item.open, item.receivedAll = GetTime(), GetTime() + seconds, true, false
+        item.sentAt, item.ends, item.open, item.receivedAll = nil, nil, true, false
+        item.waiting = true
         item.closed = item.random and { offSpec = true, greed = true } or Loot.Closed(Prices.Settings(rulesetOf(guild)))
         -- Those who can't get it first: their popup opens without the answers, even when the item waits behind them.
         for reason, names in pairs(markIneligible(guild, item)) do
@@ -1185,9 +1211,19 @@ local function send(list)
                 for _, message in ipairs(Loot.IneligibleMessages(item.id, reason, names)) do Comm.Send(message) end
             end
         end
-        -- A random roll without GPs: an older version shows need and pass.
-        Comm.Send(Loot.RollMessage(item.id, seconds, item.random and {} or gpsOf(guild, item.link),
-            guild.rosters[roster].name, item.link, item.closed, item.random))
+        -- A random roll without GPs: an older version shows need and pass. Its time counts from when it leaves, as
+        -- the popups count theirs from when it comes: at once, or later when it waits.
+        local id = item.id
+        local message = Comm.Send(Loot.RollMessage(item.id, seconds, item.random and {} or gpsOf(guild, item.link),
+            guild.rosters[roster].name, item.link, item.closed, item.random), false, function()
+            if item.id ~= id or not item.waiting then return end
+            sending[item] = nil
+            item.waiting, item.sentAt, item.ends = nil, GetTime(), GetTime() + seconds
+            if window:IsShown() then window:Refresh() end
+            schedulePublish()
+        end)
+        -- Gone at once, as it goes without waiting: nothing to take back.
+        if item.waiting then sending[item] = message end
     end
     if not ticker then ticker = C_Timer.NewTicker(1, tick) end
     window:Refresh()
@@ -1288,11 +1324,11 @@ local function publishNow()
         local itemKey = ("%s;%s"):format(roster or "", item.link)
         if said.item ~= itemKey then
             said.item = itemKey
-            local state = item.open and "o" or item.id and "c" or "n"
+            local state = stateOf(item)
             -- The end as server time: right however long the message waits.
-            local ends = item.open and GetServerTime() + math.max(0, math.ceil((item.ends or 0) - GetTime())) or nil
+            local ends = state == "o" and GetServerTime() + math.max(0, math.ceil((item.ends or 0) - GetTime())) or nil
             Comm.Send(Loot.ViewItemMessage({ drop = drop, roster = roster or "", state = state, ends = ends,
-                id = item.id or "", link = item.link }), true)
+                id = state ~= "n" and item.id or "", link = item.link }), true)
         end
     end
     -- The winners, with their priority right after the award, kept: a later award doesn't change what this one says.
@@ -1325,7 +1361,7 @@ local function publishNow()
     -- The candidates, once an item's answers close.
     for _, item in ipairs(items) do
         local said = published[item.drop]
-        local state = item.open and "o" or item.id and "c" or "n"
+        local state = stateOf(item)
         if state == "o" then
             -- Sent again: its candidates start over.
             said.candidates = nil
@@ -1919,7 +1955,8 @@ function window:Refresh()
     self.SendButton:SetText(item and item.open and L["Close answers now"]
         or item and item.id and L["Send again"] or L["Send to the group"])
     Dialogs.FitButton(self.SendButton)
-    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry and not ignored, nil, role)
+    Lists.SetAllowed(self.SendButton, "epgp", item ~= nil and roster ~= nil and not entry and not ignored
+        and not item.waiting, nil, role)
     -- A random roll: chosen before sending, or before sending again.
     self.Random:SetChecked(item ~= nil and item.random == true)
     Lists.SetAllowed(self.Random, "epgp", item ~= nil and not item.open and not entry and not ignored, nil, role)
@@ -2004,7 +2041,9 @@ function window:ShowTimes()
         row.Status:SetText(itemStatus(guild, row.item))
     end)
     local item = selected
-    if item and item.open then
+    if item and item.waiting then
+        self.Answers:SetText(L["Waiting to send"])
+    elseif item and item.open then
         self.Answers:SetText(L["Answers close in %s"]:format(timeLeft(item)))
     elseif item and item.id and not awardOf(guild, item) then
         self.Answers:SetText(L["Answers closed"])
@@ -2285,7 +2324,9 @@ local function restoreItems()
             if type(item) == "table" and type(item.link) == "string" and type(item.candidates) == "table"
                 and type(item.added) == "number" and now - item.added < KEEP_SECONDS
                 and not item.traded and not item.given then
-                item.open, item.ends, item.giving, item.toSelf = nil, nil, nil, nil
+                -- Waiting to send at the reload: its message went with it, never sent.
+                if item.waiting then item.id = nil end
+                item.open, item.ends, item.waiting, item.giving, item.toSelf = nil, nil, nil, nil, nil
                 items[#items + 1] = item
             end
         end
