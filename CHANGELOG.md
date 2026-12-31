@@ -24,6 +24,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - Nothing done in a sandbox carries over to the real data any more. The items listed in the loot window during a sandbox leave the list when you leave the sandbox, even after a reload; whoever held one to trade it on is told it no longer is. The bank, the disenchanter and the *This raid only* choices picked in a sandbox before a session go away with it, and never go into a real raid.
 - The loot messages (the master looter's items, a popup's answer) wait while the game blocks add-on messages, and go once it allows them again, instead of being lost. A message the game refuses for good is noted in the diagnostics (*Options › Diagnostic*).
 - An item sent while its message waits to go shows "Waiting to send" in the loot window, and its answer time starts once it goes, so the master looter's countdown and the players' popups end together. Removed from the list while it waits, it isn't sent.
+- The answers no longer close by themselves before a player with Prorata has answered when their "received" comes late or gets lost: they wait for every group member online whose Prorata was heard (the guild sync or a "received"), shown "Waiting", until they've answered or the time is up. A player who disconnects isn't waited for.
 
 ## [0.6.1] - 2026-12-29
 

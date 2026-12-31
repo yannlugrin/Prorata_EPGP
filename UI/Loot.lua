@@ -5,6 +5,7 @@ local L = ns.L
 local Lists = ns.Lists
 local Dialogs = ns.Dialogs
 local Current = ns.Current
+local Versions = ns.Versions
 local Prices = ns.Prices
 local Loot = ns.Loot
 local Comm = ns.Comm
@@ -37,9 +38,6 @@ local AWARD_Y = 54
 -- level with the status.
 local RIGHT_AWARD_Y = AWARD_Y
 local WHEN_Y = Dialogs.BOTTOM + 11
--- The seconds after sending before everyone can have answered: the players' "received" come within this time.
-local RECEIVED_WAIT = 2
-
 local RESPONSE_TEXTS = { need = L["Need"], offSpec = L["Off-spec"], greed = L["Greed"], pass = L["Pass"] }
 local RESPONSES = { "need", "offSpec", "greed", "pass" }
 local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-hand"] }
@@ -58,7 +56,6 @@ local USE_LABELS = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-ha
 ---@field open boolean? its answers are open, from sending it: waiting to send first
 ---@field waiting boolean? sent, its message still waiting to leave (Comm): its time not counting yet
 ---@field sentAt number? GetTime() when its message left
----@field receivedAll boolean? the "received" have had time to come
 ---@field closed table<Prorata.Response, true>? the answers its ruleset turned off when it was sent
 ---@field source string? the body it was looted from, by GUID; nil for an item added by hand
 ---@field slot integer? its slot in that body's loot
@@ -347,24 +344,33 @@ local function closeAnswers(item)
     schedulePublish()
 end
 
----Closes an item's answers once everyone who received it has answered; waits first for the "received" still coming.
----The players without the add-on aren't waited for.
+---Who an item's answers wait for, by GUID: its candidates in the group and online whose add-on was heard, for this
+---item ("received", an answer) or before (the guild sync's messages, with their version). Not those without it, nor
+---those disconnected: they can't answer.
+---@param item Prorata.LootItem
+---@return table<string, true>
+local function waitedFor(item)
+    local online = {}
+    for _, member in ipairs(Current.GroupMembers()) do online[member.guid] = member.online end
+    local waited = {}
+    for _, candidate in ipairs(item.candidates) do
+        ---@cast candidate Prorata.LootCandidate
+        if online[candidate.guid] and (candidate.addon or Versions.Of(candidate.guid)) then
+            waited[candidate.guid] = true
+        end
+    end
+    return waited
+end
+
+---Closes an item's answers once everyone they wait for has answered (waitedFor); with no one to wait for, at the end
+---of their time.
 ---@param item Prorata.LootItem
 local function closeIfAllAnswered(item)
     if not item.open or item.waiting then return end
-    local any = false
+    local waited = waitedFor(item)
+    if not next(waited) then return end
     for _, candidate in ipairs(item.candidates) do
-        ---@cast candidate Prorata.LootCandidate
-        if candidate.addon then
-            if candidate.response == nil then return end
-            any = true
-        end
-    end
-    if not any then return end
-    local wait = item.sentAt + RECEIVED_WAIT - GetTime()
-    if wait > 0 then
-        C_Timer.After(wait, function() closeIfAllAnswered(item) end)
-        return
+        if waited[candidate.guid] and candidate.response == nil then return end
     end
     closeAnswers(item)
     if window:IsShown() then window:Refresh() end
@@ -854,17 +860,20 @@ end
 ---@field roll FontString
 ---@field note FontString
 
+-- While the chosen item's answers are open, who they wait for (waitedFor), by GUID: set by Refresh.
+---@type table<string, true>
+local waited = {}
+
 ---A candidate's response; without one: nothing before the item is sent, then waiting for it, or no add-on to answer
----with (once the "received" had time to come), or no answer (joined the group once the answers closed).
+---with (nor online), or no answer (joined the group once the answers closed).
 ---@param entry Prorata.RankedCandidate
 ---@return string
 local function responseText(entry)
     local item = selected
     if entry.response then return responseLabel(item, entry.response) end
-    local candidate = item and candidateOf(item, entry.guid)
     if item and item.waiting then return "" end
     if item and item.open then
-        if (candidate and candidate.addon) or GetTime() < item.sentAt + RECEIVED_WAIT then return L["Waiting"] end
+        if waited[entry.guid] then return L["Waiting"] end
         return L["No add-on"]
     end
     return item and item.id and L["No answer"] or ""
@@ -1166,10 +1175,6 @@ local function tick()
         if item.open and not item.waiting and GetTime() >= item.ends then
             closeAnswers(item)
             if window:IsShown() then window:Refresh() end
-        elseif item.open and not item.waiting and not item.receivedAll and GetTime() >= item.sentAt + RECEIVED_WAIT then
-            -- Those who haven't said "received" have no add-on.
-            item.receivedAll = true
-            if window:IsShown() and item == selected then window:Refresh() end
         end
         open = open or item.open == true
     end
@@ -1202,7 +1207,7 @@ local function send(list)
         sentCount = sentCount + 1
         -- Its drop in its name: the group's windows find it in their list.
         item.id = ("%s#%d"):format(item.drop, sentCount)
-        item.sentAt, item.ends, item.open, item.receivedAll = nil, nil, true, false
+        item.sentAt, item.ends, item.open = nil, nil, true
         item.waiting = true
         item.closed = item.random and { offSpec = true, greed = true } or Loot.Closed(Prices.Settings(rulesetOf(guild)))
         -- Those who can't get it first: their popup opens without the answers, even when the item waits behind them.
@@ -1949,6 +1954,7 @@ function window:Refresh()
     end
     if not chosen and ranked[1] and ranked[1].rank then chosen = ranked[1].guid end
     owners = item and item.random and Loot.Owners(guild, item.link) or {}
+    waited = item and item.open and not item.waiting and waitedFor(item) or {}
     candidatesBox:SetDataProvider(CreateDataProvider(ranked), ScrollBoxConstants.RetainScrollPosition)
     self.NoCandidates:SetShown(ranked[1] == nil)
     self.NoCandidates:SetText(not item and L["Choose an item on the left."] or not roster and L["Choose the roster."] or "")
@@ -2401,6 +2407,10 @@ window:SetScript("OnEvent", function(self, event, ...)
                 return
             end
         end
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        -- A player who left or disconnected isn't waited for anymore: the answers may close.
+        for _, item in ipairs(items) do closeIfAllAnswered(item) end
+        if self:IsShown() then self:Refresh() end
     elseif self:IsShown() then
         self:Refresh()
     end
