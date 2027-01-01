@@ -3071,6 +3071,24 @@ do
     check(Loot.ParseViewItem(drop .. ";r;x;;" .. link) == nil and Loot.ParseViewItem(drop .. ";r;n;;no link") == nil,
         "a bad listed item is refused")
 
+    local drops = {}
+    for i = 1, 20 do drops[i] = ("1234-0ABCDEF1-67a1b2c3-%08x"):format(i) end
+    local listMessages, listed, inTurn = Loot.ListMessages(drops), {}, true
+    for i, m in ipairs(listMessages) do
+        check(#m <= Loot.MAX_MESSAGE, "list message short enough")
+        local part, parts, some = Loot.ParseList(m:sub(3))
+        inTurn = inTurn and part == i and parts == #listMessages
+        for _, d in ipairs(some or {}) do listed[#listed + 1] = d end
+    end
+    check(#listMessages > 1 and inTurn, ("20 items listed: %d parts, in turn"):format(#listMessages))
+    check(#listed == 20 and listed[1] == drops[1] and listed[20] == drops[20], "every item listed comes back")
+    local emptyList = Loot.ListMessages({})
+    local emptyPart, emptyParts, noDrops = Loot.ParseList(emptyList[1]:sub(3))
+    check(#emptyList == 1 and emptyPart == 1 and emptyParts == 1 and noDrops ~= nil and #noDrops == 0,
+        "an empty list: one part, no item")
+    check(Loot.ParseList("2/1;" .. drop) == nil and Loot.ParseList("0/1;") == nil and Loot.ParseList("x") == nil,
+        "a bad list is refused")
+
     local candidates = {}
     for i = 1, 40 do
         candidates[i] = { guid = ("Player-1234-%08X"):format(i), response = ({ "need", "offSpec", "greed", "pass" })[i % 4 + 1],

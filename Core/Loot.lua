@@ -222,9 +222,13 @@ end
 --   W;<drop>[;<guid>;<outcome>;<use>;<GP>;<priority x 100>]  its winner, or none (an award undone), with their
 --                                                  priority right after the award; use, GP, priority may be empty
 --   D;<drop>                                       taken off the list
+--   L;<part>/<parts>;<drop>,<drop>,…               the whole list's items, in parts, with each new loot and with the
+--                                                  whole list: the windows take off those not in it
 --   H;<drop>[;<holder>;<winner>;<item link>]        an item given already, awarded again to another player: its
 --                                                  holder's window puts it in the trade with the winner; or no longer
 --   Q;                                             a player asks the master looter for the whole list
+--   O;                                             a player whose add-on messages were blocked asks what is open: the
+--                                                  master looter says P, E and R again for the items still open
 
 Loot.MAX_MESSAGE = 255
 
@@ -563,6 +567,37 @@ function Loot.CandidateMessages(drop, list, changed)
         messages[i] = changed and ("U;%s;0/0;%s"):format(drop, part) or ("U;%s;%d/%d;%s"):format(drop, i, #parts, part)
     end
     return messages
+end
+
+---The items of the master looter's list, by drop, in as many L messages as they need; one, empty, for an empty list.
+---@param drops string[]
+---@return string[]
+function Loot.ListMessages(drops)
+    local parts, current = {}, nil
+    local room = Loot.MAX_MESSAGE - #"L;99/99;"
+    for _, drop in ipairs(drops) do
+        if current and #current + 1 + #drop > room then
+            parts[#parts + 1] = current
+            current = nil
+        end
+        current = current and (current .. "," .. drop) or drop
+    end
+    parts[#parts + 1] = current or ""
+    local messages = {}
+    for i, part in ipairs(parts) do messages[i] = ("L;%d/%d;%s"):format(i, #parts, part) end
+    return messages
+end
+
+---The fields of an L message, after "L;"; nil when it isn't one.
+---@param body string
+---@return integer? part
+---@return integer? parts
+---@return string[]? drops
+function Loot.ParseList(body)
+    local part, parts, list = body:match("^(%d+)/(%d+);(.*)$")
+    part, parts = tonumber(part), tonumber(parts)
+    if not part or part < 1 or part > parts then return nil end
+    return part, parts, list == "" and {} or split(list, ",")
 end
 
 ---The fields of a U message, after "U;"; nil when it isn't one. Part 0 of 0: candidates changed, the others kept.

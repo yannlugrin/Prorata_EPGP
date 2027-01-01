@@ -576,6 +576,34 @@ Comm.On("D", function(body, sender)
     changed()
 end)
 
+-- The master looter's whole list, with each new loot and with the whole list, in parts: once all of them came in turn,
+-- the items not in it go, whatever removal was missed. A part missing: nothing goes this time.
+---@type { parts: integer, next: integer, drops: table<string, true> }?
+local listing
+Comm.On("L", function(body, sender)
+    if not fromMasterLooter(sender) then return end
+    local part, parts, drops = Loot.ParseList(body)
+    if not part or not parts or not drops then return end
+    if part == 1 then listing = { parts = parts, next = 1, drops = {} } end
+    if not listing or listing.parts ~= parts or listing.next ~= part then
+        listing = nil
+        return
+    end
+    for _, drop in ipairs(drops) do listing.drops[drop] = true end
+    listing.next = part + 1
+    if part < parts then return end
+    local kept = listing.drops
+    listing = nil
+    for i = #items, 1, -1 do
+        if not kept[items[i].drop] then
+            if selected == items[i] then selected = nil end
+            table.remove(items, i)
+        end
+    end
+    selected = selected or items[1]
+    changed()
+end)
+
 -- Asking the master looter for the whole list: once in a group with one that isn't this player, and when they change.
 local asked
 local function askIfNeeded()

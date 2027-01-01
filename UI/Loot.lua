@@ -94,6 +94,9 @@ local chosen
 local roster
 -- Tells the group, soon and once, what changed in the list (set under "Showing the list to the group").
 local schedulePublish = function() end
+-- The whole list's items to tell the group next time, with a new loot (looted or added by hand) and with the whole
+-- list: the windows take off those not in it, whatever removal they missed.
+local tellList = false
 
 ---The ruleset of the loot window's roster: its prices and uses.
 ---@param guild Prorata.Guild
@@ -671,6 +674,8 @@ local function addByHand(link)
     if not link then return end
     window.LinkInput:SetText("")
     addItem(link, "hand:" .. GetTime() .. ":" .. link)
+    tellList = true
+    schedulePublish()
     window:Refresh()
 end
 
@@ -1335,6 +1340,12 @@ local publishing = false
 local function publishNow()
     if not ns.data or not isMasterLooter() or not ns.Current.InGroup() then return end
     local guild = Current.Guild()
+    if tellList then
+        tellList = false
+        local drops = {}
+        for _, item in ipairs(items) do drops[#drops + 1] = item.drop end
+        for _, message in ipairs(Loot.ListMessages(drops)) do Comm.Send(message, true) end
+    end
     local present = {}
     -- The items, before what is said of them.
     for _, item in ipairs(items) do
@@ -1447,7 +1458,7 @@ local FULL_EVERY = 15
 local lastFull, fullWaiting = -FULL_EVERY, false
 local function publishAll()
     lastFull, fullWaiting = GetTime(), false
-    published = {}
+    published, tellList = {}, true
     schedulePublish()
 end
 Comm.On("Q", function()
@@ -2150,8 +2161,10 @@ local function takeLoot(add)
     -- Not found again: gone while the loot was closed.
     for _, item in ipairs(waiting) do leaveLoot(item) end
     if not add or not new[1] then return false end
-    -- A new body's loot: the awarded items before it go.
+    -- A new body's loot: the awarded items before it go, and the group's windows are told the list that stays.
     dropItems(false)
+    tellList = true
+    schedulePublish()
     local guild, undecided = Current.Guild(), false
     -- The roster they go to, as Refresh finds it, the window maybe not opened yet: your session's, else your group's
     -- raid's; its choices made ahead taken into it.
