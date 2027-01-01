@@ -199,12 +199,41 @@ end
 
 local window = Dialogs.Create("ProrataLootWindow", L["Loot"], WIDTH, HEIGHT)
 
+-- Sandbox alert ----------------------------------------------------------------------------------
+
+-- The main window's alert line, on the first line while a sandbox is played: what is done here is for testing. The
+-- rest moves down while it shows, placed from `top`.
+local NOTICE_SHIFT = 28
+local notice = window:CreateFontString(nil, "ARTWORK", "GameFontNormal")
+notice:SetPoint("LEFT", window, "TOPLEFT", Dialogs.SIDE, TOP_Y)
+notice:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, TOP_Y)
+notice:SetJustifyH("LEFT")
+notice:SetWordWrap(false)
+notice:SetText("|TInterface\\DialogFrame\\UI-Dialog-Icon-AlertNew:16:16|t "
+    .. L["Sandbox: what you do here is for testing, and goes away 3 days after its last entry."])
+notice:Hide()
+local top = CreateFrame("Frame", nil, window)
+top:SetPoint("TOPLEFT")
+top:SetPoint("TOPRIGHT")
+top:SetHeight(1)
+
+---Shows the alert line while a sandbox is played, or hides it.
+local function showNotice()
+    local sandbox = ns.data ~= nil and ns.Sandbox.Mode() ~= nil
+    if notice:IsShown() == sandbox then return end
+    notice:SetShown(sandbox)
+    top:ClearAllPoints()
+    top:SetPoint("TOPLEFT", 0, sandbox and -NOTICE_SHIFT or 0)
+    top:SetPoint("TOPRIGHT", 0, sandbox and -NOTICE_SHIFT or 0)
+end
+window:HookScript("OnShow", showNotice)
+
 -- Roster -----------------------------------------------------------------------------------------
 
-Dialogs.AddLabel(window, L["Roster"], TOP_Y)
+Dialogs.AddLabel(top, L["Roster"], TOP_Y)
 -- Its right edge on the Clear menu's, at the item list's.
 window.Roster = Dialogs.CreateDropdown(window, Dialogs.SIDE + LEFT_WIDTH - Dialogs.CONTROL_LEFT)
-Dialogs.Place(window.Roster, window, TOP_Y)
+Dialogs.Place(window.Roster, top, TOP_Y)
 window.Roster:SetDefaultText(L["No roster chosen"])
 window.Roster:SetupMenu(function(_, root)
     if not ns.data then return end
@@ -222,7 +251,7 @@ window.Session:SetPoint("LEFT", window.Roster, "RIGHT", 10, 0)
 
 -- The answer time, for this loot: the setting's again once the window closes. Then sending every item.
 window.RollAll = Dialogs.CreateButton(window, L["Roll all"])
-window.RollAll:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, TOP_Y)
+window.RollAll:SetPoint("RIGHT", top, "TOPRIGHT", -Dialogs.SIDE, TOP_Y)
 window.AnswerUnit = window:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
 window.AnswerUnit:SetPoint("RIGHT", window.RollAll, "LEFT", -12, 0)
 window.AnswerUnit:SetText(L["s, this loot only"])
@@ -485,7 +514,7 @@ local function clearItems(all)
     window:Refresh()
 end
 
-window.ItemsLabel = Dialogs.AddLabel(window, "", LIST_TOP)
+window.ItemsLabel = Dialogs.AddLabel(top, "", LIST_TOP)
 
 -- Trading with a winner puts their items from your bags in the trade window. Under the item list.
 window.FillTrades = Dialogs.CreateCheckbox(window, L["Fill trades"], window, "BOTTOMLEFT", Dialogs.SIDE, AWARD_Y + 30)
@@ -500,7 +529,7 @@ window.FillTrades:SetScript("OnLeave", GameTooltip_Hide)
 
 -- Clearing the list: the awarded items, or all, asked first when some have no winner yet.
 window.Clear = Dialogs.CreateDropdown(window, 90)
-window.Clear:SetPoint("RIGHT", window, "TOPLEFT", Dialogs.SIDE + LEFT_WIDTH, LIST_TOP)
+window.Clear:SetPoint("RIGHT", top, "TOPLEFT", Dialogs.SIDE + LEFT_WIDTH, LIST_TOP)
 window.Clear:SetDefaultText(L["Clear"])
 window.Clear:SetupMenu(function(_, root)
     if not ns.data then return end
@@ -530,7 +559,7 @@ window.Clear:SetupMenu(function(_, root)
 end)
 
 local itemsInset = CreateFrame("Frame", nil, window, "InsetFrameTemplate")
-itemsInset:SetPoint("TOPLEFT", Dialogs.SIDE - 4, LIST_TOP - 14)
+itemsInset:SetPoint("TOPLEFT", top, "TOPLEFT", Dialogs.SIDE - 4, LIST_TOP - 14)
 -- Above Fill trades.
 itemsInset:SetPoint("BOTTOMLEFT", Dialogs.SIDE - 4, AWARD_Y + 46)
 itemsInset:SetWidth(LEFT_WIDTH + 8)
@@ -719,7 +748,7 @@ end
 window.Divider = window:CreateTexture(nil, "ARTWORK")
 window.Divider:SetColorTexture(1, 1, 1, 0.15)
 window.Divider:SetWidth(1)
-window.Divider:SetPoint("TOP", window, "TOPLEFT", DIVIDER_X, LIST_TOP + 10)
+window.Divider:SetPoint("TOP", top, "TOPLEFT", DIVIDER_X, LIST_TOP + 10)
 window.Divider:SetPoint("BOTTOM", window, "BOTTOMLEFT", DIVIDER_X, Dialogs.BOTTOM)
 
 -- Candidates -------------------------------------------------------------------------------------
@@ -1012,7 +1041,7 @@ window.NoCandidates:SetWidth(WIDTH - RIGHT_LEFT - 80)
 -- The chosen item's answers: sending it, the time left, closing them now. Left of the button, sending it as a random
 -- roll, ticked before sending.
 window.SendButton = Dialogs.CreateButton(window, L["Send to the group"])
-window.SendButton:SetPoint("RIGHT", window, "TOPRIGHT", -Dialogs.SIDE, LIST_TOP)
+window.SendButton:SetPoint("RIGHT", top, "TOPRIGHT", -Dialogs.SIDE, LIST_TOP)
 window.RandomSpot = CreateFrame("Frame", nil, window)
 window.RandomSpot:SetSize(1, 1)
 window.Random = Dialogs.CreateCheckbox(window, L["Random"], window.RandomSpot, "LEFT", 0, 0)
@@ -2182,6 +2211,7 @@ end
 
 ns.OnChange(function()
     dropOtherSandboxes()
+    showNotice()
     if window:IsShown() then window:Refresh() end
     -- An award written or undone, with the window closed too.
     schedulePublish()
