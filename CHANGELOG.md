@@ -18,6 +18,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 - The Prices tab is now *Items*: it holds the items' choices when they drop too. Its GP columns read *Manual GP* (the price set by hand) and *Formula GP*, a little further from *Set by*.
 - Loot window: right-click an awarded item to undo its award, whichever item of the list it is, not only your last award. The last award line and its *Undo last award* button are gone, and the award line moves down in their place.
+- Player card: the items given to the bank or to disenchant are hidden, to keep the items players won in sight. *Show disenchanted and banked items (N)*, at the right of the item list's title when the player has some, lists them too; it is unticked each time the card opens.
 
 ### Fixed
 

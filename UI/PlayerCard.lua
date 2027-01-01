@@ -28,11 +28,15 @@ local OUTCOMES = {
     random = L["Random"],
 }
 local USES = { hunter = L["Hunter"], tank = L["Tank"], offHand = L["Off-hand"] }
+-- The items that went to no player's use: hidden from their loot unless asked for.
+local SET_ASIDE = { disenchant = true, bank = true }
 
 ---@type string? the player shown
 local shownPlayer
 ---@type string? the roster chosen in the card, which the footer's buttons work on; not the main window's
 local selectedRoster
+-- Whether their disenchanted and banked items are listed too.
+local showSetAside = false
 
 -- Window -----------------------------------------------------------------------------------------
 
@@ -247,6 +251,27 @@ card.NoLoot = lootInset:CreateFontString(nil, "OVERLAY", "GameFontDisable")
 card.NoLoot:SetPoint("CENTER", 0, -10)
 card.NoLoot:SetText(L["No item yet."])
 
+-- At the title's line, its label ending where the list's last column does; only when there are some.
+card.ShowSetAside = ns.Dialogs.CreateCheckbox(card, "", lootLabel, "RIGHT", 0, 0)
+card.ShowSetAside.Text:SetFontObject("GameFontHighlightSmall")
+card.ShowSetAside:SetScript("OnClick", function(self)
+    showSetAside = self:GetChecked()
+    card:Refresh()
+end)
+
+---Writes the checkbox's label with how many items it hides, and places it from its label's right end.
+---@param count number
+local function placeShowSetAside(count)
+    local checkbox = card.ShowSetAside
+    checkbox.Text:SetText(L["Show disenchanted and banked items (%d)"]:format(count))
+    -- The label hangs on the box, at the gap the template or the skin gave it.
+    local _, _, _, gap = checkbox.Text:GetPoint(1)
+    checkbox:ClearAllPoints()
+    checkbox:SetPoint("RIGHT", lootHeader, "TOPRIGHT", -(gap + checkbox.Text:GetStringWidth()),
+        4 + 6 + lootLabel:GetHeight() / 2)
+    Lists.ClickableLabel(checkbox)
+end
+
 -- Footer -----------------------------------------------------------------------------------------
 
 local footer = Lists.CreateFooter(card)
@@ -339,9 +364,17 @@ function card:Refresh()
     for _, line in ipairs(rows) do listed = listed or line.roster == selectedRoster end
     if not listed then selectedRoster = defaultRoster(rows) end
     rostersBox:SetDataProvider(CreateDataProvider(rows), ScrollBoxConstants.RetainScrollPosition)
-    local loot = ns.Standings.Loot(guild, guid)
-    lootBox:SetDataProvider(CreateDataProvider(loot), ScrollBoxConstants.RetainScrollPosition)
-    self.NoLoot:SetShown(loot[1] == nil)
+    local loot, shown, setAside = ns.Standings.Loot(guild, guid), {}, 0
+    for _, line in ipairs(loot) do
+        if SET_ASIDE[line.entry.outcome] then setAside = setAside + 1 end
+        if showSetAside or not SET_ASIDE[line.entry.outcome] then shown[#shown + 1] = line end
+    end
+    lootBox:SetDataProvider(CreateDataProvider(shown), ScrollBoxConstants.RetainScrollPosition)
+    self.NoLoot:SetText(loot[1] and L["Only disenchanted or banked items."] or L["No item yet."])
+    self.NoLoot:SetShown(shown[1] == nil)
+    self.ShowSetAside:SetShown(setAside > 0)
+    self.ShowSetAside:SetChecked(showSetAside)
+    if setAside > 0 then placeShowSetAside(setAside) end
     local roster = selectedRoster
     self.HistoryButton:SetEnabled(roster ~= nil)
     -- Only for a guild rank that handles EP and GP; the rosters listed are active ones.
@@ -352,8 +385,8 @@ end
 ---Opens the card on a player, or brings it to them.
 ---@param guid string
 function PlayerCard.Open(guid)
-    -- Each opening starts from the main window's roster.
-    shownPlayer, selectedRoster = guid, nil
+    -- Each opening starts from the main window's roster, their disenchanted and banked items hidden.
+    shownPlayer, selectedRoster, showSetAside = guid, nil, false
     card:Show()
     card:Refresh()
 end
