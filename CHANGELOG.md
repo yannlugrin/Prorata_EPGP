@@ -25,6 +25,7 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 - The loot messages (the master looter's items, a popup's answer) wait while the game blocks add-on messages, and go once it allows them again, instead of being lost. A message the game refuses for good is noted in the diagnostics (*Options › Diagnostic*).
 - An item sent while its message waits to go shows "Waiting to send" in the loot window, and its answer time starts once it goes, so the master looter's countdown and the players' popups end together. Removed from the list while it waits, it isn't sent.
 - The answers no longer close by themselves before a player with Prorata has answered when their "received" comes late or gets lost: they wait for every group member online whose Prorata was heard (the guild sync or a "received"), shown "Waiting", until they've answered or the time is up. A player who disconnects isn't waited for.
+- A player whose add-on messages the game blocked while the master looter sent items gets their popups once the block ends, with the time left, instead of missing them. The master looter answers only while answers are open. The diagnostics note each of the game's add-on blocks (chat, combat, encounter…) as it starts and ends.
 
 ## [0.6.1] - 2026-12-29
 

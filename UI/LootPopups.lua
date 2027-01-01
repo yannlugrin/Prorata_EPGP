@@ -68,6 +68,9 @@ local shown = {}
 local unused = {}
 ---@type table<string, table<string, Prorata.LootIneligible>> by master looter GUID, then item: the player can't get it
 local ineligible = {}
+---@type table<string, table<string, true>> by master looter GUID, then item: its popup closed (answered, closed, or its
+---answers over), not to open again when the master looter says it again
+local done = {}
 
 local INELIGIBLE_TEXTS = {
     loot = L["You can't get this item: you weren't there when it dropped."],
@@ -95,6 +98,8 @@ end
 
 ---@param popup Prorata.LootPopup
 local function release(popup)
+    done[popup.from] = done[popup.from] or {}
+    done[popup.from][popup.roll.id] = true
     for i, other in ipairs(shown) do
         if other == popup then
             table.remove(shown, i)
@@ -291,11 +296,13 @@ local function createPopup()
     return popup
 end
 
----Shows an item sent, answered "received" at once with the others of the moment.
+---Shows an item sent, answered "received" at once with the others of the moment. Not one already shown, nor closed:
+---the master looter says it again for those who missed it. Returns whether it shows now.
 ---@param roll Prorata.LootRoll
 ---@param from Prorata.GroupMember
+---@return boolean
 local function show(roll, from)
-    if find(from.guid, roll.id) then return end
+    if find(from.guid, roll.id) or (done[from.guid] and done[from.guid][roll.id]) then return false end
     local popup = table.remove(unused) or createPopup()
     popup.roll, popup.from = roll, from.guid
     popup.ends = GetTime() + roll.seconds
@@ -332,6 +339,7 @@ local function show(roll, from)
     popup:Show()
     layOut()
     tick(popup)
+    return true
 end
 
 -- The items received in the last moment, said at once in as few messages as they need.
@@ -344,8 +352,7 @@ end
 
 Comm.On("R", function(body, sender)
     local roll = Loot.ParseRoll(body)
-    if not roll then return end
-    show(roll, sender)
+    if not roll or not show(roll, sender) then return end
     if not received[1] then C_Timer.After(0.5, sayReceived) end
     received[#received + 1] = roll.id
 end)

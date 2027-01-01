@@ -313,6 +313,16 @@ end
 ---@type table<Prorata.LootItem, Prorata.CommMessage>
 local sending = setmetatable({}, { __mode = "k" })
 
+---What an item sent told the group, to say it again to those who missed it while its answers are open.
+---@class Prorata.LootSent
+---@field ineligible string[] the "can't get it" messages
+---@field gps table the GPs its popups show
+---@field rosterName string
+
+-- What each item sent told the group (Prorata.LootSent); not in the item either.
+---@type table<Prorata.LootItem, Prorata.LootSent>
+local told = setmetatable({}, { __mode = "k" })
+
 ---The state the group is told an item is in: not sent (waiting to send too), answers open, or closed.
 ---@param item Prorata.LootItem
 ---@return "n"|"o"|"c"
@@ -1211,16 +1221,22 @@ local function send(list)
         item.waiting = true
         item.closed = item.random and { offSpec = true, greed = true } or Loot.Closed(Prices.Settings(rulesetOf(guild)))
         -- Those who can't get it first: their popup opens without the answers, even when the item waits behind them.
+        local ineligible = {}
         for reason, names in pairs(markIneligible(guild, item)) do
             if names[1] then
-                for _, message in ipairs(Loot.IneligibleMessages(item.id, reason, names)) do Comm.Send(message) end
+                for _, message in ipairs(Loot.IneligibleMessages(item.id, reason, names)) do
+                    ineligible[#ineligible + 1] = message
+                    Comm.Send(message)
+                end
             end
         end
         -- A random roll without GPs: an older version shows need and pass. Its time counts from when it leaves, as
         -- the popups count theirs from when it comes: at once, or later when it waits.
         local id = item.id
-        local message = Comm.Send(Loot.RollMessage(item.id, seconds, item.random and {} or gpsOf(guild, item.link),
-            guild.rosters[roster].name, item.link, item.closed, item.random), false, function()
+        local gps, rosterName = item.random and {} or gpsOf(guild, item.link), guild.rosters[roster].name
+        told[item] = { ineligible = ineligible, gps = gps, rosterName = rosterName }
+        local message = Comm.Send(Loot.RollMessage(item.id, seconds, gps, rosterName, item.link, item.closed,
+            item.random), false, function()
             if item.id ~= id or not item.waiting then return end
             sending[item] = nil
             item.waiting, item.sentAt, item.ends = nil, GetTime(), GetTime() + seconds
@@ -1442,6 +1458,30 @@ Comm.On("Q", function()
     else
         fullWaiting = true
         C_Timer.After(wait, publishAll)
+    end
+end)
+
+-- A player whose add-on messages were blocked asks what is open, once the block ends: the items whose answers are
+-- open are said again, with the time left, the group's priorities and who can't get them first; nothing when none is.
+-- Those asking while it waits to go get it too.
+local tellingOpen = false
+Comm.On("O", function()
+    if not isMasterLooter() or tellingOpen or not roster then return end
+    local guild = Current.Guild()
+    local open = {}
+    for _, item in ipairs(items) do
+        if item.open and not item.waiting and told[item] and item.ends - GetTime() >= 1 then open[#open + 1] = item end
+    end
+    if not open[1] then return end
+    ns.Perf.Log(("asked what is open: %d items said again"):format(#open))
+    tellingOpen = true
+    for _, message in ipairs(Loot.PriorityMessages(groupPriorities(guild))) do Comm.Send(message) end
+    for i, item in ipairs(open) do
+        local sent = told[item]
+        for _, message in ipairs(sent.ineligible) do Comm.Send(message) end
+        local onSent = i == #open and function() tellingOpen = false end or nil
+        Comm.Send(Loot.RollMessage(item.id, math.floor(item.ends - GetTime()), sent.gps, sent.rosterName, item.link,
+            item.closed, item.random), false, onSent)
     end
 end)
 

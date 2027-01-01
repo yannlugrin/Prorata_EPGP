@@ -590,12 +590,46 @@ local function askIfNeeded()
     if looter and looter ~= Current.Player() then Comm.Send("Q;") end
 end
 
+-- Asking the master looter what is open, once the game stops blocking this player's add-on messages (its Chat block;
+-- the others, a fight, an encounter, are about what add-ons may know of it): the items sent meanwhile never came. Once
+-- at a time.
+local askingOpen = false
+local function askOpen()
+    if not ns.data or askingOpen then return end
+    local looter = Current.MasterLooter()
+    if not looter or looter == Current.Player() then return end
+    -- A master looter running Prorata.
+    if from ~= looter and not ns.Versions.Of(looter) then return end
+    askingOpen = true
+    Comm.Send("O;", false, function() askingOpen = false end)
+end
+
+---A value's name in one of the game's Enum tables, for the diagnostics; the value itself when not found.
+---@param enum table
+---@param value any
+---@return string
+local function nameOf(enum, value)
+    for name, other in pairs(enum) do
+        if other == value then return name end
+    end
+    return tostring(value)
+end
+
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 -- Not on every client: registering an event the game doesn't know is an error.
 pcall(events.RegisterEvent, events, "PARTY_LOOT_METHOD_CHANGED")
-events:SetScript("OnEvent", function(_, event)
+pcall(events.RegisterEvent, events, "ADDON_RESTRICTION_STATE_CHANGED")
+events:SetScript("OnEvent", function(_, event, ...)
+    if event == "ADDON_RESTRICTION_STATE_CHANGED" then
+        local restriction, state = ...
+        local kinds, states = Enum.AddOnRestrictionType or {}, Enum.AddOnRestrictionState or {}
+        -- Each block noted with its kind, to see which come and when.
+        ns.Perf.Log(("add-on block %s: %s"):format(nameOf(kinds, restriction), nameOf(states, state)))
+        if restriction == kinds.Chat and state == states.Inactive then askOpen() end
+        return
+    end
     -- After a loading screen, once the group is known.
     if event == "PLAYER_ENTERING_WORLD" then
         asked = nil
