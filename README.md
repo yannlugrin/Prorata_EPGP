@@ -6,78 +6,261 @@ For **World of Warcraft: Forever** only. Source code, issues and releases: [gith
 
 > Everyone in your guild who uses Prorata should have the same version: the ledger is shared and checked by every player's Prorata. Please report what goes wrong or any suggestion (see [Reporting a problem](#reporting-a-problem)).
 
-## Features
+- [How EPGP works in Prorata](#how-epgp-works-in-prorata)
+- [Setting up your guild](#setting-up-your-guild) (guild leader)
+- [Running a raid](#running-a-raid) (raid leader)
+- [Handing out loot](#handing-out-loot) (master looter)
+- [What raiders see](#what-raiders-see)
+- [Between raids](#between-raids) (officers)
+- [Item prices](#item-prices)
+- [A ledger everyone can trust](#a-ledger-everyone-can-trust)
+- [The Prorata window](#the-prorata-window)
+- [Settings](#settings) · [Commands](#commands) · [Reporting a problem](#reporting-a-problem)
 
-The Prorata window (`/prorata`, the minimap button or the add-on compartment) has eight tabs (Standings, Raid, Raids, Standby, History, Rosters, Prices, and Audit for officers); its parts and the other windows:
+## How EPGP works in Prorata
 
-- **Standings**: the chosen roster's rank, EP, GP and priority, sortable by column. Its guests (players in one of its sessions who aren't members) are marked; *Show players who aren't members* lists everyone in its ledger. Below the list, *Award* opens the award window on this roster, which can't be changed there; *EP/GP correction* adds or removes EP or GP for chosen players or the whole roster, with a required note; *Decay* reduces the EP and GP (or EP only, or GP only) of the whole roster, or of chosen players, by a percentage, with a required note ("Weekly decay" by default) and the last decay as a safeguard. Both choose players the same way: from the group, your target, a name with the game's name completion, or *From the guild*, a list of the guild's members to tick (filtered by rank, online or not, and by name), among the roster's members and everyone in its ledger. Both show each player's values after the change before you apply it. Hover a player for their EP, GP and priority, and their key: whether it's registered and who endorsed it; click them for their card.
-- **Player card** (click a player in the Standings, Raid or Rosters tab, or `/prorata player [name]`): their class and guild rank, their keys, their EP, GP, priority and place in every active roster (member, guest or not; the rosters where they have nothing dimmed), and the items they got in all of them, undone ones dimmed; their disenchanted and banked items are hidden until *Show disenchanted and banked items (N)* is ticked, shown only when they have some. Click a roster in the card to choose it: *Show in History* opens the History tab on their entries there, *EP/GP correction* and *Award* (with *Handle EP and GP*) open the correction on them alone and the award window with them as the winner, in that roster. When the card opens, it chooses the main window's roster if they are in it, else the first they are in.
-- **History**: the chosen roster's ledger, the newest first: when, what (session EP, start bonus, starting EP, an award with its item, outcome and use, a correction or decay with its note, an undo, a roster change), for whom, how much, and who wrote it. Filter by player (a whole-roster decay counts for everyone) and by kinds, several at once (EP, GP, items, corrections, decay, undos, roster changes), and by raid: *Show in History* in the Raids or Raid tab opens it on one raid, everything of it (its start, its leader and master looter changes, each player's EP, its awards and loot, and their amends and undos), named on the top bar ("Raid: …", its × back to every entry), with its leader, master looter, players and items given in the footer; *Show undone entries* hides or shows the undone entries and their undos (greyed). A raid still open shown this way has *End session*, for an officer (*Handle EP and GP*) or its leader: for a raid nobody ended before going to bed; its players keep their EP. Hover an entry for its date, author, every player and its note, and when it was undone. An entry whose author's key isn't registered yet is marked "not confirmed yet"; one signed with another key than its author's is marked as a conflict, and so is one signed with a key nobody endorsed while its author has an endorsed one (someone writing as them, or a second computer of theirs until its key is endorsed). Click one, then *Undo* reverts it after a confirmation (not an undo, a roster change, nor anything in an archived roster), with *Handle EP and GP*. Click an award, or a change of one, then *Edit* to change it (see *Award an item*).
-- **Export**: *Export* in the Standings or History tab gives the standings or the ledger of the chosen roster, or of all of them, as text ready to copy (Ctrl+C) and paste into a spreadsheet; or with commas, to save as a CSV file.
-- **Sandbox**: test without touching the real data. A rank that manages the rosters starts one from the minimap button's menu (*Sandbox*, *Start a sandbox*) or `/prorata sandbox start`; the others join it there. In a sandbox you see the real rosters, members and standings, and what you do (EP, awards, standby, a raid, settings, a roster deleted) stays in the sandbox: the real data never moves. A line at the top of the window and "[Sandbox]" in chat say so. A sandbox syncs between the players, and goes away by itself 3 days after its last entry, for everyone; who started it, or a rank that manages the rosters, can end it sooner. Being in a raid turns sandbox mode off, so that nothing of the raid goes into it.
-- **Import**: *Import* (beside *New roster*, while the guild has no roster yet) or `/prorata import`: paste a standings export, and its rosters are created, their members added, and each player gets the EP and GP exported.
-- **Rosters**: the guild's rosters, with their member count; click one to choose it. The chosen roster is the same in every tab (the Raid tab's before a session) and for the commands; at login, it's your default roster (*My default roster*, on the members' title line, for this character), else the first roster you are a member of (the first one if you are in none), and a `/reload` keeps the one you chose. The rosters you are a member of have a thin gold bar on their left, in this list and in every roster dropdown. *Show archived rosters* lists the archived ones too (the chosen one always shows). *New* asks for a name; right-click a roster for *Rename*, *Archive* or *Delete*: *Archive* freezes a roster (not while a session is open on it), *Bring back* undoes it; *Delete* removes an archived roster with its members, ledger and sessions, after a confirmation. In the middle, the chosen roster's members with their guild rank and when they joined; add players by name with the game's name completion (the group, then the guild, then players seen before), the target or the whole group, or many guild members at once with *Add from the guild* (the guild's members not in the roster, with their level, filtered by rank, online or not, and by name; tick them, or *Tick all shown*, then *Add N players*: one entry for all) (each gets the starting EP once), and right-click a member to remove them. On the right, the roster's settings (starting EP, base GP, minimum EP, session EP, start bonus, decay %, standby % and whether standby players confirm, and its ruleset when the guild has several): change them, then *Save* or *Revert*. Without *Manage the rosters*, or on an archived roster, the tab is read-only.
-- **GP prices** on item tooltips, from [epgpweb's formula](http://www.epgpweb.com/help/gearpoints): GP = 100 × 2^(item level / 30 + rarity − 4) × slot modifier (an epic chest of item level 70 costs 503 GP, a neck 251; every 30 item levels, three phases, double a price). epgpweb's own constants were 0.483 and 26; both are ruleset settings. One price list for the guild, shared by its rosters. For two-handers, one-handers, shields and ranged weapons, the price for the uses epgpweb prices differently (hunter, tank, off-hand) follows in brackets, the uses of the same price together; Forever has no two-hander in the off-hand. Off-spec and greed cost 0% of the price by default. An item's price can be set by hand (`/prorata item`), in place of the formula's: the tooltip says "set price".
-- **Award an item** (`/prorata award`): shift-click or drop the item into the window, choose the roster (your session's by default) and the winner, from the group or the roster with the game's name completion; in a raid, or later to fix a forgotten award. The outcomes are listed with their share of the price and their GP; click one. The price follows the winner's use: hunter by their class, tank or off-hand ticked by hand. The GP can be typed. Disenchant and bank go to the winner without GP. The award goes in the ledger and in group chat (the line is shown before); *Undo last award* takes your last one back. *Edit* in History, or right-click an item in the Raid or Raids tab › *Edit the award*, opens it on an award: its roster and item stay; its winner, outcome (given and random too), GP and use change, in one entry that stays in the award's raid, even once that raid has ended. Group chat says "Award changed: [item], need, 84 GP to Name → off-spec, 42 GP to Other". Whoever may undo the award may edit it. Undoing an award changed this way, in History, the loot window or *Undo last award*, takes back its last change first.
-- **Loot window** (`/prorata loot`; it opens by itself when you loot as the group's master looter): on your session's roster while it's open, else the one chosen. The items to award, taken from the game's loot window (as master looter, those of the group's loot threshold, which master loot holds; otherwise epic and better by default, in the settings) or shift-clicked into it; a new boss's loot takes the awarded items off the list, and *Clear* removes them, or all, by hand. For the item chosen, its candidates, every player of the group, ranked: need, then off-spec, then greed; the players below the roster's minimum EP after the others; then priority; then a 1 to 100 roll, which breaks ties: two players never get the same number on an item. *Roll all* sends the items to the group (or *Send to the group* one item): each raider with Prorata gets a popup per item, with their priority, and answers Need, Off-spec, Greed or Pass within the answer time (30 s by default, in the settings, changeable for one loot); answering closes the popup. Where it changes the price, they tick *Off-spec as a tank* (need as a tank comes from the group role) or *In the off-hand* (need or off-spec) first; greed is always at the normal price. No answer is a pass; the answers close by themselves once everyone has answered, *Close answers now* ends them early, and *Send again* starts over without the answers. For raiders without the add-on ("No add-on"), you set the response by right-clicking them, as you can change anyone's. Ticked before sending, *Random* (left of *Send to the group*, for the item chosen; *Roll all* sends each item as it is ticked) makes it a random roll, for an item everyone may want (a bag, a mount): the popups have only *Want* and *Pass*, with no priority and no GP; those who want it are ranked by their roll alone, without priority or minimum EP, and the note says who already got that item in the guild and when ("Already has it (17/12)"). *Award to* gives it with no GP; History says "Random". Players on an older version get *Need* and *Pass*, *Need* counting as *Want*. Those who can't get the item pass, "Not eligible": for a soulbound item taken from a body's loot still open, those the game won't give it to (not there when the boss died); for an item of certain classes, the players of other classes. Their popup says why, with only *Close*; you can still set their response by hand. *Award to* the first one at the GP for their response and use (hunter by class; tank from the group role, or set on the candidate by right-click, as off-hand is), or *Other award*: disenchant or bank, to the session's bank or disenchanter (chosen the first time, or ahead in the Raid tab), or given to another player of the group, chosen for no reason, with no GP. The award goes in the ledger and in group chat, and the item shows its winner. As master looter, an item taken from a body's loot is given to its winner by master loot as you award it, or as soon as you open that body's loot again; a winner who can't receive it (too far away, out of the instance) gets it by trade, the game giving it to your bags. An item that leaves the loot another way shows "In your bags" when you took it, to trade to its winner, or "Left the loot" when someone else has it. Once traded to its winner, its row shows the winner, like an item given. With *Fill trades* ticked (under the item list, on by default), opening a trade with a winner puts the items they won from your bags in the trade window by itself, items shift-clicked into the list included. Right-click an awarded item to undo its award, whichever item of the list it is. *When it drops*, under the award line, says what happens to the chosen item each time it drops: *Roll as usual*, or given at once to the bank or to disenchant (the player chosen the first time), or *Ignore* (left in the loot, "Ignored" in the list, never sent nor awarded, gone with the awarded items: for a quest item everyone has, say); each choice for this raid only (written in the session for everyone); unticking *This raid only* saves it for every raid in the ruleset, asked first, by the ranks that change the prices. The box shows what decides: unticked and greyed for the choice saved, which can't be ticked again; a saved choice is changed for this raid in the menu, or for good by unticking again. Picking *Bank* or *Disenchant* also gives the item now, in one ledger entry: the award carries this raid's choice, and the bank or disenchanter when chosen then; undoing the award undoes the award only, the choices stay. As master looter, an item so set is awarded and given as it drops, announced like any award; a body holding only such items doesn't open the window. Undone, it isn't given again on its own. An item already given, awarded again to another player after an undo: whoever got it trades it to the new winner, and their trade window fills by itself too. Awarded again, an item stays in the raid it was first awarded in, even once that raid has ended. The window needn't be open, and its list is kept across a /reload or a logout, for 2 hours (the time raid loot can be traded): an item to trade stays in it until traded.
-- **The master looter's loot**, for the other players of the group: a window that opens by itself when the master looter lists an item, read only; not again for the items you already had, after a `/reload` or a loading screen. The items listed, each with its state (not sent, rolling with the time left, answers closed, its winner); for the one chosen, once its answers close (not before, so that nobody answers by the others'), its candidates as the master looter's window ranks them (sent by the master looter, so that everyone sees the same priorities), with their response, priority and roll, and the award with the winner's new priority. An awarded item keeps its ranking as it was at the award, here and in the master looter's window. *Show the master looter's loot* (ticked by default), in the window and in *Options › Loot*, keeps it closed when unticked. *Loot window* in the minimap button's menu, and `/prorata loot`, open it in a group whose master looter is someone else, and your own loot window otherwise.
-- **Rulesets**: a GP formula and its prices set by hand, shared by the rosters that use it. A guild has a default one; more can be created, renamed and deleted (not the default one, nor one a roster uses) at the top of the GP formula page, and the Rosters tab or `/prorata roster ruleset <name> confirm` chooses a roster's. Changing it changes the GP of the items awarded from then on (past awards keep theirs), so both warn and ask to confirm first. With one ruleset, there's nothing to choose.
-- **GP formula** in *Options › AddOns › Prorata › GP formula*, for the ruleset chosen at the top of the page: the base, the item level step, the GP decimals (0 to 2: the prices, and the GP balances shown in the standings, keep that many; GP can be typed with as many in the award and loot windows and the EP/GP correction), the quality offsets (uncommon −2, rare −1, epic 0, legendary 1), the slot multipliers, the multipliers by use, one section each for the hunter (two-handers, one-handers, ranged weapons), the tank (one-handers, shields) and the off-hand (one-handers), each with a checkbox to turn it off (that use then pays the slot's price, and nobody is asked about it), and, for off-spec and greed, a checkbox to turn that answer off (its button is gone from the loot popups, and the master looter can't choose it) and the share it costs; *Disenchant automatically* (off by default, else uncommon, rare or epic and below): armor and weapons of that quality or below go to the raid's disenchanter as they drop, unless *When it drops* sets the item otherwise. Each value is saved when its field is left; *Defaults* puts them all back. At the top, *Test an item's GP price*: shift-click an item there to see its price with the formula as it stands. The ranks without *Change the GP prices* see the page read-only.
-- **Permissions** by guild rank, in *Options › AddOns › Prorata › Permissions*: who can change the permissions, change the GP prices (the formula, an item's price), manage the rosters (create, rename, archive, delete, settings, members), and handle EP and GP (give, charge, award, decay, undo). Each goes to a rank and every rank above it, ranks 0 to 2 by default; the guild master always has them all, and no one can take *Change the permissions* from their own rank. Without a permission, its buttons are hidden and its commands refuse; everyone can still read the standings, the ledger and the prices, and answer in the loot popups. Outside a guild, everything is allowed. Sessions need no permission: any group leader starts one, witnessed (see Raid), and the session's leader and master looter award loot in it and undo their own entries in it. The group's master looter also sends and awards the items in the loot window, with or without a session, and undoes their own awards. The permissions follow the rank's place in the guild's list: after moving or removing a guild rank, check them.
-- **Sharing**: every entry you write goes to the guild's players with Prorata, and at login you get what was written while you were offline. Each entry is signed with your account's key; a forged or altered entry is removed on every client. Your key is registered in the guild's ledger once an officer and another player, on another account, endorse it: Prorata asks them by itself while they're online. So every entry's author is certain: if someone writes what their rank shouldn't allow, officers see who did it in History and undo it. A conflict not undone is told in chat after 10 minutes, and entries under your name signed with a key that isn't yours are told to you.
-- **Items**: the items whose GP price is set by hand in a ruleset, in place of the formula's, and those with a choice saved for every raid in the loot window's *When it drops* (the ruleset of the roster chosen at the top, as in the other tabs, named beside it), in one list with their price, the formula's, their choice (*Bank*, *Disenchant*, *Ignore* or *Roll as usual*), who set the latest of the two and when (the tooltip gives both); search them by name or ID. Right-click › *When it drops: take the choice off*, asked first, puts the item back to the disenchant rule, else the usual roll; an item with only a choice gets *Set price*. A rank that changes the GP formula adds one with *New price* (shift-click the item or type its ID, then its GP, the formula's ready to type over), or right-clicks one for *Change price*, *Confirm price* (a temporary one) or *Back to the formula*. A price is also set with `/prorata item` or in the loot window. *Check other items' prices* (in the footer) opens a list where you shift-click, drop or type the ID of any item, to see its type, its price in the chosen roster's ruleset (the roster chosen at its top too) and where it comes from: set by hand, temporary, the formula (with the other uses' prices: off-hand, tank, hunter), or none; and under it, the item's choice when it drops (saved, or "Disenchant by the rule"); it changes nothing, and the list stays until logout. **Temporary prices**, for items the formula can't price (no item level, a token nobody priced before the raid): set in the loot window or the award dialog (*Temporary price*, right of the GP field, ticked by default, for the GP typed) or with `/prorata item <link> <GP> temp`, used like any price, and marked "temporary" here (in orange, its tooltip counting its awards). Every award of an item at a temporary price, or of an item without any price, is temporary too: its GP follows the item's price. *Change price* keeps it temporary and moves its awards to the new price; *Confirm price* (right-click) makes it final, and its awards get it (need the whole price, off-spec and greed their share), listed first with their GP before and after. Each change is an amend in History ("Amended: …"), undone like any other; correcting the awards needs *Handle EP and GP* too.
-- **Audit**, for officers: the entries in conflict, the keys not fully endorsed and who endorsed them so far, the entries removed for a bad signature, the temporary prices and the awards at a temporary price not confirmed yet. Click a conflict or an award to open it in History (undo a conflict there), a temporary price to open it in the Items tab.
-- **Raid**: your group, always. Before a session, the group's leader picks its roster, the chosen one, as in the other tabs (the others see it as text); once started, the session keeps its roster whatever the other tabs show, and the tab lists the EP each player gets at the start. The amount of a player offline, in another zone or already rewarded today is greyed: not given. The group's leader clicks an amount to give it or hold it back, can change the session EP (up to 9999), the start bonus (up to 999) and the standby EP (up to 9999; the session EP × the roster's *Standby %* until typed) for this session only, then starts the session. Two other group members with Prorata, on other accounts, witness the start: their Prorata checks that you lead the group and who the master looter is, then signs. A session also needs a group, with master loot as its loot method: without one of these, *Start session* is hidden and the tab says what to do first (a group, then master loot, then the witnesses). Once started, its roster can no longer change, and the Standings tab switches to it (you can still choose another there). One session at a time for a group. During it, the attendees, when they joined and the EP they got; a greyed amount is still waiting, and the leader clicks it to give it. The leader ends the session. Everyone in the group gets a popup, and a chat line, when the session starts (or when they join it) and when it ends. When the master looter changes, the new one takes the session over, witnessed by its leader and another member. When the lead passes and the session's leader stays in the group, the new leader takes it over silently, witnessed the same way. When the session's leader leaves the group, they alone are asked whether to end it: *End the raid* ends it; *Don't end it* leaves it to the group's leader, who takes it over, witnessed by two other members. When the session's leader goes offline, or leaves without answering, and isn't back within 5 minutes, the group's leader is asked whether to continue it as its leader: *Continue as leader* takes it over, *End the raid* or closing the popup ends it. Meanwhile the master looter keeps awarding into it. A session's leader who comes back after more than 5 minutes, nobody having taken it over, sees it end: a group formed later, a day later, never continues it. A session's group is the group its leader is in, online or offline; a group without them never takes a session over. These popups never show during a fight: 5 seconds after it. The new leader gets "You're now managing the Prorata raid on <roster>." When the last two players of its group part, the group is gone: its leader's Prorata ends it at once, told by theirs if the leader is elsewhere and online. The bank and the disenchanter, who get the items given to the bank and those to disenchant, show on a line over the players and as a tag on their row; the session's leader, its master looter and the ranks that handle EP and GP right-click a player to make them either, before the start too, and everyone sees them. Under the players, the raid's items: when, which item, who got it, how (need, off-spec, greed, disenchant, bank) and for how many GP, undone ones greyed; an award edited after it was given, as it is now, below each version it had, greyed with ", changed"; click one for the player's card, right-click it › *Edit the award* to change it (the session's leader, its master looter and the ranks that handle EP and GP).
-- **Raids**: the chosen roster's raids, grouped by day (the newest day first, each day's raids by their start), each named after the leader who started it, with its players, the items given and whether it is open, ended or undone; search by leader or date. Click one: its players with the EP they got or why not, and its items, as the Raid tab shows them; *Back* returns to the list, *Show in History* opens its entries. A raid still open has *End session*, for an officer (*Handle EP and GP*) or its leader: for a raid nobody ended before going to bed; its players keep their EP.
-- **Standby**: the players on call outside the group, in every active roster and open session. A roster's standby list, kept by officers (*Handle EP and GP*), gives its players a part in each of its sessions that day, whatever raid they end up in; the lists start empty at the daily reset; a session's leader can also add a standby player to their own raid only. *Add standby* opens a list of the guild's members, as *Add from the guild* does (by rank, online or not, by name; the roster's members only at first): pick where (a roster's list, or your raid), tick them, and *Add N players* adds them at once. Select a player of a list, then *Remove* takes them off it; *Clear list* empties a roster's list, after a confirmation; what they got stays. A standby player gets the roster's *Standby %* of the session EP (100% by default), or the standby EP the leader typed for that raid, without the start bonus, from one raid a day, as the others: every raid of the roster lists them, and the others that day give them 0, "Rewarded today". A player a leader adds to their raid is in that raid only. When the roster asks standby players to confirm (the default), they get 0 at first: *Confirm my presence* gives them the EP, from any character of their account, while the session is open; an officer or the session's leader confirms them by clicking their greyed EP, there or in the Raid tab. A standby player who joins the group of the raid that gave them the standby EP gets the whole session EP in its place; joining another raid that day gives nothing more.
+- **EP** (effort points) reward being there: each raid gives EP to its players, and to the players on standby.
+- **GP** (gear points) are what items cost: winning an item adds its price to your GP.
+- **Priority** = EP ÷ (base GP + GP). The higher your priority, the sooner you get loot. Someone who raids a lot and has won little comes first.
+- The **base GP** (500 by default) keeps a new player from jumping to the top with a single raid.
+- **Decay** lowers everyone's EP and GP by a percentage (15% by default), usually once a week, so that recent raids count more than old ones.
+- A **minimum EP** can be set: players below it get loot only after everyone above it.
 
-The settings are in Options › AddOns › Prorata, one page per subject (General, GP formula, Loot, Permissions, Diagnostic); the General page also sets how dates are written (day, month or year first). *Diagnostic*, to look into a sync problem: *Record sync diagnostics* (unticked by default, per account) records what Prorata's sync costs and exchanges, from then on and at each login, and the page shows the last record, to select and copy; *Clear* forgets them. Right-click the minimap button for a menu: *Open Prorata*, the loot window and *Award* (for who awards loot: a rank that handles EP and GP, or the leader or master looter of a session), and *Settings*.
+Example, with the default settings: after a raid worth 1,100 EP, a player who won nothing has a priority of 1,100 ÷ 500 = 2.2. If they then win an item worth 250 GP, it drops to 1,100 ÷ 750 ≈ 1.47.
+
+Prices come from a formula based on the item's level, quality and slot, so you don't need a price list: every item has a price as soon as it drops. See [Item prices](#item-prices).
+
+Everything (EP given, items won, corrections, decay) is written to a **ledger** shared by the whole guild. The standings are computed from it, on every player's computer, so everyone sees the same numbers.
+
+## Setting up your guild
+
+1. **Everyone installs Prorata**, in the same version. Players without it can still be given loot, but they don't see the standings, and the master looter has to enter their answers by hand.
+2. **Check the permissions** in *Options › AddOns › Prorata › Permissions*. Four permissions, each given to a guild rank and every rank above it (ranks 0 to 2 by default):
+   - *Change the permissions*
+   - *Change the GP prices*: the formula and the prices set by hand
+   - *Manage the rosters*: create, rename, archive, delete, change their settings and members
+   - *Handle EP and GP*: give or take EP and GP, award items, decay, undo
+
+   The guild master always has them all. A player without a permission doesn't see its buttons; everyone can still read the standings, the history and the prices, and answer loot rolls. If you move or remove a guild rank, check the permissions again.
+
+   Running a raid needs no permission: any group leader can start one, and the raid's leader and master looter hand out its loot and undo their own awards. The group's master looter can also use the loot window without a raid started.
+3. **Create a roster** in the **Rosters** tab (*New*). A roster is a group of players with its own standings: one for your main raid team, another for an alt run, and so on. If you come from another EPGP tool, *Import* (shown while the guild has no roster yet) creates the rosters from a standings export, with each player's EP and GP.
+4. **Add the members**: by name, your target, the whole group, or many at once with *Add from the guild* (filter by rank, online or not, or by name; tick them, then *Add N players*). Each new member gets the roster's starting EP.
+5. **Check the roster's settings**, on the right of the Rosters tab, then *Save*:
+
+   | Setting | Default | What it does |
+   |---|---|---|
+   | Starting EP | 0 | EP given to a new member |
+   | Base GP | 500 | Added to GP when computing priority |
+   | Minimum EP | 0 | Below it, a player gets loot after the others |
+   | Session EP | 1000 | EP each player gets for a raid |
+   | Start bonus | 100 | Extra EP for being there when the raid starts |
+   | Decay % | 15 | How much a decay takes off |
+   | Standby % | 100 | Share of the session EP a standby player gets |
+   | Standby players confirm | Yes | Standby players must click to confirm they are there |
+
+6. **Check the GP formula** in *Options › AddOns › Prorata › GP formula* (see [Item prices](#item-prices)). The defaults work out of the box.
+7. **Try it safely** with a sandbox (below) before your first real raid.
+
+### Try it in a sandbox
+
+A sandbox lets you test everything (raids, loot, EP, settings, even deleting a roster) without touching the real data. A rank that manages the rosters starts one from the minimap button's menu (*Sandbox*, *Start a sandbox*); the others join it from the same menu. Everyone in it sees the real rosters and standings, but nothing done there reaches them. A line at the top of the windows and "[Sandbox]" in chat remind you that you're in one.
+
+A sandbox goes away by itself 3 days after its last use; whoever started it, or a rank that manages the rosters, can end it sooner. Being in a real raid turns sandbox mode off, so that nothing of the raid goes into the sandbox.
+
+## Running a raid
+
+In Prorata, a raid is a **session**: it gives EP to its players and collects the items given during it.
+
+### Before the start
+
+1. Form the group and set the loot method to **master loot**.
+2. Open the **Raid** tab. It lists your group and the EP each player will get.
+3. As group leader, pick the roster. You can change the session EP, the start bonus and the standby EP for this raid only.
+4. Right-click a player to make them the raid's **bank** or **disenchanter**, if you already know who: the items sent to the bank or to disenchant go to them.
+5. Click *Start session*. Two other group members with Prorata, on other accounts, confirm the start by themselves (their Prorata checks that you lead the group); you have nothing to ask them. If something is missing (no group, no master loot, not enough players with Prorata), the tab says what to do first.
+
+Everyone in the group gets a popup when the raid starts.
+
+### Who gets EP
+
+- Players **online and in your zone** get the session EP and the start bonus.
+- A player **offline, in another zone, or already rewarded today** on this roster is greyed and gets nothing for now. Click their amount to give it anyway, or to hold back someone's EP.
+- A player who **comes online, enters your zone, or joins the group later** gets the session EP (not the start bonus).
+- Players not in the roster can raid too: they show as guests in the standings.
+
+A player gets a roster's EP from **one raid a day**. If a second raid on the same roster happens that day, they show "Rewarded today" and get nothing more.
+
+### Standby
+
+Players on call outside the group can still earn EP. Officers keep each roster's **standby list** in the **Standby** tab (*Add standby*); the raid leader can also add a player to their own raid only. The lists start empty every day at the daily reset.
+
+A standby player gets the roster's *Standby %* of the session EP (or the standby EP the leader set), without the start bonus, from one raid a day. When the roster asks standby players to confirm (the default), they get their EP only once they click *Confirm my presence*, from any of their characters, while the raid is open; the raid leader or an officer can also confirm them by clicking their greyed EP. A standby player who then joins the raid's group gets the full session EP instead.
+
+### During and after the raid
+
+- The Raid tab shows who joined, when, the EP they got, and every item given.
+- Click *End session* at the end. Players get a popup.
+- If you forgot to end it, an officer or you can end it later from the **Raids** tab: players keep their EP.
+- If the **master looter changes**, the new one takes the raid over by themselves.
+- If the **raid leader leaves the group**, they are asked whether to end the raid or leave it to the new group leader.
+- If the **raid leader goes offline** and isn't back within 5 minutes, the group leader is asked whether to continue the raid as its leader. Meanwhile the master looter keeps handing out loot.
+- These popups never show during a fight.
+
+## Handing out loot
+
+The **loot window** opens by itself when you loot a boss as master looter. It lists the boss's items (those at or above the group's loot threshold); you can also shift-click any item into it.
+
+### Rolling
+
+1. Click *Roll all* to send every item to the group, or choose one item and click *Send to the group*.
+2. Each raider with Prorata gets a popup per item, with their priority, and answers **Need**, **Off-spec**, **Greed** or **Pass** within the answer time (30 seconds by default). No answer counts as a pass. Where it changes the price, they tick *Off-spec as a tank* or *In the off-hand* first.
+3. The answers close once everyone has answered, or when the time is up. *Close answers now* ends them early; *Send again* starts over.
+4. For raiders without Prorata ("No add-on"), right-click them to set their answer. You can change anyone's answer the same way.
+
+### Who wins
+
+The candidates are ranked:
+
+1. **Need**, then **Off-spec**, then **Greed**
+2. Players below the roster's minimum EP come after the others
+3. Then by **priority**, highest first
+4. Then by a **1 to 100 roll**, to break ties (two players never get the same number on an item)
+
+Players who can't get the item (wrong class for it, or not there when the boss died for a soulbound item) are marked "Not eligible", and their popup says why.
+
+Click *Award to* to give the item to the first candidate. They are charged the price for their answer: the full price for need; off-spec and greed are free by default. Hunters, tanks and off-hand users may pay a different price for some weapons and shields; Prorata works it out from their class, their group role or what they ticked. The award is announced in group chat.
+
+*Other award* gives the item to the **bank** or the **disenchanter** (no GP), or to another player of your choice (no GP).
+
+### Getting the item to the winner
+
+Prorata gives the item by master loot as you award it. If the winner can't receive it (too far, out of the instance), it goes to your bags: open a trade with the winner and, with *Fill trades* ticked (the default), their items are put in the trade window for you. The list is kept for 2 hours, across a `/reload` or a logout, so that nothing is forgotten.
+
+### Random rolls
+
+For an item everyone may want, such as a bag or a mount, tick *Random* before sending it. Players only choose *Want* or *Pass*, the winner is decided by the roll alone, and the item costs no GP. The list says who in the guild already got that item, and when.
+
+### What happens when an item drops
+
+*When it drops*, under the award line, sets what happens to the chosen item each time it drops: *Roll as usual*, send it straight to the bank or to disenchant, or *Ignore* it (left in the loot and never rolled: a quest item everyone has, for example). The choice is for this raid; untick *This raid only* to keep it for every raid (ranks that change the prices).
+
+*Disenchant automatically*, on the GP formula page, sends all armor and weapons up to a chosen quality to the disenchanter as they drop.
+
+### Mistakes
+
+- **Undo**: right-click an awarded item in the loot window to take its award back.
+- **Edit**: right-click an item in the Raid or Raids tab › *Edit the award* (or *Edit* in History) to change its winner, outcome or GP, even after the raid. Group chat announces the change.
+- **Forgotten award**: the **Award** window (*Award* in the Standings tab, or the minimap button's menu) gives any item to any player, during or after a raid.
+
+## What raiders see
+
+- **Loot popups**: one per item, with their priority and the GP each answer would cost.
+- **The master looter's loot**: a window that opens by itself when the master looter lists items, showing each item's state and, once the answers close, the ranking and the winner. Untick *Show the master looter's loot* to keep it closed.
+- **Standings**, **History** and their own **player card**, like anyone.
+- A popup when the raid starts and ends, and *Confirm my presence* when they are on standby.
+
+## Between raids
+
+These need *Handle EP and GP*, unless said otherwise.
+
+- **Decay**: in the Standings tab, *Decay* lowers the EP and GP of the whole roster (or EP only, or GP only) by a percentage. It shows the last decay, so it isn't applied twice by mistake.
+- **Corrections**: *EP/GP correction* adds or removes EP or GP for chosen players or the whole roster, with a required note. Both show each player's values after the change before you apply it.
+- **History**: every entry of the roster, newest first, filtered by player, by kind or by raid. Click an entry, then *Undo* to revert it; an undo is itself kept in the history.
+- **Player card**: click a player anywhere to see their EP, GP, priority and place in every roster, and every item they got.
+- **Export**: *Export*, in the Standings or History tab, gives the standings or the history as text to paste into a spreadsheet, or to save as a CSV file.
+- **Rosters** (*Manage the rosters*): add or remove members, change settings, *Archive* a roster you no longer use (it is frozen and hidden, and can be brought back), or *Delete* an archived one for good.
+
+## Item prices
+
+By default, an item's price comes from [epgpweb's formula](http://www.epgpweb.com/help/gearpoints): it grows with item level, quality and slot. For example, an epic chest of item level 70 costs 503 GP and an epic neck 251; every 30 item levels (three phases) the prices double. Prices show on every item tooltip.
+
+In *Options › AddOns › Prorata › GP formula* (*Change the GP prices*), you can:
+
+- change the formula's numbers, the weight of each slot, and the price for hunters, tanks and off-hand users;
+- set what share of the price off-spec and greed cost (0% by default), or turn those answers off;
+- turn on *Disenchant automatically*;
+- test an item's price by shift-clicking it at the top of the page.
+
+**Prices set by hand.** The **Items** tab lists the items whose price was set by hand, in place of the formula's, and those with a *When it drops* choice kept for every raid. *New price* adds one; right-click an item to change its price or go back to the formula. *Check other items' prices* shows any item's price without changing anything.
+
+**Temporary prices.** For an item the formula can't price (a token, for example), type a GP in the loot or award window with *Temporary price* ticked. Its awards follow the price until someone confirms it in the Items tab: changing the price updates the GP of every award at that price.
+
+**Rulesets.** A ruleset is a GP formula with its prices set by hand. A guild has one by default; create more at the top of the GP formula page if different rosters need different prices, and choose each roster's in the Rosters tab. Changing a roster's ruleset changes the price of items awarded from then on only.
+
+## A ledger everyone can trust
+
+- Every entry you write is shared with the guild's players who have Prorata. When you log in, you get what was written while you were away.
+- Each entry is signed by its author's account. A forged or altered entry is thrown away by everyone's Prorata.
+- A new player's account is registered once an officer and another player endorse it. Prorata asks them by itself while they are online; until then, that player's entries show "not confirmed yet".
+- So the author of every entry is certain: if someone does something their rank shouldn't, officers see who did it in History and undo it. An entry written under someone else's name is flagged as a conflict.
+- The **Audit** tab (officers) lists the conflicts, the accounts not fully endorsed yet, and the temporary prices still to confirm. A conflict left for 10 minutes is also told in chat.
+
+## The Prorata window
+
+Open it with `/prorata`, the minimap button, or the add-on compartment. The roster chosen at the top is the same in every tab.
+
+| Tab | What you find there |
+|---|---|
+| **Standings** | Each player's EP, GP and priority, with *Award*, *EP/GP correction*, *Decay* and *Export* |
+| **Raid** | Your group and the raid going on: EP, standby, bank and disenchanter, items given |
+| **Raids** | Past and open raids of the roster, by day: their players, EP and items |
+| **Standby** | The standby lists of every roster and open raid |
+| **History** | Every entry of the roster, with filters, *Undo* and *Edit* |
+| **Rosters** | The rosters, their members and their settings |
+| **Items** | Prices set by hand and the items' *When it drops* choices |
+| **Audit** | For officers: conflicts, accounts to endorse, temporary prices |
+
+Right-click the minimap button for a quick menu: *Open Prorata*, the loot window, *Award*, the sandbox and *Settings*.
+
+## Settings
+
+In *Options › AddOns › Prorata*:
+
+- **General**: the minimap button, the add-on compartment, and how dates are written.
+- **GP formula**: the rulesets and their prices (see [Item prices](#item-prices)).
+- **Loot**: the answer time, which items the loot window picks up when you aren't master looter, and whether the master looter's loot opens for you.
+- **Permissions**: who can do what (see [Setting up your guild](#setting-up-your-guild)).
+- **Diagnostic**: records how Prorata syncs, to help when reporting a problem.
+
+The windows use the default game look. With EllesmereUI installed, they take your EllesmereUI theme.
 
 ## Commands
+
+Everything can be done from the window; the commands are shortcuts. `/prorata help` lists them in game. A name is "First Surname", or the first name alone.
 
 | Command | What it does |
 |---|---|
 | `/prorata` | Open or close the window |
-| `/prorata help` | List the commands |
-| `/prorata roster [all]` | The rosters, and the chosen one's settings; `all` shows the archived ones too |
-| `/prorata roster create <name>` | Create a roster and choose it |
-| `/prorata roster use <name>` | Choose the roster the other commands work on |
-| `/prorata roster rename <name>` | Rename the chosen roster |
-| `/prorata roster archive [name]` | Archive a roster, the chosen one without a name, or bring it back. An archived roster is frozen: nothing changes in it, and it is left out of the lists and the player's balances |
-| `/prorata roster delete [name]` | Delete an archived roster, the chosen one without a name: its ledger and sessions are removed for good, on every player's Prorata; `/prorata roster delete [name] confirm` deletes it |
-| `/prorata roster ruleset [name] [confirm]` | The chosen roster uses that ruleset, after a warning: retype it with `confirm`; without a name, the rulesets |
-| `/prorata roster set <setting> <number>` | Change a setting of the chosen roster: `startingEP`, `baseGP`, `minEP`, `sessionEP`, `startBonusEP`, `decayPercent`, `standbyPercent`, `standbyConfirm` (0 or 1) |
-| `/prorata roster add [name]` | Add a player to the chosen roster: by name, the target without one; `add raid` adds the whole group |
-| `/prorata roster remove [name]` | Remove a player from the chosen roster |
-| `/prorata start [nolimit]` | Group leader: start a session on the chosen roster, once two other group members with Prorata, on other accounts, witness it. The players online and in your zone get the session EP and the start bonus, once a day each (`nolimit`: even if already rewarded today); the others are listed. A player coming online or into your zone, or joining later, gets the session EP. Refused while you have a session open |
-| `/prorata standby [add\|remove <name>]` | The chosen roster's standby list; `add` or `remove` a player (the target without a name), with *Handle EP and GP* |
-| `/prorata standby clear [confirm]` | Take everyone off the chosen roster's standby list, with *Handle EP and GP*: `confirm` does it |
-| `/prorata standby confirm` | Confirm you are there as a standby player, for any character of your account, in every open session |
-| `/prorata reward [name]` | Group leader: give your open session's EP, on any roster, to a player it skipped (offline, in another zone, rewarded today), without the start bonus: it is given at the start only |
-| `/prorata end` | Group leader: end your open session, on any roster |
-| `/prorata ep <amount> [name\|raid]` | Give EP to a player, the target or the whole group; a negative amount takes EP away |
-| `/prorata gp <amount> [name]` | Correct a player's or the target's GP; a negative amount takes GP away. Not for items: they go through `/prorata award` |
-| `/prorata item <item link> [GP [temp]\|reset]` | The item's price; with a number (2 decimals at most, `12.5` or `12,5`), set it in place of the formula's, in the ruleset of your session's roster, else of the chosen roster, whatever its use (a token gets a price this way); `temp`: a temporary price, confirmed by setting it again without; its awards at a temporary price are brought to it; `reset` puts the formula's back |
-| `/prorata award [<item link> [need\|offspec\|greed\|disenchant\|bank] [name]]` | Award an item to a player, need by default, at its price for that outcome (off-spec and greed are a percentage of it, 0% by default) and for the winner's use: hunter by class, tank by group role. Disenchant and bank cost nothing and are kept in the ledger for the record. In your open session's roster, else the chosen one; `/prorata undo` takes it back. Without a name, the award window opens on the item and the outcome; without anything, empty |
-| `/prorata decay` | The date of the last decay; `/prorata decay confirm` reduces everyone's EP and GP by the roster's percentage |
+| `/prorata loot` | Open or close the loot window |
+| `/prorata award [item] [need\|offspec\|greed\|disenchant\|bank] [name]` | Award an item |
 | `/prorata undo` | Undo your last entry in the chosen roster |
-| `/prorata undo session [confirm]` | Show the chosen roster's last session; with `confirm`, undo it whole: its EP, amends, awards and loot (a rank that handles EP and GP) |
-| `/prorata standings [all]` | The standings in chat; `all` shows the players who aren't members too |
-| `/prorata log` | The last ten entries of the chosen roster's ledger, roster changes included |
-| `/prorata loot` | Open or close the loot window: the master looter's in a group whose master looter is someone else, else your own |
-| `/prorata settings` | Open the Prorata settings |
-| `/prorata player [name]` | Open a player's card, the target without a name |
-| `/prorata export [ledger]` | The chosen roster's standings, or its ledger, as text to copy into a spreadsheet |
-| `/prorata import` | Open the import window: paste a standings export to bring its rosters, members, EP and GP |
-| `/prorata sync` | What sync knows: the guild, the heads sent, the messages received; to find why entries don't arrive |
-| `/prorata keys` | The keys registered in the guild and who endorsed them, and the endorsements of yours still waiting |
-| `/prorata sandbox [start \| join [n] \| leave \| end confirm]` | The sandboxes going on and the one you play; start one, join the newest (or the n-th listed), go back to the real data, or end the one you play |
-
-A name is the whole name, "First Surname", or the first name alone, in any case.
-
-## Looks
-
-The windows use the default game look. With EllesmereUI installed, they take your EllesmereUI theme.
+| `/prorata undo session [confirm]` | Undo the roster's last raid as a whole |
+| `/prorata player [name]` | Open a player's card (your target without a name) |
+| `/prorata standings [all]` | The standings in chat |
+| `/prorata log` | The last ten entries in chat |
+| `/prorata start [nolimit]` | Start a raid (`nolimit`: even for players already rewarded today) |
+| `/prorata reward [name]` | Give the raid's EP to a player it skipped |
+| `/prorata end` | End your raid |
+| `/prorata standby [add\|remove <name>]` | Show or change the standby list |
+| `/prorata standby clear [confirm]` | Empty the standby list |
+| `/prorata standby confirm` | Confirm you are there as a standby player |
+| `/prorata ep <amount> [name\|raid]` | Give EP to a player, your target or the whole group (negative to take some) |
+| `/prorata gp <amount> [name]` | Correct a player's GP (not for items: use award) |
+| `/prorata decay [confirm]` | The last decay; with `confirm`, apply the roster's decay |
+| `/prorata item <item> [GP [temp]\|reset]` | An item's price; set it by hand, as temporary, or back to the formula |
+| `/prorata roster [all]` | The rosters and the chosen one's settings |
+| `/prorata roster create\|use\|rename <name>` | Create, choose or rename a roster |
+| `/prorata roster archive\|delete [name]` | Archive (or bring back) a roster; delete an archived one |
+| `/prorata roster ruleset [name] [confirm]` | Choose the roster's ruleset |
+| `/prorata roster set <setting> <number>` | Change a setting: `startingEP`, `baseGP`, `minEP`, `sessionEP`, `startBonusEP`, `decayPercent`, `standbyPercent`, `standbyConfirm` |
+| `/prorata roster add\|remove [name]` | Add or remove a player (`add raid`: the whole group) |
+| `/prorata export [ledger]` | Export the standings or the history |
+| `/prorata import` | Import a standings export |
+| `/prorata sandbox [start \| join [n] \| leave \| end confirm]` | Start, join, leave or end a sandbox |
+| `/prorata settings` | Open the settings |
+| `/prorata sync` | What sync knows, to find why entries don't arrive |
+| `/prorata keys` | The registered accounts and who endorsed them |
 
 ## Reporting a problem
 
