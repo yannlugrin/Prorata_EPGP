@@ -100,7 +100,7 @@ local PERMISSION_TEXTS = {
     permissions = { L["Change the permissions"], L["The lowest guild rank that can change these permissions."] },
     config = { L["Change the GP prices"], L["The lowest guild rank that can change the GP formula and set an item's price."] },
     rosters = { L["Manage the rosters"], L["The lowest guild rank that can create, rename, archive and delete rosters, change their settings, and add or remove their members."] },
-    epgp = { L["Handle EP and GP"], L["The lowest guild rank that can give EP, charge GP, award items, decay, undo, and run sessions as the group's leader."] },
+    epgp = { L["Handle EP and GP"], L["The lowest guild rank that can give EP, charge GP, award items, decay and undo. Starting a session needs no permission: the group's leader starts it."] },
 }
 
 ---The guild's ranks a permission can go to, as choices, "Officer and above", by rank index; numbered when the game

@@ -4,6 +4,10 @@ All notable changes to Prorata. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Fixed
+
+- The *Handle EP and GP* permission's tooltip no longer says it is needed to run sessions: starting a session needs no permission, the group's leader starts it.
+
 ## [0.7.0] - 2027-01-01
 
 The loot window decides what happens to an item when it drops (to the bank, to disenchant, ignored), the raid shares its bank and disenchanter, and an award can be edited after it was given.
